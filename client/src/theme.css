@@ -1,0 +1,181 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+
+  /* Interface over the 3D home: milk white, warm grey, sage, a little coral. */
+  --color-ink: #433b31;
+  --color-dim: #766b5c;
+  --color-tile: #f3eee5;
+  --color-line: #e7dfd1;
+  --color-sage: #61805a;
+  --color-sage-deep: #41603b;
+  --color-sage-soft: #e5ede0;
+  --color-coral: #b34f38;
+  --color-coral-soft: #f9e7e0;
+}
+
+/* The colours of the round pictures: one for each kind of thing. */
+.tint-rest { background: #ece6f3; color: #6b5a92; }
+.tint-food { background: #fbecc9; color: #94661a; }
+.tint-wash { background: #dceef2; color: #33707f; }
+.tint-body { background: #f9e2d8; color: #ad4b34; }
+.tint-home { background: #e5ede0; color: #4b6b44; }
+.tint-cat { background: #f9e7cd; color: #a06225; }
+.tint-love { background: #fae0e5; color: #b04468; }
+.disc {
+  display: flex; align-items: center; justify-content: center;
+  width: 52px; height: 52px; border-radius: 50%;
+  transition: background-color 140ms, color 140ms, transform 140ms;
+}
+/* Pressing gives way a little, so a tap is felt before anything else changes. */
+.pick:active:not(:disabled) .disc { transform: scale(0.92); }
+.pick[aria-pressed="true"] .disc { background: var(--color-sage); color: #fff; }
+.pick[aria-pressed="true"] { color: var(--color-sage-deep); }
+.press { transition: background-color 120ms, transform 120ms; }
+.press:active:not(:disabled) { transform: scale(0.96); }
+
+:root {
+  color-scheme: light dark;
+  --bg: #f6ead6;
+  --surface: #fff8ec;
+  --text: #4a3220;
+  --dim: #8a6f52;
+  --border: #e3cda8;
+  --accent: #c96f35;
+  --on-accent: #fff8ec;
+  --radius: 14px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #241a12;
+    --surface: #33241a;
+    --text: #f3e5cf;
+    --dim: #c4a582;
+    --border: #543e2a;
+    --accent: #e08a4c;
+    --on-accent: #2a1a0e;
+  }
+}
+
+body {
+  font-family: "PingFang TC", "PingFang SC", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif;
+}
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 44px; /* the smallest size a thumb hits reliably */
+  }
+}
+
+/* ---- interface over the 3D home ---- */
+
+.home {
+  background: #f6ead6;
+  color-scheme: light; /* the interface has one look; dark form controls would not be readable on it */
+  -webkit-tap-highlight-color: transparent;
+}
+.home button { cursor: pointer; user-select: none; }
+.home button:disabled { cursor: default; }
+.home :focus-visible { outline: 2px solid var(--color-sage); outline-offset: 2px; }
+
+/* No backdrop blur: blurring a canvas that repaints all the time is slow on a phone. */
+.glass {
+  background: rgb(255 253 248 / 0.92);
+  box-shadow: 0 0 0 1px rgb(67 59 49 / 0.05), 0 4px 16px rgb(67 59 49 / 0.14);
+}
+/* 16px below the top: the host's own header covers the first few pixels. */
+.home-top { top: calc(env(safe-area-inset-top, 0px) + 16px); }
+.home-notice { top: calc(env(safe-area-inset-top, 0px) + 72px); }
+.home-bottom { bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); }
+.home-version { top: calc(env(safe-area-inset-top, 0px) + 69px); left: 26px; text-shadow: 0 0 4px rgb(255 253 248 / 0.9); }
+
+.sheet {
+  background: #fffdf8;
+  box-shadow: 0 0 0 1px rgb(67 59 49 / 0.05), 0 -6px 28px rgb(67 59 49 / 0.16);
+  animation: sheet-up 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.sheet-normal { max-height: max(44dvh, 300px); }
+.sheet-tall { height: min(78dvh, calc(100dvh - 96px)); }
+/* The last lines fade out, which shows that there is more below. */
+.sheet-body {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 36px);
+  -webkit-overflow-scrolling: touch;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+}
+/* The groove the choices of a setting sit in. */
+.segments::before { content: ""; position: absolute; inset: 2px 0; border-radius: 20px; background: var(--color-tile); }
+.notice-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-wrap: balance; }
+.now-in { animation: now-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.pop-in { animation: pop-in 180ms cubic-bezier(0.2, 0.9, 0.3, 1.25); transform-origin: 50% 100%; }
+.now-dot { animation: now-dot 1.8s ease-in-out infinite; }
+.notice-in { animation: notice-in 180ms ease-out; }
+.field {
+  min-height: 44px;
+  border-radius: 22px;
+  border: 1px solid var(--color-line);
+  background: #fff;
+  padding: 0 0.95rem;
+  font-size: 16px; /* below 16px the phone zooms the page in when typing */
+  outline: none;
+}
+.field:focus { border-color: var(--color-sage); }
+
+@keyframes sheet-up {
+  from { transform: translateY(100%); }
+}
+@keyframes notice-in {
+  from { opacity: 0; transform: translateY(-6px); }
+}
+
+@keyframes now-in {
+  from { opacity: 0; transform: translateY(8px); }
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: scale(0.7) translateY(8px); }
+}
+@keyframes now-dot {
+  50% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet, .notice-in, .now-in, .pop-in, .now-dot { animation: none; }
+}
+
+/* Phone ringing / talking, libie bubble */
+@keyframes phone-shake {
+  0%, 100% { transform: rotate(0deg) translateX(0); }
+  20% { transform: rotate(-7deg) translateX(-2px); }
+  40% { transform: rotate(7deg) translateX(2px); }
+  60% { transform: rotate(-6deg) translateX(-2px); }
+  80% { transform: rotate(6deg) translateX(2px); }
+}
+.phone-ringing { display: inline-block; animation: phone-shake 0.45s ease-in-out infinite; }
+@keyframes ring-wave {
+  0%, 100% { transform: scaleY(0.45); opacity: 0.55; }
+  50% { transform: scaleY(1.25); opacity: 1; }
+}
+.ring-wave, .talk-wave { transform-origin: bottom; animation: ring-wave 0.7s ease-in-out infinite; }
+input[type="range"].tv-volume { accent-color: var(--color-sage); min-height: 44px; }
+@media (prefers-reduced-motion: reduce) {
+  .phone-ringing, .ring-wave, .talk-wave { animation: none; }
+}

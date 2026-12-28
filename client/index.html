@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- Empty inline icon: stops the browser fetching /favicon.ico, which
+         lives outside the space's routes and fails auth. -->
+    <link rel="icon" href="data:," />
+    <title>小团 & 小鼠的小家</title>
+    <script src="./src/main.tsx" type="module"></script>
+  </head>
+  <body>
+    <div data-generated-space-root="">
+      <!-- First frame, painted before the JS bundle parses: the home's
+           background and the same top row and bottom bar the app draws
+           (HomeUI.tsx, sizes from theme.css), so nothing moves when React
+           replaces it. Without it the phone shows a blank page while the
+           3D scene code downloads and builds. -->
+      <style>
+        .first { position: fixed; inset: 0; overflow: hidden; background: #f6ead6; color: #433b31; font-family: "PingFang TC", "PingFang SC", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif; font-weight: 600; line-height: 1; }
+        .first * { box-sizing: border-box; margin: 0; }
+        .first-glass { background: rgb(255 253 248 / 0.92); box-shadow: 0 0 0 1px rgb(67 59 49 / 0.05), 0 4px 16px rgb(67 59 49 / 0.14); }
+        .first-top { position: absolute; left: 12px; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 16px); display: flex; justify-content: space-between; gap: 8px; }
+        .first-top div { display: flex; }
+        .first-time { height: 48px; width: 130px; border-radius: 24px; padding: 6px; }
+        .first-time i { height: 36px; width: 36px; border-radius: 18px; background: #f6e3b4; }
+        .first-views { height: 48px; border-radius: 24px; padding: 0 2px; margin-right: 8px !important; }
+        .first-views span { min-width: 56px; padding: 4px 2px; font-size: 14px; color: #766b5c; }
+        .first-views b { height: 100%; padding: 0 12px; border-radius: 20px; display: flex; align-items: center; justify-content: center; font-weight: 600; }
+        .first-views .on { background: #61805a; color: #fff; }
+        .first-house { height: 48px; width: 48px; border-radius: 24px; align-items: center; justify-content: center; }
+        .first svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+        .first-bar { position: absolute; left: 0; right: 0; margin: 0 auto !important; bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); height: 64px; width: min(calc(100% - 24px), 320px); border-radius: 26px; padding: 6px; display: flex; }
+        .first-bar span { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 13px; line-height: 18px; }
+        .first-note { position: absolute; left: 0; right: 0; top: 48%; text-align: center; font-size: 14px; color: #766b5c; }
+      </style>
+      <div aria-hidden="true" class="first">
+        <div class="first-top">
+          <div class="first-time first-glass"><i></i></div>
+          <div>
+            <div class="first-views first-glass"><span><b>小團</b></span><span><b class="on">小鼠</b></span></div>
+            <div class="first-house first-glass"><svg viewBox="0 0 24 24"><path d="M5.8 3.8h12.4a2 2 0 0 1 2 2v12.4a2 2 0 0 1 -2 2h-12.4a2 2 0 0 1 -2 -2v-12.4a2 2 0 0 1 2 -2zM12 3.8v6M12 14v6.2M3.8 14h3.4M20.2 14H12" /></svg></div>
+          </div>
+        </div>
+        <p class="first-note">小團和小鼠的小家載入中…</p>
+        <div class="first-bar first-glass">
+          <span><svg viewBox="0 0 24 24"><path d="M9.26 13.4L9.26 4.7A1.7 1.7 0 0 1 12.66 4.7L12.66 10.4L17.66 11.5A2.6 2.6 0 0 1 19.66 14.5L19.06 17.6A3.4 3.4 0 0 1 15.76 20.4L12.26 20.4A4 4 0 0 1 9.06 18.8L4.76 13.2A1.6 1.6 0 0 1 7.16 11.1z" /></svg>做事</span>
+          <span><svg viewBox="0 0 24 24"><path d="M6.48 20.17L6.48 4.67A1.5 1.5 0 0 1 7.98 3.17L15.98 3.17A1.5 1.5 0 0 1 17.48 4.67L17.48 20.17M3.48 20.17L20.48 20.17M14.28 11.67L14.28 12.67" /></svg>出門</span>
+          <span><svg viewBox="0 0 24 24"><path d="M9.5 3h5a2.5 2.5 0 0 1 2.5 2.5v13a2.5 2.5 0 0 1 -2.5 2.5h-5a2.5 2.5 0 0 1 -2.5 -2.5v-13a2.5 2.5 0 0 1 2.5 -2.5zM11 17.8h2" /></svg>手機</span>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
