@@ -14,14 +14,14 @@ All under `client/src/`. The second half of this page is written by `node tools/
 | `api.ts` | calls to the server. Don't edit |
 | `globals.d.ts` | types of what is imported as a file |
 | `perf.ts` | times of the first loading |
-| `capture.ts` | stands still and says "ready" for screenshot tools (`?inspect=1`) |
+| `capture.ts` | stands still for screenshot tools (`?inspect=1`) |
 | `sound.ts` | ringing, voices, sounds of the TV |
 
 ## Phone, shops, stories
 | File | What it does |
 |---|---|
 | `WeChat.tsx` | the phone: chats, calls, moments |
-| `social.ts` | family, friends and staff one can write to or talk with, and what they say |
+| `social.ts` | family, friends and staff, and what they say |
 | `SyncPanels.tsx` | calendar, recipes, game deals: what comes from the server |
 | `photos.tsx` | albums and photos drawn in code |
 | `xhs.ts` | the 小紅書 account |
@@ -32,6 +32,7 @@ All under `client/src/`. The second half of this page is written by `node tools/
 | `garden.ts` | 後花園: seeds, how plants grow, harvest, chickens |
 | `travel.ts` | trips: what to do, food, souvenirs |
 | `babyshop.ts` | 母嬰店: pregnancy clothes, baby things |
+| `rental.ts` | 二樓出租: rooms, who applies, lease, rent, tenants |
 | `yuesao.ts` | the 月嫂: who applies, the questions, what she does |
 | `tcm.ts` | patients of 中醫院 and how their treatment goes on |
 | `pregnancy.ts` | the pregnancy story |
@@ -334,4 +335,7 @@ All under `client/src/`. The second half of this page is written by `node tools/
 ### `parts/travel/`
 - `destinations.ts`: The six travel destinations beyond the beach — 山裡 / 溫泉 / 古鎮 / 城市 / 農場 / 島嶼 — each its own little scene
 - `sceneKit.ts`: Shared dressing for the travel destinations, the car showroom and the back garden
+
+### `parts/upstairs/`
+- `place.ts`: 二樓出租層 — a whole furnished floor over the home
 <!-- written by the tool: end -->
