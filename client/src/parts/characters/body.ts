@@ -69,8 +69,10 @@ export function bellyGeometry(): THREE.BufferGeometry {
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     const t = (y + 1) / 2; // 0 at the bottom, 1 at the top
-    const width = 0.22 + 0.78 * Math.exp(-((t - 0.42) ** 2) / 0.18);
-    pos.setXYZ(i, x * width, y, z * width * (z < 0 ? 0.55 : 1));
+    // round and full, never a pointed cone: only a gentle taper so
+    // the top melts into the chest and the front stays a smooth arc
+    const width = 0.74 + 0.26 * Math.exp(-((t - 0.45) ** 2) / 0.3);
+    pos.setXYZ(i, x * width, y, z * width * (z < 0 ? 0.6 : 1));
   }
   g.computeVertexNormals();
   return g;

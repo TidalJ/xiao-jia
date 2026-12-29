@@ -372,8 +372,12 @@ export function buildExtra(name: ExtraKind | (string & {}), o: ExtraOptions = {}
     );
     // centre in the lower abdomen, below the navel; the egg shape
     // tapers up into the chest with no seam (see bellyGeometry)
-    belly.scale.set(0.124, 0.142, 0.166);
-    belly.position.set(0, 0.595, 0.014);
+    // each mother is at her own stage: seed picks 16..38 weeks, so
+    // bumps differ clearly from woman to woman, late ones big and round
+    const weeks = 16 + ((seed * 7) % 23);
+    const k = weeks < 28 ? 0.18 + ((weeks - 12) / 16) * 0.47 : Math.min(1, 0.65 + ((weeks - 28) / 12) * 0.35);
+    belly.scale.set(0.102 + k * 0.052, 0.108 + k * 0.06, 0.095 + k * 0.108);
+    belly.position.set(0, 0.59 - k * 0.01, 0.014 + k * 0.028);
     belly.rotation.x = 0.05;
     who.root.add(belly);
   }
