@@ -69,8 +69,11 @@ export function* layStreets(b: Bricks): Generator<void, void> {
     const z = (s.b + s.c) / 2; if (near(x, z) || vertical.some((v) => x > v.b - 0.8 && x < v.c + 0.8 && z > v.from - 3 && z < v.to + 3)) continue;
     b.floor(x - 0.36, z - 0.045, x + 0.36, z + 0.045, y, LINE); }
   for (const s of vertical) for (let z = first.c + 1.6; z < third.b - 1; z += 1.5) {
-    const x = (s.b + s.c) / 2; if (horizontal.some((h) => z > h.b - 0.8 && z < h.c + 0.8)) continue;
+    const x = (s.b + s.c) / 2; if (crossed(x, z) || horizontal.some((h) => z > h.b - 0.8 && z < h.c + 0.8)) continue;
     b.floor(x - 0.045, z - 0.36, x + 0.045, z + 0.36, y, LINE); }
-  for (const c of CROSSINGS) { const n = Math.round((c[3] - c[1]) / 0.62); for (let i = 0; i < n; i++) {
+  for (const c of CROSSINGS) {
+    const across = c[2] - c[0] > c[3] - c[1], n = Math.round((across ? c[2] - c[0] : c[3] - c[1]) / 0.62);
+    if (across) for (let i = 0; i < n; i++) { const x = c[0] + ((i + 0.5) * (c[2] - c[0])) / n; b.floor(x - 0.17, c[1], x + 0.17, c[3], y, LINE); }
+    else for (let i = 0; i < n; i++) {
       const z = c[1] + ((i + 0.5) * (c[3] - c[1])) / n; b.floor(c[0], z - 0.17, c[2], z + 0.17, y, LINE); } }
 }

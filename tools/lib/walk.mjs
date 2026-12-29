@@ -6,7 +6,7 @@ const HOME = { tuan: { spot: "sofa.tuan" }, shu: { spot: "sofa.shu" }, cat: { sp
 const AT = (his, hers = his) => ({
   tuan: his ? { spot: `${his}/main.tuan` } : HOME.tuan, shu: hers ? { spot: `${hers}/main.shu` } : HOME.shu, cat: { spot: "nest.cat" },
 });
-export const TOWN = ["clinic", "market", "it", "pool", "gym", "travel", "play", "tcm", "clothing", "jewelry", "estate", "hospital"];
+export const TOWN = ["clinic", "market", "it", "pool", "gym", "travel", "play", "tcm", "clothing", "jewelry", "estate", "hospital", "babyshop", "carshop", "garden"];
 /** Other minds on the way: [scene, seconds]; null = until they are there. */
 const MINDS = [
   [AT("clinic"), 30], [AT("market"), null], [HOME, 14], [AT("play"), null], [HOME, null],

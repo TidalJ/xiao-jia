@@ -140,8 +140,7 @@ export interface House3DProps {
   onWardrobeClick: () => void;
 }
 
-const PLACES: ReadonlySet<string> = new Set<PlaceId>(["it", "clinic", "tcm", "market", "pool", "gym", "travel", "play", "clothing", "jewelry", "estate", "hospital"]);
-const isPlace = (f: string): f is PlaceId => PLACES.has(f);
+const isPlace = (f: string): f is PlaceId => f !== "home" && isInTown(f);
 /** Wider parts of the home that saved views may still name. */
 const WINGS: Partial<Record<Focus3D, RoomId[]>> = {
   suite: ["master", "wardrobe", "masterBath"], living: ["livingRoom", "kitchen"], east: ["leisure", "guest", "guestBath"], bed: ["master"],

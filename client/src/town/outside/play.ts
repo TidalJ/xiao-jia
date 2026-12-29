@@ -34,7 +34,7 @@ function pad(b: Bricks, x: number, z: number, w: number, d: number, r: number, y
   b.face(ring(0, y - 0.015), "cream", { rough: 0.95 }); b.face(ring(0.14, y), colour, { rough: 0.95 });
 }
 const trunk = (b: Bricks, x: number, z: number, h: number, r: number) => b.rod(r, h, [x, GRASS + h / 2 - 0.03, z], "walnut", {}, undefined, r * 0.62, 6);
-function tree(b: Bricks, x: number, z: number, s: number, kind: "round" | "tall" | "blossom", n: number): void {
+export function tree(b: Bricks, x: number, z: number, s: number, kind: "round" | "tall" | "blossom", n: number): void {
   const c = (i: number): Paint => (kind === "blossom" ? (["#f1b9c0", "#f6cdd0", "#eaa6b2"] as const)[(i + n) % 3]! : kind === "tall" ? (["#4f8a66",
         "#5a9670"] as const)[(i + n) % 2]! : GREEN[(i + n) % 4]!), deep = kind === "blossom" ? ROSE : kind === "tall" ? PINE : undefined;
   const put = (i: number, dx: number, y: number, dz: number, r: number, sy = 0.92) => leafy(b, r * s, [x + dx * s, GRASS + y * s, z + dz * s], c(i),
@@ -44,14 +44,14 @@ function tree(b: Bricks, x: number, z: number, s: number, kind: "round" | "tall"
   trunk(b, x, z, 1.5 * s, 0.17 * s);
   put(0, 0, 1.95, 0, 0.82); put(1, 0.6, 1.62, 0.22, 0.52); put(2, -0.58, 1.68, 0.18, 0.55); put(3, 0.05, 1.6, 0.55, 0.5); put(4, 0.12, 2.5, -0.1, 0.52);
 }
-function bed(b: Bricks, x: number, z: number, w: number, d: number, seed: number): void {
+export function bed(b: Bricks, x: number, z: number, w: number, d: number, seed: number): void {
   pad(b, x, z, w, d, d * 0.46, GRASS + 0.09, "soil");
   const n = Math.round(w / 0.36);
   for (let i = 0; i < n; i++) { const u = x - w / 2 + 0.25 + ((w - 0.5) * i) / (n - 1), v = z + (i % 2 ? 0.14 : -0.14);
     leafy(b, 0.17, [u, GRASS + 0.18, v], GREEN[(i + seed) % 4]!); for (let k = 0; k < 2;
       k++) dot(b, 0.075, [u - 0.06 + k * 0.13, GRASS + 0.33 + (k ? 0.04 : 0), v + 0.05], FLOWERS[(seed + (i >> 1)) % 6]!); }
 }
-function bench(b: Bricks, x: number, z: number): void {
+export function bench(b: Bricks, x: number, z: number): void {
   const y = GRASS;
   for (let i = 0; i < 3; i++) bx(b, 1.35, 0.04, 0.12, [x, y + 0.42, z + i * 0.14], "honey", SATIN);
   for (let i = 0; i < 3; i++) bx(b, 1.35, 0.11, 0.035, [x, y + 0.54 + i * 0.14, z - 0.12 - i * 0.02], "honey", SATIN, [-0.15, 0, 0]);

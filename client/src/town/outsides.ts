@@ -11,8 +11,11 @@ import { outside as clothing } from "./outside/clothing";
 import { outside as jewelry } from "./outside/jewelry";
 import { outside as estate } from "./outside/estate";
 import { outside as hospital } from "./outside/hospital";
+import { babyshop, carshop } from "./outside/plain";
+import { outside as garden } from "./outside/garden";
 import type { TownId } from "./plan";
 import type { Outside } from "./types";
 
 /** Which outside belongs to which place. */
-export const OUTSIDES: Record<TownId, Outside> = { home, it, clinic, market, pool, gym, tcm, travel, play, clothing, jewelry, estate, hospital };
+export const OUTSIDES: Record<TownId, Outside> = { home, it, clinic, market, pool, gym, tcm, travel, play, clothing, jewelry, estate, hospital,
+  babyshop, carshop, garden };
