@@ -112,10 +112,34 @@ function carBody(shape: "sedan" | "suv" | "hatch" | "mini", color: string): THRE
       { at: [sd * (w / 2 + 0.01), wheelR, fz * wheelZ], rot: [0, PI / 2, 0] });
   }
   // interior: dashboard, steering wheel, front seats, back bench
-  put(g, rbox(w * 0.8, 0.16, 0.34, 0.05), paint("#4a423c", 0.85), { at: [0, bodyY + bodyH / 2 + 0.08, cabinZ + cabinLen * 0.4] });
+  const interior = new THREE.Group(); interior.name = "mv-interior"; g.add(interior);
+  put(interior, rbox(w * 0.8, 0.16, 0.34, 0.05), paint("#4a423c", 0.85), { at: [0, bodyY + bodyH / 2 + 0.08, cabinZ + cabinLen * 0.4] });
+  const dashY = bodyY + bodyH / 2 + 0.08, dashZ = cabinZ + cabinLen * 0.4;
+  // instrument cluster behind the wheel: two dials with needles
+  put(interior, rbox(0.42, 0.17, 0.04, 0.03), paint("#22242a", 0.5), { at: [-w * 0.24, dashY + 0.1, dashZ - 0.14], rot: [-0.35, 0, 0] });
+  for (const sd of [-1, 1]) {
+    put(interior, cyl(0.055, 0.055, 0.015, 18), paint("#eef2f4", 0.35),
+      { at: [-w * 0.24 + sd * 0.1, dashY + 0.11, dashZ - 0.165], rot: [PI / 2 - 0.35, 0, 0], shadow: false });
+    put(interior, rbox(0.008, 0.045, 0.008, 0.002), paint("#c94f4f", 0.5),
+      { at: [-w * 0.24 + sd * 0.1, dashY + 0.12, dashZ - 0.175], rot: [0, 0, sd * 0.7], shadow: false });
+  }
+  // centre touchscreen with a map-like glow, air vents, hazard button
+  put(interior, rbox(0.34, 0.22, 0.03, 0.015), paint("#17181c", 0.3), { at: [0.02, dashY + 0.12, dashZ - 0.15], rot: [-0.3, 0, 0] });
+  put(interior, rbox(0.3, 0.18, 0.012, 0.008), new THREE.MeshStandardMaterial({
+    color: "#bfe3ee", roughness: 0.25, emissive: new THREE.Color("#7fb8cc"), emissiveIntensity: 0.55,
+  }), { at: [0.02, dashY + 0.12, dashZ - 0.168], rot: [-0.3, 0, 0], shadow: false });
+  put(interior, rbox(0.05, 0.16, 0.012, 0.005), paint("#7fae72", 0.8), { at: [-0.06, dashY + 0.12, dashZ - 0.175], rot: [-0.3, 0, 0.4], shadow: false });
+  for (const sd of [-1, 1])
+    put(interior, rbox(0.16, 0.05, 0.03, 0.01), paint("#2e2c34", 0.6), { at: [sd * w * 0.33, dashY + 0.08, dashZ - 0.16] });
+  put(interior, sph(0.02, 9, 7), paint("#c94f4f", 0.45), { at: [0.02, dashY - 0.02, dashZ - 0.17], shadow: false });
+  // rear-view mirror + sun visors
+  put(interior, rbox(0.3, 0.09, 0.025, 0.02), paint("#22242a", 0.45), { at: [0, dashY + 0.52, dashZ + 0.05] });
+  put(interior, rbox(0.27, 0.07, 0.01, 0.008), chromeMat, { at: [0, dashY + 0.52, dashZ + 0.035], shadow: false });
+  for (const sd of [-1, 1])
+    put(interior, rbox(0.34, 0.02, 0.16, 0.01), paint("#e9e2d2", 0.9), { at: [sd * w * 0.24, dashY + 0.58, dashZ + 0.02], rot: [0.5, 0, 0] });
   const wheelG = new THREE.Group(); wheelG.name = "mv-wheel";
   wheelG.position.set(-w * 0.24, bodyY + bodyH / 2 + 0.22, cabinZ + cabinLen * 0.3);
-  wheelG.rotation.x = 0.5; g.add(wheelG);
+  wheelG.rotation.x = 0.5; interior.add(wheelG);
   put(wheelG, torus(0.17, 0.025, 8, 22), beltMat, {});
   put(wheelG, rbox(0.3, 0.035, 0.03, 0.01), beltMat, {});
   put(wheelG, sph(0.045, 10, 8), chromeMat, {});
@@ -126,10 +150,10 @@ function carBody(shape: "sedan" | "suv" | "hatch" | "mini", color: string): THRE
     put(door, rbox(0.035, bodyH * 0.92, cabinLen * 0.42, 0.02), body, { at: [0, 0, -cabinLen * 0.21] });
     put(door, rbox(0.03, cabinH * 0.8, cabinLen * 0.36, 0.02), glassMat, { at: [0, bodyH * 0.62, -cabinLen * 0.21], shadow: false });
   }
-  seat(g, -w * 0.24, cabinZ + 0.32);
-  seat(g, w * 0.24, cabinZ + 0.32);
-  put(g, rbox(w * 0.78, 0.15, 0.52, 0.05), seatMat, { at: [0, 0.54, cabinZ - cabinLen * 0.32] });
-  put(g, rbox(w * 0.78, 0.55, 0.13, 0.05), seatMat, { at: [0, 0.86, cabinZ - cabinLen * 0.32 - 0.26], rot: [-0.14, 0, 0] });
+  seat(interior, -w * 0.24, cabinZ + 0.32);
+  seat(interior, w * 0.24, cabinZ + 0.32);
+  put(interior, rbox(w * 0.78, 0.15, 0.52, 0.05), seatMat, { at: [0, 0.54, cabinZ - cabinLen * 0.32] });
+  put(interior, rbox(w * 0.78, 0.55, 0.13, 0.05), seatMat, { at: [0, 0.86, cabinZ - cabinLen * 0.32 - 0.26], rot: [-0.14, 0, 0] });
   // trunk lid (opens for groceries)
   const trunk = new THREE.Group();
   trunk.name = "mv-trunk";
@@ -221,6 +245,26 @@ function bus(): THREE.Group {
     put(g, rbox(0.16, 0.2, 0.05, 0.03), body, { at: [sd * 1.06, 1.62, 2.45] });
   }
   put(g, rbox(1.2, 0.26, 0.05, 0.02), paint("#2e2c34", 0.5), { at: [0, 1.86, 2.6] });
+  // cabin interior, kept solid in the inside view: dash, wheel, seats
+  const interior = new THREE.Group(); interior.name = "mv-interior"; g.add(interior);
+  put(interior, rbox(1.7, 0.34, 0.4, 0.06), paint("#4a423c", 0.85), { at: [0, 1.05, 2.25] });
+  put(interior, rbox(0.4, 0.2, 0.04, 0.03), paint("#22242a", 0.5), { at: [-0.5, 1.3, 2.08], rot: [-0.35, 0, 0] });
+  for (const sd of [-1, 1])
+    put(interior, cyl(0.06, 0.06, 0.015, 18), paint("#eef2f4", 0.35),
+      { at: [-0.5 + sd * 0.11, 1.31, 2.06], rot: [PI / 2 - 0.35, 0, 0], shadow: false });
+  const wheelG = new THREE.Group(); wheelG.name = "mv-wheel";
+  wheelG.position.set(-0.5, 1.32, 1.95); wheelG.rotation.x = 0.5; interior.add(wheelG);
+  put(wheelG, torus(0.21, 0.028, 8, 24), beltMat, {});
+  put(wheelG, rbox(0.38, 0.04, 0.03, 0.01), beltMat, {});
+  put(wheelG, sph(0.05, 10, 8), chromeMat, {});
+  put(interior, rbox(0.34, 0.22, 0.03, 0.015), paint("#17181c", 0.3), { at: [0.25, 1.32, 2.08], rot: [-0.3, 0, 0] });
+  put(interior, rbox(0.3, 0.18, 0.012, 0.008), new THREE.MeshStandardMaterial({
+    color: "#bfe3ee", roughness: 0.25, emissive: new THREE.Color("#7fb8cc"), emissiveIntensity: 0.55,
+  }), { at: [0.25, 1.32, 2.065], rot: [-0.3, 0, 0], shadow: false });
+  for (let r = 0; r < 4; r++) for (const sd of [-1, 1]) {
+    put(interior, rbox(0.62, 0.14, 0.5, 0.05), seatMat, { at: [sd * 0.45, 0.78, 1.2 - r * 0.95] });
+    put(interior, rbox(0.62, 0.62, 0.13, 0.05), seatMat, { at: [sd * 0.45, 1.12, 0.92 - r * 0.95], rot: [-0.12, 0, 0] });
+  }
   for (const sd of [-1, 1]) for (const fz of [-1, 1])
     wheel(g, sd * 0.88, fz * 1.75, 0.42, 0.2);
   g.userData.seatY = 0.95;

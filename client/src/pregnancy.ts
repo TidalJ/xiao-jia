@@ -105,13 +105,18 @@ export const weekNote = (weeks: number): string =>
 
 /* ---- the baby grows up (小團 and 小鼠 stay exactly as they are) ---- */
 
-/** Oldest the baby grows in the home: a four-year-old. */
-export const BABY_MAX_MONTHS = 48;
-/** One real day in the home is one month of baby age. */
+/** 小鼠 decided 小小团 grows all the way up: kindergarten, primary,
+    secondary, university graduation, work, love, marriage and a home
+    of her own. Cap at 30 years old (360 months = 15 real days at
+    1 hour per month); 小團 and 小鼠 never age. */
+export const BABY_MAX_MONTHS = 360;
+/** 小鼠 chose faster growth (v79): one real hour is one month of baby
+    age — 12 hours to one year old, 48 hours to the four-year cap.
+    小團 and 小鼠 never age. */
 export const babyAgeNow = (s: PregnancyState, now = Date.now()): number => {
   if (s.stage !== "born") return 0;
   const stamped = s.babyAgeAt > 0 ? s.babyAgeAt : s.bornAt;
-  const grown = stamped > 0 ? Math.max(0, (now - stamped) / 86_400_000) : 0;
+  const grown = stamped > 0 ? Math.max(0, (now - stamped) / 3_600_000) : 0;
   return Math.min(BABY_MAX_MONTHS, Math.max(0, (s.babyAgeMonths ?? 0) + grown));
 };
 export const babyAgeLabel = (months: number): string => {
@@ -123,7 +128,8 @@ export const babyAgeLabel = (months: number): string => {
 };
 
 export interface BabyStage {
-  id: "newborn" | "sit" | "crawl" | "stand" | "toddle" | "toddler" | "child";
+  id: "newborn" | "sit" | "crawl" | "stand" | "toddle" | "toddler" | "child"
+    | "kindergarten" | "primary" | "secondary" | "university" | "work" | "married";
   label: string;
   /** How 小團 and 小鼠 look after the baby at this age. */
   care: string;
@@ -139,7 +145,23 @@ export const babyStage = (months: number): BabyStage =>
   : months < 12 ? { id: "stand", label: "扶站、學走路", care: "牽著小手學走路，餵飯擦嘴巴", line: "寶寶扶著站起來，搖搖晃晃邁步子", height: 0.6 }
   : months < 18 ? { id: "toddle", label: "幼兒學走路、學說話", care: "牽手慢慢走，餵飯，教寶寶說話", line: "寶寶會叫爸爸媽媽啦，走路一搖一擺", height: 0.7 }
   : months < 36 ? { id: "toddler", label: "幼兒自己走動說話", care: "陪玩、講故事，牽手去散步", line: "寶寶自己走來走去，話越來越多", height: 0.84 }
-  : { id: "child", label: "小朋友", care: "陪玩、讀繪本，一起去公園玩", line: "寶寶長成小朋友啦，會跑會跳會講故事", height: 0.98 };
+  : months < 48 ? { id: "child", label: "小朋友", care: "陪玩、讀繪本，一起去公園玩", line: "寶寶長成小朋友啦，會跑會跳會講故事", height: 0.98 }
+  : months < 72 ? { id: "kindergarten", label: "幼兒園", care: "送上學、接放學，聽她講幼兒園的事", line: "小小团背著小書包上幼兒園，認識好多朋友", height: 1.05 }
+  : months < 144 ? { id: "primary", label: "小學", care: "陪做功課、參加家長會，週末一起去公園", line: "小小团上小學啦，讀書寫字，考試拿好成績", height: 1.14 }
+  : months < 216 ? { id: "secondary", label: "中學", care: "聊心事、支持她的興趣，陪她準備考試", line: "小小团上中學了，有自己的想法和夢想", height: 1.22 }
+  : months < 264 ? { id: "university", label: "大學", care: "送她上大學，聽她講課業和社團生活", line: "小小团考上大學啦，讀書交朋友，慢慢長成大人", height: 1.27 }
+  : months < 300 ? { id: "work", label: "大學畢業、工作", care: "慶祝她畢業，聽她講工作上的事", line: "小小团大學畢業開始工作啦，靠自己賺錢生活", height: 1.28 }
+  : { id: "married", label: "戀愛結婚、成家立室", care: "祝福她和伴侶，歡迎他們回家吃飯", line: "小小团和伴侶結婚成家啦，住在二樓，常常回家看爸爸媽媽", height: 1.28 };
+
+/** Life milestones, announced with dialogue when 小小团 reaches them. */
+export const BABY_MILESTONES: { months: number; title: string; line: string; reply: string }[] = [
+  { months: 48, title: "上幼兒園", line: "爸爸媽媽，我背著書包上幼兒園啦！", reply: "小小团第一天上幼兒園，勇敢又開心" },
+  { months: 72, title: "上小學", line: "我上小學啦，要好好讀書！", reply: "小小团成為小學生，書包裡裝滿期待" },
+  { months: 144, title: "上中學", line: "中學生活開始了，我有自己的夢想。", reply: "小小团長成少女，爸媽在身後支持她" },
+  { months: 216, title: "考上大學", line: "我考上大學啦！謝謝爸爸媽媽一直陪著我。", reply: "小小团考上大學，全家一起慶祝" },
+  { months: 264, title: "大學畢業", line: "我畢業啦！穿著畢業袍，把帽子拋向天空！", reply: "畢業典禮上，小小团笑得最燦爛" },
+  { months: 300, title: "結婚成家", line: "爸爸媽媽，我結婚啦，以後住二樓，常常回家吃飯。", reply: "小小团和伴侶成家立室，幸福美滿" },
+];
 
 /* ---- visual copy for the 3D actors ---- */
 export interface PregnancyVisual {

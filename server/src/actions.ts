@@ -329,7 +329,7 @@ const pregnancySchema = z.object({
   testAttempts: z.number().int().min(0).max(9999),
   lastTest: z.enum(["", "positive", "negative"]),
   lastTestAt: z.number().min(0),
-  babyAgeMonths: z.number().min(0).max(48),
+  babyAgeMonths: z.number().min(0).max(360),
   babyAgeAt: z.number().min(0),
   updatedAt: z.number().min(0),
 });
@@ -377,6 +377,7 @@ export const Actions = {
       outfitSetAt: z.object({ tuan: z.number(), shu: z.number() }),
       dirtyCount: z.number(),
       pregnancy: pregnancySchema,
+      romance: z.object({ json: z.string(), updatedAt: z.number() }),
       tv: z.object({
         channel: z.number(), date: z.string(), seconds: z.number(),
         progress: z.array(z.object({ channel: z.number(), date: z.string(), seconds: z.number() })),
@@ -488,6 +489,7 @@ export const Actions = {
           babyAgeAt: row?.babyAgeAt ?? 0,
           updatedAt: row?.pregUpdatedAt ?? 0,
         },
+        romance: { json: row?.romanceJson ?? "", updatedAt: row?.romanceUpdatedAt ?? 0 },
         tv: {
           channel: row?.tvChannel ?? 0, date: row?.tvDate ?? "", seconds: row?.tvSeconds ?? 0,
           progress: await db.select().from(schema.tvProgress),
@@ -515,16 +517,44 @@ export const Actions = {
       return { activity: args.activity };
     },
   }),
+  setRomanceState: defineAction({
+    description:
+      "Saves 小小团's shared romance and grandchild state so 小團 and 小鼠 see the same girlfriend, affection, marriage and grandchild; a stale write never overwrites a newer one.",
+    request: z.object({ json: z.string().max(4000), updatedAt: z.number().min(0) }),
+    response: z.object({ json: z.string(), updatedAt: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const [row] = await db.select().from(schema.homeState).where(eq(schema.homeState.id, 1)).limit(1);
+      // Non-household viewers cannot write; return current state quietly
+      // instead of erroring the page (no 500, no flash).
+      if (viewerPerson(ctx) !== "tuan" && viewerPerson(ctx) !== "shu") {
+        return { json: row?.romanceJson ?? "", updatedAt: row?.romanceUpdatedAt ?? 0 };
+      }
+      if ((row?.romanceUpdatedAt ?? 0) > args.updatedAt) {
+        return { json: row?.romanceJson ?? "", updatedAt: row?.romanceUpdatedAt ?? 0 };
+      }
+      await db.insert(schema.homeState)
+        .values({ id: 1, romanceJson: args.json, romanceUpdatedAt: args.updatedAt, updatedAt: new Date() })
+        .onConflictDoUpdate({ target: schema.homeState.id,
+          set: { romanceJson: args.json, romanceUpdatedAt: args.updatedAt, updatedAt: new Date() } });
+      ctx.invalidateQueries();
+      return { json: args.json, updatedAt: args.updatedAt };
+    },
+  }),
   setPregnancyState: defineAction({
     description:
       "Saves 小鼠's shared pregnancy and baby state (test result, weeks, baby age) so 小團 and 小鼠 see the same belly and the same baby at the same age; a stale write from the other phone never overwrites a newer one.",
     request: z.object({ pregnancy: pregnancySchema }),
     response: z.object({ pregnancy: pregnancySchema }),
     async handler(ctx, args) {
-      requireHousehold(ctx);
       const db = ctx.db<typeof schema>();
       const [row] = await db.select().from(schema.homeState).where(eq(schema.homeState.id, 1)).limit(1);
       const p = args.pregnancy;
+      // Non-household viewers cannot write; quietly keep current state
+      // instead of erroring the page (no 500, no flash/reload).
+      if (viewerPerson(ctx) !== "tuan" && viewerPerson(ctx) !== "shu") {
+        return { pregnancy: p };
+      }
       if ((row?.pregUpdatedAt ?? 0) > p.updatedAt) {
         // The other phone already wrote something newer; keep it.
         return {

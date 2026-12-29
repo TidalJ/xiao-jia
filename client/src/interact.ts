@@ -130,6 +130,8 @@ export interface Moment {
   cat: { hunger: number; mood: number; coat: number; litter: number };
   /** Contacts who can be seen by the Chinese doctor. */
   patients: readonly string[];
+  /** 小小团's age + stage, shown only when she is tapped. */
+  babyLabel?: string;
 }
 export interface Answer {
   /** A word on how somebody is, over the choices. */
@@ -224,7 +226,7 @@ export function usesOf(t: TapTarget, m: Moment): Answer | null {
       return { title, uses: m.cat.litter < 35 && m.cat.hunger >= 35 ? go("pet", "comb", "wand", "scoop") : go("pet", "comb", "wand", "feed") };
     }
     case "baby":
-      return { title: "寶寶", uses: go("babyHug", "babyFeed", "babyNappy", "babySleep", "babyPlay", "babyBath", "babySong", "babyPhoto", "babyStroll") };
+      return { title: m.babyLabel ?? "小小团", uses: go("babyHug", "babyFeed", "babyNappy", "babySleep", "babyPlay", "babyBath", "babySong", "babyPhoto", "babyStroll") };
     case "visitor":
       return { uses: m.patients.includes(t.id) ? go("chat", "treat", "nurse") : go("chat") };
     case "vacuum": return { uses: robot(m) };

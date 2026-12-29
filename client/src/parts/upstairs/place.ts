@@ -27,6 +27,15 @@ const GLASS = new THREE.MeshStandardMaterial({
 const LAMP = new THREE.MeshStandardMaterial({
   color: "#fff6e0", roughness: 0.5, emissive: new THREE.Color("#ffe9b8"), emissiveIntensity: 0.95,
 });
+/* Real appliance materials: brushed steel, chrome, black glass, enamel. */
+const STEEL = new THREE.MeshStandardMaterial({ color: "#c9ced4", roughness: 0.32, metalness: 0.85 });
+const CHROME = new THREE.MeshStandardMaterial({ color: "#e8ecef", roughness: 0.12, metalness: 0.95 });
+const BLACK_GLASS = new THREE.MeshStandardMaterial({ color: "#17181c", roughness: 0.16, metalness: 0.35 });
+const ENAMEL = new THREE.MeshStandardMaterial({ color: "#f7f8f9", roughness: 0.22, metalness: 0.05 });
+const DISPLAY = new THREE.MeshStandardMaterial({
+  color: "#0e2a33", roughness: 0.3, emissive: new THREE.Color("#37c8d9"), emissiveIntensity: 0.85,
+});
+const RUBBER = new THREE.MeshStandardMaterial({ color: "#3c4046", roughness: 0.92 });
 
 export function buildUpstairs(): UpstairsPlace {
   const g = new THREE.Group(); g.name = "upstairs";
@@ -180,29 +189,32 @@ export function buildUpstairs(): UpstairsPlace {
   const bedroom = (cx: number, cz: number, name: string, blanket: string, flip = false) => {
     const s = flip ? -1 : 1;
     const bedZ = cz - s * 1.15;
+    /* Bed shifted west and the wardrobe turned against the east wall, so
+       a clear walkway runs between the bed foot and the wardrobe. */
+    const bx = cx - 0.25;
     // bed with headboard, mattress, blanket, two pillows
-    put(g, rbox(1.55, 0.85, 0.12, 0.04), woodMat("#8a5a3c"), { at: [cx - 0.85, 0.55, bedZ] });
-    put(g, rbox(1.7, 0.32, 1.5, 0.05), woodMat("#a97f4e"), { at: [cx, 0.24, bedZ] });
-    put(g, rbox(1.62, 0.18, 1.42, 0.06), paint("#fdf6ec", 0.95), { at: [cx, 0.47, bedZ] });
-    put(g, rbox(1.15, 0.13, 1.46, 0.06), paint(blanket, 0.98), { at: [cx + 0.22, 0.55, bedZ] });
+    put(g, rbox(0.12, 0.95, 1.55, 0.04), woodMat("#8a5a3c"), { at: [bx - 0.88, 0.58, bedZ] }); // headboard flush with the bed head
+    put(g, rbox(1.7, 0.32, 1.5, 0.05), woodMat("#a97f4e"), { at: [bx, 0.24, bedZ] });
+    put(g, rbox(1.62, 0.18, 1.42, 0.06), paint("#fdf6ec", 0.95), { at: [bx, 0.47, bedZ] });
+    put(g, rbox(1.15, 0.13, 1.46, 0.06), paint(blanket, 0.98), { at: [bx + 0.22, 0.55, bedZ] });
     for (const sd of [-1, 1])
-      put(g, rbox(0.42, 0.13, 0.58, 0.06), paint("#ffffff", 0.95), { at: [cx - 0.55, 0.6, bedZ + sd * 0.37], rot: [0, 0, 0.1] });
-    solid(cx, bedZ, 1.85, 1.65);
+      put(g, rbox(0.42, 0.13, 0.58, 0.06), paint("#ffffff", 0.95), { at: [bx - 0.55, 0.6, bedZ + sd * 0.37], rot: [0, 0, 0.1] });
+    solid(bx, bedZ, 1.85, 1.65);
     // bedside table + lamp + book
-    const nx = cx - 0.85, nz = bedZ + s * 1.05;
+    const nx = bx - 0.85, nz = bedZ + s * 1.05;
     put(g, rbox(0.5, 0.5, 0.45, 0.03), woodMat("#c9a06a"), { at: [nx, 0.25, nz] });
     put(g, cyl(0.035, 0.06, 0.34, 9), paint("#8a8f96", 0.5), { at: [nx, 0.67, nz] });
-    put(g, cyl(0.13, 0.17, 0.2, 14), LAMP, { at: [nx, 0.92, nz], shadow: false });
+    put(g, cyl(0.1, 0.13, 0.16, 14), LAMP, { at: [nx, 0.9, nz], shadow: false });
     put(g, rbox(0.24, 0.04, 0.17, 0.01), paint("#b34f38", 0.85), { at: [nx + 0.12, 0.53, nz + 0.1], rot: [0, 0.4, 0] });
     solid(nx, nz, 0.6, 0.55);
-    // wardrobe with two doors and handles
-    const wx = cx + 1.25, wz = cz - s * 1.55;
-    put(g, rbox(1.15, 1.95, 0.55, 0.03), woodMat("#b98d5f"), { at: [wx, 0.98, wz] });
+    // wardrobe flat against the east wall, doors facing the walkway
+    const wx = cx + 1.6, wz = bedZ;
+    put(g, rbox(0.55, 1.95, 1.15, 0.03), woodMat("#b98d5f"), { at: [wx, 0.98, wz] });
     for (const sd of [-1, 1]) {
-      put(g, rbox(0.5, 1.78, 0.04, 0.015), woodMat("#c9a06a"), { at: [wx + sd * 0.27, 0.98, wz + s * 0.29] });
-      put(g, cyl(0.02, 0.02, 0.3, 7), paint("#d6a757", 0.35), { at: [wx + sd * 0.07, 1.0, wz + s * 0.33] });
+      put(g, rbox(0.04, 1.78, 0.5, 0.015), woodMat("#c9a06a"), { at: [wx - 0.29, 0.98, wz + sd * 0.27] });
+      put(g, cyl(0.02, 0.02, 0.3, 7), paint("#d6a757", 0.35), { at: [wx - 0.33, 1.0, wz + sd * 0.07] });
     }
-    solid(wx, wz, 1.3, 0.7);
+    solid(wx, wz, 0.7, 1.3);
     // desk, chair, laptop, mug
     const dx = cx + 1.15, dz = cz + s * 1.15;
     put(g, rbox(1.25, 0.07, 0.6, 0.02), woodMat("#c9a06a"), { at: [dx, 0.74, dz] });
@@ -221,7 +233,18 @@ export function buildUpstairs(): UpstairsPlace {
     for (const sx of [-1, 1]) for (const sz of [-1, 1])
       put(g, cyl(0.025, 0.025, 0.46, 7), woodMat(TRIM), { at: [chx + sx * 0.18, 0.23, chz + sz * 0.17] });
     solid(chx, chz, 0.55, 0.55);
-    rug(cx - 0.2, cz + s * 0.55, 2.1, 1.25, blanket);
+    rug(cx - 0.45, cz + s * 0.55, 2.1, 1.25, blanket);
+    // split-system air conditioner high on the wall: casing, louvres, display
+    const ac = new THREE.Group();
+    ac.position.set(cx + 1.05, 2.28, cz - s * 1.9); ac.rotation.y = flip ? PI : 0; g.add(ac);
+    put(ac, rbox(1.05, 0.32, 0.24, 0.07), ENAMEL, {});
+    put(ac, rbox(0.95, 0.05, 0.03, 0.01), paint("#dfe3e6", 0.5), { at: [0, -0.1, 0.12], rot: [0.5, 0, 0] });
+    for (let i = 0; i < 3; i++)
+      put(ac, rbox(0.9, 0.018, 0.015, 0.005), paint("#b9c0c6", 0.6), { at: [0, 0.02 + i * 0.05, 0.125], shadow: false });
+    put(ac, rbox(0.16, 0.07, 0.015, 0.005), DISPLAY, { at: [0.34, 0.05, 0.125], shadow: false });
+    put(ac, sph(0.016, 8, 7), new THREE.MeshStandardMaterial({
+      color: "#7fe08a", emissive: new THREE.Color("#4cc95e"), emissiveIntensity: 1.2,
+    }), { at: [-0.42, 0.05, 0.125], shadow: false });
     sign(g, name, 0.95, [cx, 1.72, cz - s * 1.98], flip ? PI : 0, "#fff8ec", "#41603b");
     art(cx - 1.25, 1.65, cz - s * 1.98, flip ? PI : 0, blanket);
   };
@@ -242,9 +265,13 @@ export function buildUpstairs(): UpstairsPlace {
     put(g, rbox(3.0, 0.035, 3.85, 0.02), paint("#dceef2", 0.6), { at: [cx, 0.02, cz], shadow: false });
     // toilet
     const tx = cx - 1.05, tz = cz - s * 1.45;
-    put(g, rbox(0.52, 0.62, 0.2, 0.04), paint("#ffffff", 0.35), { at: [tx, 0.62, tz - s * 0.28] });
-    put(g, cyl(0.26, 0.19, 0.42, 16), paint("#ffffff", 0.35), { at: [tx, 0.21, tz] });
+    put(g, rbox(0.52, 0.62, 0.2, 0.04), ENAMEL, { at: [tx, 0.62, tz - s * 0.28] });
+    put(g, rbox(0.56, 0.05, 0.24, 0.02), ENAMEL, { at: [tx, 0.95, tz - s * 0.28] }); // cistern lid
+    put(g, cyl(0.055, 0.055, 0.025, 14), CHROME, { at: [tx, 0.99, tz - s * 0.28] }); // flush button
+    put(g, cyl(0.26, 0.19, 0.42, 16), ENAMEL, { at: [tx, 0.21, tz] });
     put(g, torus(0.23, 0.05, 8, 20), paint("#f3eee5", 0.5), { at: [tx, 0.45, tz], rot: [PI / 2, 0, 0] });
+    put(g, cyl(0.24, 0.24, 0.035, 20), ENAMEL, { at: [tx, 0.5, tz + s * 0.03] }); // closed seat lid
+    for (const sd of [-1, 1]) put(g, cyl(0.03, 0.03, 0.05, 9), CHROME, { at: [tx + sd * 0.14, 0.5, tz - s * 0.2] });
     put(g, cyl(0.09, 0.09, 0.12, 12), paint("#ffffff", 0.8), { at: [tx + 0.42, 0.72, tz - s * 0.2], rot: [0, 0, PI / 2] });
     solid(tx, tz, 0.7, 0.85);
     // basin vanity + mirror + tap
@@ -252,8 +279,12 @@ export function buildUpstairs(): UpstairsPlace {
     put(g, rbox(1.15, 0.72, 0.52, 0.03), woodMat("#b98d5f"), { at: [bx, 0.36, bz] });
     put(g, rbox(1.22, 0.07, 0.58, 0.02), paint("#ffffff", 0.3), { at: [bx, 0.76, bz] });
     put(g, cyl(0.24, 0.17, 0.14, 18), paint("#ffffff", 0.3), { at: [bx, 0.84, bz] });
-    put(g, cyl(0.028, 0.028, 0.26, 9), paint("#c8ccd2", 0.25), { at: [bx, 0.95, bz - s * 0.2] });
-    put(g, cyl(0.024, 0.024, 0.24, 9), paint("#c8ccd2", 0.25), { at: [bx, 1.07, bz - s * 0.1], rot: [PI / 2, 0, 0] });
+    put(g, cyl(0.045, 0.055, 0.06, 12), CHROME, { at: [bx, 0.82, bz - s * 0.2] }); // tap base
+    put(g, cyl(0.026, 0.026, 0.3, 10), CHROME, { at: [bx, 0.99, bz - s * 0.2] });
+    put(g, cyl(0.022, 0.022, 0.26, 10), CHROME, { at: [bx, 1.13, bz - s * 0.09], rot: [PI / 2, 0, 0] });
+    put(g, cyl(0.026, 0.026, 0.07, 10), CHROME, { at: [bx, 1.09, bz + s * 0.03] }); // aerator
+    put(g, rbox(0.16, 0.025, 0.05, 0.01), CHROME, { at: [bx + 0.1, 1.16, bz - s * 0.2], rot: [0, 0, -0.18] }); // lever
+    put(g, cyl(0.035, 0.035, 0.02, 12), CHROME, { at: [bx, 0.9, bz + s * 0.05] }); // drain
     put(g, rbox(0.85, 1.0, 0.04, 0.02), new THREE.MeshStandardMaterial({ color: "#d7ecf2", roughness: 0.08, metalness: 0.35 }),
       { at: [bx, 1.62, bz - s * 0.3], shadow: false });
     put(g, rbox(0.92, 1.07, 0.03, 0.015), woodMat(TRIM), { at: [bx, 1.62, bz - s * 0.32] });
@@ -265,9 +296,19 @@ export function buildUpstairs(): UpstairsPlace {
     put(g, rbox(1.05, 0.09, 1.7, 0.03), paint("#ffffff", 0.4), { at: [sx, 0.045, sz] });
     put(g, rbox(0.04, 1.7, 1.7, 0.01), GLASS, { at: [sx - 0.55, 0.95, sz], shadow: false });
     put(g, rbox(1.05, 1.7, 0.04, 0.01), GLASS, { at: [sx, 0.95, sz + s * 0.87], shadow: false });
-    put(g, cyl(0.025, 0.025, 1.5, 8), paint("#c8ccd2", 0.25), { at: [sx + 0.42, 1.15, sz - s * 0.7] });
-    put(g, cyl(0.13, 0.16, 0.06, 16), paint("#c8ccd2", 0.25), { at: [sx + 0.3, 1.92, sz - s * 0.55] });
-    put(g, sph(0.055, 10, 8), paint("#c94f4f", 0.4), { at: [sx + 0.42, 1.05, sz - s * 0.62] });
+    put(g, cyl(0.025, 0.025, 1.5, 8), CHROME, { at: [sx + 0.42, 1.15, sz - s * 0.7] });
+    put(g, cyl(0.13, 0.16, 0.06, 16), CHROME, { at: [sx + 0.3, 1.92, sz - s * 0.55] }); // rain head
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * PI * 2;
+      put(g, sph(0.014, 6, 5), RUBBER, { at: [sx + 0.3 + Math.cos(a) * 0.09, 1.885, sz - s * 0.55 + Math.sin(a) * 0.09], shadow: false });
+    }
+    put(g, torus(0.3, 0.018, 7, 22), STEEL, { at: [sx + 0.4, 0.85, sz - s * 0.45], rot: [0, PI / 2, 0] }); // hose loop
+    put(g, cyl(0.035, 0.045, 0.22, 10), CHROME, { at: [sx + 0.4, 1.28, sz - s * 0.28], rot: [s * 0.5, 0, 0] }); // hand shower
+    put(g, cyl(0.07, 0.07, 0.05, 14), CHROME, { at: [sx + 0.44, 1.05, sz - s * 0.62], rot: [0, 0, PI / 2] }); // mixer
+    put(g, sph(0.032, 9, 7), paint("#c94f4f", 0.4), { at: [sx + 0.4, 1.16, sz - s * 0.62] });
+    put(g, cyl(0.06, 0.06, 0.02, 14), CHROME, { at: [sx, 0.1, sz] }); // drain
+    for (const [oz, c] of [[-0.55, "#7fb3b0"], [-0.35, "#e8a0b4"]] as const) // shampoo bottles
+      put(g, cyl(0.045, 0.045, 0.2, 10), paint(c, 0.55), { at: [sx + 0.4, 0.2, sz + s * oz] });
     solid(sx, sz, 1.25, 1.9);
     // towel rail + towels, bath mat
     put(g, cyl(0.022, 0.022, 0.85, 8), paint("#c8ccd2", 0.3), { at: [cx - 1.35, 1.25, cz + s * 0.6], rot: [PI / 2, 0, 0] });
@@ -282,14 +323,23 @@ export function buildUpstairs(): UpstairsPlace {
   /* ---- laundry corner ---- */
   put(g, rbox(2.0, 0.035, 3.85, 0.02), paint("#e9e2d2", 0.7), { at: [-1.7, 0.02, 4.55], shadow: false });
   const machine = (x: number, z: number, label: string, ring: string) => {
-    put(g, rbox(0.78, 1.02, 0.72, 0.05), paint("#f4f6f8", 0.4), { at: [x, 0.51, z] });
-    put(g, torus(0.27, 0.045, 10, 24), paint(ring, 0.45), { at: [x, 0.52, z - 0.37] });
-    put(g, cyl(0.25, 0.25, 0.04, 22), new THREE.MeshStandardMaterial({
-      color: "#9fc8dd", roughness: 0.15, transparent: true, opacity: 0.75,
-    }), { at: [x, 0.52, z - 0.36], rot: [PI / 2, 0, 0], shadow: false });
-    put(g, rbox(0.6, 0.12, 0.03, 0.01), paint("#2e2c34", 0.45), { at: [x, 0.92, z - 0.37] });
-    put(g, cyl(0.055, 0.055, 0.05, 14), paint("#8a8f96", 0.4), { at: [x - 0.24, 0.92, z - 0.38], rot: [PI / 2, 0, 0] });
-    put(g, sph(0.028, 8, 7), LAMP, { at: [x + 0.2, 0.92, z - 0.39], shadow: false });
+    put(g, rbox(0.78, 1.02, 0.72, 0.05), ENAMEL, { at: [x, 0.51, z] });
+    put(g, rbox(0.8, 0.04, 0.74, 0.015), paint("#e3e7ea", 0.4), { at: [x, 1.04, z] }); // top panel
+    put(g, torus(0.28, 0.05, 10, 26), paint(ring, 0.35), { at: [x, 0.52, z - 0.37] }); // door ring
+    put(g, torus(0.235, 0.028, 8, 24), RUBBER, { at: [x, 0.52, z - 0.355] }); // rubber seal
+    put(g, cyl(0.23, 0.23, 0.04, 24), new THREE.MeshStandardMaterial({
+      color: "#5d7d8c", roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.82,
+    }), { at: [x, 0.52, z - 0.35], rot: [PI / 2, 0, 0], shadow: false });
+    // laundry visible through the door glass
+    put(g, sph(0.13, 12, 9), paint("#f6c9d4", 0.98), { at: [x - 0.07, 0.44, z - 0.3], shadow: false });
+    put(g, sph(0.11, 12, 9), paint("#a9cbd9", 0.98), { at: [x + 0.09, 0.47, z - 0.3], shadow: false });
+    put(g, rbox(0.05, 0.16, 0.04, 0.01), STEEL, { at: [x - 0.31, 0.52, z - 0.37] }); // hinge
+    put(g, rbox(0.66, 0.15, 0.03, 0.01), BLACK_GLASS, { at: [x, 0.92, z - 0.37] }); // control panel
+    put(g, rbox(0.2, 0.09, 0.012, 0.005), paint("#dfe3e6", 0.45), { at: [x - 0.24, 0.92, z - 0.39], shadow: false }); // detergent drawer
+    put(g, cyl(0.052, 0.052, 0.055, 16), STEEL, { at: [x + 0.02, 0.92, z - 0.39], rot: [PI / 2, 0, 0] }); // programme dial
+    put(g, rbox(0.012, 0.035, 0.012, 0.003), paint("#2e2c34", 0.5), { at: [x + 0.02, 0.955, z - 0.42], shadow: false });
+    put(g, rbox(0.17, 0.075, 0.012, 0.005), DISPLAY, { at: [x + 0.24, 0.92, z - 0.39], shadow: false }); // time display
+    for (const sd of [-1, 1]) put(g, cyl(0.04, 0.05, 0.06, 10), RUBBER, { at: [x + sd * 0.3, 0.03, z - 0.28] }); // feet
     sign(g, label, 0.72, [x, 1.28, z - 0.4], PI, "#fff8ec", "#41603b");
     solid(x, z, 0.95, 0.9);
   };
@@ -357,7 +407,18 @@ export function buildUpstairs(): UpstairsPlace {
   solid(-4.6, 0.15, 1.7, 1.0);
   // TV on stand facing the sofa
   put(g, rbox(2.2, 0.5, 0.45, 0.03), woodMat("#8a5a3c"), { at: [-4.6, 0.25, -1.85] });
-  put(g, rbox(1.95, 1.12, 0.07, 0.02), paint("#2e2c34", 0.35), { at: [-4.6, 1.28, -1.88] });
+  for (const sd of [-1, 1]) // cabinet doors with handles
+    put(g, rbox(0.03, 0.03, 0.03, 0.008), CHROME, { at: [-4.6 + sd * 0.12, 0.42, -1.61] });
+  put(g, rbox(1.5, 0.09, 0.09, 0.035), BLACK_GLASS, { at: [-4.6, 0.57, -1.8] }); // soundbar
+  for (let i = 0; i < 9; i++)
+    put(g, sph(0.016, 7, 6), RUBBER, { at: [-5.2 + i * 0.15, 0.57, -1.752], shadow: false });
+  put(g, rbox(0.34, 0.05, 0.24, 0.015), BLACK_GLASS, { at: [-4.6, 0.53, -1.88] }); // TV foot
+  put(g, rbox(0.09, 0.22, 0.05, 0.01), BLACK_GLASS, { at: [-4.6, 0.66, -1.9] }); // neck
+  put(g, rbox(1.95, 1.12, 0.07, 0.02), BLACK_GLASS, { at: [-4.6, 1.28, -1.88] });
+  put(g, sph(0.014, 7, 6), new THREE.MeshStandardMaterial({
+    color: "#ff8a7a", emissive: new THREE.Color("#e5533d"), emissiveIntensity: 1.1,
+  }), { at: [-3.72, 0.76, -1.84], shadow: false }); // power LED
+  put(g, rbox(0.07, 0.025, 0.2, 0.01), BLACK_GLASS, { at: [-4.25, 0.48, 0.28], rot: [0, 0.4, 0] }); // remote
   put(g, rbox(1.82, 1.0, 0.02, 0.01), new THREE.MeshStandardMaterial({
     color: "#8fc3d9", roughness: 0.25, emissive: new THREE.Color("#6fa8c4"), emissiveIntensity: 0.45,
   }), { at: [-4.6, 1.28, -1.84], shadow: false });
@@ -392,29 +453,87 @@ export function buildUpstairs(): UpstairsPlace {
   };
   counter(9.55, 1.2, 0.85, 6.4);       // east run
   counter(6.4, 6.05, 5.4, 0.85);       // south run
-  // stove with pots on the east run
-  put(g, rbox(0.7, 0.04, 0.85, 0.015), paint("#2e2c34", 0.4), { at: [9.55, 0.97, 0.2] });
-  for (const [ox, oz, r] of [[-0.16, -0.2, 0.13], [0.16, 0.18, 0.16]] as const)
-    put(g, cyl(r, r, 0.03, 16), paint("#3a3f44", 0.5), { at: [9.55 + ox, 1.0, 0.2 + oz] });
-  put(g, cyl(0.17, 0.15, 0.2, 16), paint("#c8ccd2", 0.3), { at: [9.71, 1.11, 0.38] });
-  put(g, cyl(0.18, 0.18, 0.04, 16), paint("#8a8f96", 0.35), { at: [9.71, 1.23, 0.38] });
-  put(g, cyl(0.13, 0.11, 0.15, 14), paint("#b34f38", 0.5), { at: [9.39, 1.08, 0.0] });
+  // induction cooktop + oven below, pots on top
+  put(g, rbox(0.7, 0.04, 0.85, 0.015), BLACK_GLASS, { at: [9.55, 0.97, 0.2] });
+  for (const [ox, oz, r] of [[-0.16, -0.2, 0.13], [0.16, 0.18, 0.16], [-0.16, 0.22, 0.1], [0.17, -0.22, 0.11]] as const) {
+    put(g, torus(r, 0.008, 6, 24), paint("#8a8f96", 0.5), { at: [9.55 + ox, 0.995, 0.2 + oz], rot: [PI / 2, 0, 0], shadow: false });
+  }
+  put(g, rbox(0.16, 0.07, 0.012, 0.005), DISPLAY, { at: [9.55, 0.995, 0.56], rot: [-PI / 2, 0, 0], shadow: false });
+  put(g, rbox(0.04, 0.72, 0.82, 0.02), STEEL, { at: [9.1, 0.48, 0.2] }); // oven door
+  put(g, rbox(0.02, 0.42, 0.6, 0.01), BLACK_GLASS, { at: [9.075, 0.46, 0.2], shadow: false }); // oven window
+  put(g, cyl(0.022, 0.022, 0.74, 10), CHROME, { at: [9.04, 0.8, 0.2], rot: [PI / 2, 0, 0] }); // oven handle
+  for (let i = 0; i < 4; i++)
+    put(g, cyl(0.032, 0.032, 0.045, 12), BLACK_GLASS, { at: [9.08, 0.9, -0.08 + i * 0.19], rot: [0, 0, PI / 2] }); // knobs
+  put(g, cyl(0.17, 0.15, 0.2, 18), STEEL, { at: [9.71, 1.11, 0.38] });
+  put(g, cyl(0.18, 0.18, 0.04, 18), STEEL, { at: [9.71, 1.23, 0.38] });
+  put(g, sph(0.035, 10, 8), BLACK_GLASS, { at: [9.71, 1.28, 0.38] });
+  for (const sd of [-1, 1]) put(g, torus(0.055, 0.014, 7, 14), BLACK_GLASS, { at: [9.71, 1.14, 0.38 + sd * 0.18], rot: [0, PI / 2, 0] });
+  put(g, cyl(0.13, 0.11, 0.15, 16), paint("#b34f38", 0.35), { at: [9.39, 1.08, 0.0] });
+  put(g, cyl(0.018, 0.018, 0.3, 8), BLACK_GLASS, { at: [9.39, 1.12, -0.2], rot: [PI / 2.4, 0, 0] }); // saucepan handle
   // sink + tap on the south run, dishes
-  put(g, rbox(0.95, 0.06, 0.55, 0.02), paint("#c8ccd2", 0.3), { at: [5.6, 0.95, 6.05] });
-  put(g, cyl(0.028, 0.028, 0.34, 9), paint("#c8ccd2", 0.25), { at: [5.6, 1.12, 6.32] });
-  put(g, cyl(0.024, 0.024, 0.3, 9), paint("#c8ccd2", 0.25), { at: [5.6, 1.28, 6.18], rot: [PI / 2, 0, 0] });
+  put(g, rbox(0.95, 0.06, 0.55, 0.02), STEEL, { at: [5.6, 0.95, 6.05] });
+  put(g, rbox(0.8, 0.04, 0.42, 0.015), paint("#aeb6bd", 0.35), { at: [5.6, 0.96, 6.05], shadow: false }); // basin
+  put(g, cyl(0.05, 0.06, 0.07, 12), CHROME, { at: [5.6, 0.99, 6.34] });
+  put(g, cyl(0.026, 0.026, 0.36, 10), CHROME, { at: [5.6, 1.18, 6.34] }); // gooseneck riser
+  put(g, torus(0.16, 0.023, 8, 18), CHROME, { at: [5.6, 1.36, 6.18], rot: [0, PI / 2, 0] });
+  put(g, cyl(0.03, 0.034, 0.09, 10), CHROME, { at: [5.6, 1.28, 6.02] }); // spray head
+  put(g, rbox(0.18, 0.025, 0.05, 0.01), CHROME, { at: [5.74, 1.12, 6.34], rot: [0, 0, -0.15] }); // lever
+  put(g, cyl(0.04, 0.04, 0.16, 10), paint("#7fb3b0", 0.55), { at: [5.05, 1.04, 6.3] }); // dish soap
+  put(g, rbox(0.14, 0.04, 0.1, 0.015), paint("#f2c14e", 0.95), { at: [6.18, 0.99, 6.28] }); // sponge
   for (const ox of [-0.25, 0.28]) put(g, cyl(0.13, 0.1, 0.035, 16), paint("#ffffff", 0.4), { at: [5.6 + ox, 0.98, 5.95] });
   // fridge, microwave, kettle, rice cooker, fruit bowl
-  put(g, rbox(0.95, 1.95, 0.8, 0.05), paint("#dfe6ea", 0.35), { at: [9.45, 0.98, 5.35] });
-  put(g, rbox(0.9, 0.04, 0.03, 0.01), paint("#b9c4cc", 0.4), { at: [9.45, 1.32, 4.94] });
-  for (const sd of [-1, 1]) put(g, cyl(0.022, 0.022, 0.5, 8), paint("#8a8f96", 0.4), { at: [9.45 + sd * 0.14, 1.05, 4.92] });
+  put(g, rbox(0.95, 1.95, 0.8, 0.05), STEEL, { at: [9.45, 0.98, 5.35] }); // french-door fridge
+  put(g, rbox(0.025, 1.28, 0.02, 0.005), paint("#9aa2a9", 0.45), { at: [9.45, 1.32, 4.945], shadow: false }); // centre seam
+  put(g, rbox(0.9, 0.025, 0.02, 0.005), paint("#9aa2a9", 0.45), { at: [9.45, 0.66, 4.945], shadow: false }); // freezer drawer seam
+  for (const sd of [-1, 1]) {
+    put(g, cyl(0.02, 0.02, 0.62, 10), CHROME, { at: [9.45 + sd * 0.09, 1.28, 4.9] }); // door handles
+    put(g, cyl(0.018, 0.018, 0.07, 8), CHROME, { at: [9.45 + sd * 0.09, 1.56, 4.93], rot: [PI / 2, 0, 0] });
+    put(g, cyl(0.018, 0.018, 0.07, 8), CHROME, { at: [9.45 + sd * 0.09, 1.0, 4.93], rot: [PI / 2, 0, 0] });
+  }
+  put(g, cyl(0.02, 0.02, 0.66, 10), CHROME, { at: [9.45, 0.58, 4.9], rot: [0, 0, PI / 2] }); // drawer handle
+  put(g, rbox(0.24, 0.34, 0.03, 0.015), BLACK_GLASS, { at: [9.18, 1.42, 4.94] }); // water dispenser
+  put(g, rbox(0.15, 0.06, 0.012, 0.005), DISPLAY, { at: [9.18, 1.54, 4.92], shadow: false });
+  put(g, rbox(0.16, 0.03, 0.05, 0.008), RUBBER, { at: [9.18, 1.24, 4.92] }); // drip tray
+  put(g, rbox(0.85, 0.09, 0.02, 0.005), RUBBER, { at: [9.45, 0.07, 4.95], shadow: false }); // bottom vent
   for (const [ox, oy, c] of [[-0.25, 1.62, "#e8a0b4"], [0.05, 1.7, "#f2c14e"], [0.28, 1.55, "#a9cbd9"]] as const)
     put(g, rbox(0.16, 0.2, 0.02, 0.005), paint(c, 0.9), { at: [9.45 + ox, oy, 4.93], rot: [0, 0, 0.08], shadow: false });
   solid(9.45, 5.35, 1.1, 0.95);
-  put(g, rbox(0.62, 0.38, 0.45, 0.03), paint("#3a3f44", 0.45), { at: [7.6, 1.15, 6.08] });
-  put(g, rbox(0.4, 0.26, 0.02, 0.01), paint("#2e2c34", 0.3), { at: [7.5, 1.15, 5.84], shadow: false });
-  put(g, cyl(0.11, 0.13, 0.26, 14), paint("#c8ccd2", 0.3), { at: [6.75, 1.09, 6.1] });
-  put(g, sph(0.17, 14, 10), paint("#ffffff", 0.45), { at: [4.35, 1.06, 6.05] });
+  // microwave: black glass door, handle, keypad, clock
+  put(g, rbox(0.62, 0.38, 0.45, 0.03), STEEL, { at: [7.6, 1.15, 6.08] });
+  put(g, rbox(0.42, 0.3, 0.025, 0.01), BLACK_GLASS, { at: [7.48, 1.15, 5.845], shadow: false });
+  put(g, cyl(0.016, 0.016, 0.3, 9), CHROME, { at: [7.72, 1.15, 5.82] });
+  put(g, rbox(0.13, 0.3, 0.015, 0.005), BLACK_GLASS, { at: [7.83, 1.15, 5.85], shadow: false });
+  put(g, rbox(0.1, 0.045, 0.01, 0.004), DISPLAY, { at: [7.83, 1.26, 5.84], shadow: false });
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++)
+    put(g, sph(0.011, 7, 6), paint("#c9ced4", 0.5), { at: [7.79 + c * 0.04, 1.16 - r * 0.05, 5.84], shadow: false });
+  // electric kettle: body, spout, handle, lid, base
+  put(g, cyl(0.13, 0.14, 0.035, 16), BLACK_GLASS, { at: [6.75, 0.975, 6.1] });
+  put(g, cyl(0.095, 0.125, 0.24, 18), STEEL, { at: [6.75, 1.11, 6.1] });
+  put(g, cyl(0.07, 0.085, 0.035, 16), BLACK_GLASS, { at: [6.75, 1.245, 6.1] });
+  put(g, sph(0.028, 9, 7), BLACK_GLASS, { at: [6.75, 1.28, 6.1] });
+  put(g, cyl(0.028, 0.045, 0.13, 10), STEEL, { at: [6.62, 1.18, 6.1], rot: [0, 0, 0.7] }); // spout
+  put(g, torus(0.085, 0.016, 8, 18), BLACK_GLASS, { at: [6.9, 1.13, 6.1], rot: [0, PI / 2, 0] }); // handle
+  put(g, sph(0.014, 7, 6), new THREE.MeshStandardMaterial({
+    color: "#ff8a7a", emissive: new THREE.Color("#e5533d"), emissiveIntensity: 1.0,
+  }), { at: [6.75, 1.0, 5.965], shadow: false });
+  // rice cooker: domed lid, handle, control panel
+  put(g, cyl(0.19, 0.17, 0.2, 20), ENAMEL, { at: [4.35, 1.06, 6.05] });
+  put(g, sph(0.175, 20, 12), ENAMEL, { at: [4.35, 1.15, 6.05] });
+  put(g, torus(0.09, 0.016, 8, 18), BLACK_GLASS, { at: [4.35, 1.3, 6.05], rot: [0, PI / 2, 0] });
+  put(g, rbox(0.16, 0.09, 0.02, 0.008), BLACK_GLASS, { at: [4.35, 1.05, 5.865], shadow: false });
+  put(g, rbox(0.1, 0.04, 0.01, 0.004), DISPLAY, { at: [4.35, 1.07, 5.85], shadow: false });
+  // toaster with bread, coffee machine with cup
+  put(g, rbox(0.34, 0.2, 0.22, 0.045), STEEL, { at: [7.05, 1.06, 2.2] });
+  for (const sd of [-1, 1]) {
+    put(g, rbox(0.2, 0.015, 0.045, 0.005), BLACK_GLASS, { at: [7.05, 1.165, 2.2 + sd * 0.055], shadow: false });
+    put(g, rbox(0.17, 0.11, 0.035, 0.03), paint("#e8c898", 0.95), { at: [7.05, 1.2, 2.2 + sd * 0.055] });
+  }
+  put(g, rbox(0.03, 0.05, 0.04, 0.01), BLACK_GLASS, { at: [7.24, 1.1, 2.2] }); // lever
+  put(g, rbox(0.3, 0.42, 0.36, 0.04), BLACK_GLASS, { at: [3.75, 1.17, 6.08] }); // coffee machine
+  put(g, rbox(0.2, 0.1, 0.02, 0.008), DISPLAY, { at: [3.75, 1.32, 5.89], shadow: false });
+  put(g, cyl(0.035, 0.045, 0.09, 12), STEEL, { at: [3.75, 1.12, 5.92] }); // brew head
+  put(g, cyl(0.055, 0.045, 0.09, 14), ENAMEL, { at: [3.75, 1.0, 5.92] }); // cup
+  put(g, cyl(0.048, 0.048, 0.012, 14), paint("#5a3a26", 0.5), { at: [3.75, 1.04, 5.92], shadow: false }); // coffee
   put(g, cyl(0.2, 0.13, 0.1, 16), paint("#b98d5f", 0.8), { at: [8.55, 1.0, 6.05] });
   for (const [ox, oz, c] of [[-0.08, 0, "#e58a5a"], [0.08, 0.05, "#c94f4f"], [0, -0.09, "#f2c14e"]] as const)
     put(g, sph(0.075, 12, 9), paint(c, 0.7), { at: [8.55 + ox, 1.12, 6.05 + oz] });
