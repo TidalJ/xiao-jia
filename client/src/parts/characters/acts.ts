@@ -65,7 +65,7 @@ export function laterAct(M: Doer, a: PersonAction, u: number, t: number, I: numb
       ad[6] = -0.1 * r; ad[9] = -0.05 * r; ad[12] = 0.22 * r; A.look = 0.55; A.ey = -0.55; A.smile = 1;
       for (const s of [1, -1]) {
         A.w[s > 0 ? 0 : 1] = min(1, r * 3);
-        A.hand(s, ROOT, s * 0.13, 0.86 + sd + sway * (s > 0 ? 1 : -1), 0.3,
+        A.hand(s, ROOT, s * 0.15, 0.66 + sd + (s < 0 ? 0.08 : -0.02) + sway * (s > 0 ? 1 : -1), 0.33,
           -0.7, -0.35, 0.55, -0.65, 0.5, -0.4, 0.7, -0.6, -0.3, 0.32, 0.12);
       }
       break;

@@ -588,8 +588,11 @@ type Deal = SyncData["deals"][number];
     game, and if the capsule cannot load the placeholder shows instead
     of a blank box. */
 function GameCover({ deal }: { deal: Deal }) {
+  /* The server row's real capsule address (imageUrl) first — newer
+     games keep art under a hashed folder, so it is the one that
+     loads; the stored blob and the built addresses are fallbacks. */
   const sources = [...new Set(
-    [deal.image, deal.imageUrl, capsuleUrl(deal.appId), headerUrl(deal.appId)]
+    [deal.imageUrl, deal.image, capsuleUrl(deal.appId), headerUrl(deal.appId)]
       .filter((src): src is string => !!src),
   )];
   const [sourceIndex, setSourceIndex] = useState(0);

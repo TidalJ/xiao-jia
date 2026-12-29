@@ -163,6 +163,9 @@ const PEOPLE: Record<HomePlace, Record<Who, SpotDef>> = {
   catFeed: { tuan: ["food-bowls", "watch-left"], shu: ["food-bowls", "watch-right", { pose: "crouch" }] },
   catScoop: { tuan: ["litter-box", "scoop", { pose: "crouch" }], shu: ["litter-box", [0.7, 0, 0.85], { pose: "stand", look: [0.05, 0.5] }] },
   entry: { tuan: ["doormat", ...stand(-0.33, -0.42, [-0.33, -3])], shu: ["doormat", ...stand(0.33, -0.42, [0.33, -3])] },
+  // beside the crib (living room by day at 1.6,-2.0 south of the rug; master bed at night at -14.2,-2.1), facing the baby
+  crib: { tuan: ["coffee-table", ...stand(-0.7, 1.15, [-0.85, 0.8])], shu: ["coffee-table", ...stand(-1.55, 1.0, [0, 0.9])] },
+  cribNight: { tuan: ["bed", ...stand(-2.6, 2.45, [-2.6, 1.0])], shu: ["bed", ...stand(-2.6, 1.8, [-2.6, 1.0])] },
 };
 /** Feet of someone sitting on a seat, in front of the hips. */
 const FEET = 0.5;
@@ -393,7 +396,7 @@ export function* furnishSteps(): Generator<number, HomeBuild> {
       if (isFree(solids, q)) { s.approach = q; break; }
     }
   }
-  // the basins wait behind the sofa and come to the feet when they are needed
+  // the basins wait in view at the rug's south-east edge and come to the feet when they are needed
   for (const who of ["tuan", "shu"] as const) {
     const b = items[`foot-basin-${who}`]!, s = spots[`footSoak.${who}`]!;
     b.piece.userData.park = [b.x, b.z];
