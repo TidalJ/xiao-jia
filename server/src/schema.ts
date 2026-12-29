@@ -65,6 +65,9 @@ export const homeState = sqliteTable("home_state", {
   babyAgeMonths: real("baby_age_months").notNull().default(0),
   babyAgeAt: integer("baby_age_at").notNull().default(0),
   pregUpdatedAt: integer("preg_updated_at").notNull().default(0),
+  /* 小小团's romance + grandchild, shared JSON so both phones agree. */
+  romanceJson: text("romance_json").notNull().default(""),
+  romanceUpdatedAt: integer("romance_updated_at").notNull().default(0),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
