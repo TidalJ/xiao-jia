@@ -50,7 +50,7 @@ export type PersonAction =
   | "browseClothes" | "changeClothes" | "mirrorPose" | "tryShoe" | "shoeWalk" | "tryJewelry"
   | "pushDoor" | "slideDoor" | "openWindow" | "pickUp" | "putDown" | "wipe" | "waterPlant" | "mirror" | "writeNote" | "callCat"
   | "hug" | "holdHands" | "highFive" | "giveCup"
-  | "cradleBelly" | "tuckIn" | "checkTemp" | "stethoscope" | "bandage" | "takePulse";
+  | "cradleBelly" | "holdBaby" | "tuckIn" | "checkTemp" | "stethoscope" | "bandage" | "takePulse";
 
 /** Carried in the hands while walking and standing. */
 export type Held = "cup" | "plate" | "bowl" | "basket" | "laundry" | "towel" | "book" | "bag" | "phone" | "clipboard" | "medicine" | "catFood" | "catBrush" | "wateringCan";
