@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- Empty inline icon: stops the browser fetching /favicon.ico, which
+         lives outside the space's routes and fails auth. -->
+    <link rel="icon" href="data:," />
+    <title>小团 & 小鼠的小家</title>
+    <script src="./src/main.tsx" type="module"></script>
+  </head>
+  <body>
+    <div data-generated-space-root="">
+      <!-- First frame, painted before the JS bundle parses: the home's
+           background and the same top row and bottom bar the app draws
+           (HomeUI.tsx, sizes from theme.css), so nothing moves when React
+           replaces it. Without it the phone shows a blank page while the
+           3D scene code downloads and builds. -->
+      <style>
+        .first { position: fixed; inset: 0; overflow: hidden; background: #f6ead6; color: #433b31; font-family: "PingFang TC", "PingFang SC", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif; font-weight: 600; line-height: 1; }
+        .first * { box-sizing: border-box; margin: 0; }
+        .first-glass { background: rgb(255 253 248 / 0.92); box-shadow: 0 0 0 1px rgb(67 59 49 / 0.05), 0 4px 16px rgb(67 59 49 / 0.14); }
+        .first-top { position: absolute; left: 12px; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 16px); display: flex; justify-content: space-between; gap: 8px; }
+        .first-time { height: 44px; width: 92px; border-radius: 22px; }
+        .first-views { height: 44px; border-radius: 22px; display: flex; }
+        .first-views span { min-width: 54.4px; padding: 4px; font-size: 14px; color: #766b5c; }
+        .first-views b { height: 100%; padding: 0 8px; border-radius: 18px; display: flex; align-items: center; justify-content: center; font-weight: 600; }
+        .first-views .on { background: #61805a; color: #fff; }
+        .first-mood { height: 44px; width: 44px; border-radius: 22px; padding: 4px; }
+        .first-mood i { display: block; height: 36px; border-radius: 18px; background: #f6e3b4; }
+        .first-bar { position: absolute; left: 0; right: 0; margin: 0 auto !important; bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); height: 60px; width: min(calc(100% - 24px), 340px); border-radius: 22px; padding: 4px; display: flex; }
+        .first-bar span { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 13px; line-height: 19.5px; }
+        .first-bar svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+        .first-note { position: absolute; left: 0; right: 0; top: 48%; text-align: center; font-size: 14px; color: #766b5c; }
+      </style>
+      <div aria-hidden="true" class="first">
+        <div class="first-top">
+          <div class="first-time first-glass"></div>
+          <div class="first-views first-glass"><span><b>小團</b></span><span><b class="on">小鼠</b></span><span><b>自由</b></span></div>
+          <div class="first-mood first-glass"><i></i></div>
+        </div>
+        <p class="first-note">小團和小鼠的小家載入中…</p>
+        <div class="first-bar first-glass">
+          <span><svg viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10m0-1.5a1.5 1.5 0 0 1 3 0V11m0-1a1.5 1.5 0 0 1 3 0v4.5A6.5 6.5 0 0 1 11.5 21c-2.2 0-3.6-.9-4.8-2.6L4.3 15a1.5 1.5 0 0 1 2.3-1.9L9 15.4V11" /></svg>做事</span>
+          <span><svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5M6 9.5V20h12V9.5M10 20v-5.5h4V20" /></svg>去哪</span>
+          <span><svg viewBox="0 0 24 24"><path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z" /></svg>更多</span>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

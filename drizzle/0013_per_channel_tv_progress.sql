@@ -1,0 +1,5 @@
+CREATE TABLE tv_progress (
+  channel INTEGER PRIMARY KEY,
+  date TEXT NOT NULL DEFAULT '',
+  seconds INTEGER NOT NULL DEFAULT 0
+);
