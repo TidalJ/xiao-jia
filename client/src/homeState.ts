@@ -237,8 +237,10 @@ export function createHomeState(home: HomeBuild): HomeState {
   const tagSheet: Sheet | null = served ? makeSheet(256, 72, 2) : null;
   const tag = tagSheet ? new THREE.Sprite(new THREE.SpriteMaterial({ map: tagSheet.texture, transparent: true, depthWrite: false, opacity: 0, toneMapped: false })) : null;
   if (served && tag) {
-    tag.scale.set(0.86, 0.86 * (72 / 256), 1);
-    tag.position.set(served.position.x, served.position.y + 0.66, served.position.z);
+    /* Small and low over the dishes, below the seated nameplates, so
+       the dish bubble never touches 小鼠's plate. */
+    tag.scale.set(0.62, 0.62 * (72 / 256), 1);
+    tag.position.set(served.position.x, served.position.y + 0.42, served.position.z);
     tag.visible = false;
     tag.renderOrder = 5;
     tag.raycast = () => undefined;

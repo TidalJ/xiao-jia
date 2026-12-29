@@ -450,7 +450,14 @@ function openHomeView(
     const reach = THREE.MathUtils.clamp(0.7 + far * 0.22, 1, 1.35);
     // the places outside know their good sides
     const known = tried ?? (home || !place ? null : place.view(me.goal.key.slice(me.goal.key.indexOf("/") + 1)));
-    rig.setFollowDistance(reach * (known?.dist ?? 1), known?.pitchDeg);
+    /* Both lying in the big bed (sleeping): come in close on the bed's
+       centre — in portrait especially — so both heads read clearly
+       instead of two small figures in a wide room shot. */
+    const inBed = home && subjects.length === 2 && subjects.every((x) => x.lying);
+    /* Portrait scale compensates the tighter portrait pull-back in
+       camera.ts, keeping the whole bed in frame as tuned. */
+    if (inBed) rig.setFollowDistance(reach * (width < height ? 0.72 : 0.68), 36);
+    else rig.setFollowDistance(reach * (known?.dist ?? 1), known?.pitchDeg);
     if (known?.yawDeg !== undefined) return known.yawDeg;
     const lens = { dist: FOLLOW_DIST * reach, pitchDeg: FOLLOW_PITCH_DEG, fov: FOLLOW_FOV, aspect: width / Math.max(1, height) };
     return bestYaw(subjects, lookOut, lens, now, home ? homeClearing : place ? clearingOf(place) : null, { home, seen, using, prefer: home ? undefined : OPEN_YAW, small: cat }).yaw;

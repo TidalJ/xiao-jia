@@ -999,11 +999,16 @@ export function App() {
   const serverTouched = state.data?.updated_at ? Date.parse(state.data.updated_at) : 0;
   const touchedByClothes = !!state.data && Object.values(state.data.outfitSetAt)
     .some((t) => Math.abs(t - serverTouched) < 1000);
+  /* Sleep never outlives the night: a sleep written to the backend in
+     the small hours ends at 07:00 sharp, so breakfast, the activity
+     bar, the pose and the day clothes all switch together instead of
+     lingering in bed in pajamas for up to an hour. */
   const manualFresh = saved === "auto"
-    || (keptChoice?.id === saved
-      ? Date.now() < keptChoice.until
-      : serverTouched > 0 && !touchedByClothes
-        && Date.now() - serverTouched < (routine.activity === "sleep" ? SLEEP_GRACE_MS : 60 * 60000));
+    || (saved === "sleep" && routine.activity !== "sleep" ? false
+      : keptChoice?.id === saved
+        ? Date.now() < keptChoice.until
+        : serverTouched > 0 && !touchedByClothes
+          && Date.now() - serverTouched < (routine.activity === "sleep" ? SLEEP_GRACE_MS : 60 * 60000));
   const resolved: Resolved = saved === "auto" || !manualFresh ? routine.activity : saved;
   /** An ordinary working day by the timetable. */
   const workday = saved === "auto" && resolved === "work";
@@ -1080,7 +1085,9 @@ export function App() {
     if (!INSPECT_MODE) {
       say(routine.activity === "sleep"
         ? "深夜啦，兩人回大床同床睡覺，頭露被外，熄燈晚安"
-        : "活動結束，兩人跟著時間過日子");
+        : saved === "sleep" && routine.activity === "eat"
+          ? "起床啦，兩人換好衣服吃早餐牛奶麵包"
+          : "活動結束，兩人跟著時間過日子");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [saved, manualFresh, routine.activity]);

@@ -176,14 +176,14 @@ export class HouseCameraController {
   private zoomBase = FOLLOW_DIST;
   private current: CameraState | null = null;
   private followScale = 1;
-  /** Portrait phones pull back: the narrow frame must still hold both
-      of them, the whole sofa, libie, the coffee table and the kitchen
-      sink counter at the frame's edge together, none of it cropped.
-      Landscape/desktop keeps the original distance. */
+  /** Portrait phones pull back a little: the narrow frame must still
+      hold both of them together, but not so far that the people shrink
+      and the foreground garden fills the lower frame. Landscape and
+      desktop keep the original distance. */
   private followDist(): number {
     const { width, height } = this.viewport();
     const aspect = width / Math.max(1, height);
-    const portrait = aspect >= 1 ? 1 : Math.min(2.15, 1.18 + (1 - aspect) * 1.8);
+    const portrait = aspect >= 1 ? 1 : Math.min(1.85, 1.02 + (1 - aspect) * 1.35);
     return FOLLOW_DIST * this.followScale * portrait;
   }
   private followPitch = FOLLOW_PITCH_DEG;
