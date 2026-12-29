@@ -423,8 +423,10 @@ export function buildSwimmer(o: SwimmerOptions): PoolFigure {
 }
 
 const ease = (a: number, b: number, v: number) => step(a, b, v);
+/** What the lifeguard answers to: turns the head there (radians from straight ahead) and lifts the arm. The caller eases the numbers. */
+export interface GuardCue { /** 0 = watches the water */ heed: number; yaw: number; pitch: number; wave: number }
 /** The lifeguard. "sit" for the tall chair (hips 0.40 above the feet), "stand" for the deck. Looks slowly over the water; every half minute a wave, once a minute the whistle. */
-export function buildGuardFigure(): PoolFigure {
+export function buildGuardFigure(cue: GuardCue = { heed: 0, yaw: 0, pitch: 0, wave: 0 }): PoolFigure {
   const rig = makeRig({ kind: "guard", goggles: false, hair: true }, [SKIN.tan, mat("terracotta"), mat("porcelain")], [mat("ink", "gloss"), mat("porcelain", "satin"), mat("terracotta", "satin"), mat("butter", "satin"), mat("walnut", "satin")], "mv-guard");
   const f = figure({
     root: rig, phase: 0.37,
@@ -433,10 +435,11 @@ export function buildGuardFigure(): PoolFigure {
       // left, rest, right, rest: like someone counting heads
       const c = (t / 11) % 1, sweep = -1 + 2 * (ease(0.06, 0.40, c) - ease(0.56, 0.90, c)), look = 0.72 * sweep;
       p.yaw = look + 0.05 * sin(t * 1.3); p.pitchHead = -0.2 + 0.05 * Math.cos(look * 2); p.roll = 0.14 * sweep; p.hipRoll = 0.02 * sweep;
-      const m = t % 60, wave = ease(24, 24.5, m) * (1 - ease(26.7, 27.3, m)), blow = ease(50, 50.6, m) * (1 - ease(51.9, 52.6, m));
+      const m = t % 60, wave = Math.max(cue.wave, ease(24, 24.5, m) * (1 - ease(26.7, 27.3, m))), blow = ease(50, 50.6, m) * (1 - ease(51.9, 52.6, m));
       const to = (i: 0 | 1, q: Limb, k: number) => { const a = p.arms[i]; a.swing = lerp(a.swing, q.swing, k); a.spread = lerp(a.spread, q.spread, k); a.twist = lerp(a.twist, q.twist, k); a.bend = lerp(a.bend, q.bend, k); a.end = lerp(a.end, q.end, k); };
       if (wave > 0) { to(0, reach([0.21 + 0.07 * sin(t * 8.5), 0.27, 0.09], [0.75, -1, -0.1], true), wave); p.yaw = lerp(p.yaw, 0.25, wave); p.pitchHead += 0.12 * wave; }
       if (blow > 0) { to(1, reach([-0.083, 0.112, 0.222], [0.75, -1, 0.05], true), blow); p.yaw *= 1 - blow; p.roll *= 1 - blow; p.pitchHead *= 1 - blow; p.whistle = blow; p.arch += 0.06 * blow * ease(50.6, 50.9, m); }
+      p.yaw = lerp(p.yaw, cue.yaw, cue.heed); p.pitchHead = lerp(p.pitchHead, cue.pitch, cue.heed);
     },
   });
   f.setStroke("sit"); return f;

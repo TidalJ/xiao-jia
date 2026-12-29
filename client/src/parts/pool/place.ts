@@ -4,10 +4,10 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { type Anchor, type Piece } from "../shared/kit";
 import { BENCH, FLOOR, LANES, PLACE, POOL, STEPS, WATER_Y, finish } from "./dims";
-import { buildBoardRack, buildLounger, buildPlanter, buildShower, buildSideTable, buildTowelShelf, buildUmbrella } from "./deck";
+import { buildBeachBag, buildBoardRack, buildLounger, buildPlanter, buildShower, buildSideTable, buildTowelShelf, buildUmbrella } from "./deck";
 import { facadeSteps, buildGate, buildHedge, buildLowWall } from "./facade";
 import { buildGuardChair, buildHandrail, buildLadder, buildRescuePost, buildStartBlock, type LaneNo } from "./guard";
-import { bodySteps, buildGuardFigure, buildSwimmer, type PoolFigure } from "./people";
+import { bodySteps, buildGuardFigure, buildSwimmer, type GuardCue, type PoolFigure } from "./people";
 import { lanePath, PACE, type LaneState, type Stroke } from "./swim";
 import { waterSteps, type Water } from "./water";
 import { buildPathLight } from "../night/lights";
@@ -27,7 +27,7 @@ export interface PoolPlace extends Place {
   swimPair(who: 0 | 1, t: number, stroke?: "free" | "breast"): LaneState & { y: number; z: number; phase: number };
   /** Tell the water where a character is (root in the place's own axes) so that rings, wake and splashes follow it. slot 0 or 1; how = null when it left the water. */
   wet(slot: 0 | 1, how: "stand" | "sit" | Stroke | null, x?: number, z?: number, yaw?: number): void;
-  water: Water; swimmers: PoolFigure[]; guard: PoolFigure;
+  water: Water; swimmers: PoolFigure[]; guard: PoolFigure; guardCue: GuardCue;
   /** Lying on a lounger: turn root.rotation.x of the character to this and lift root by lieLift, then the back follows the raised back rest. Set both to 0 again when it gets up. */
   lieTilt: number; lieLift: number;
   /** k 0..1 for "doors" (changing rooms) and "shower" */ use(what: "doors" | "shower", k: number): void;
@@ -90,6 +90,7 @@ export function* steps(o: PoolOptions = {}): Generator<number, PoolPlace> {
     for (const [k, s] of [[0, -1], [1, 1]] as const) { set(still(buildLounger((k ? b : a) as "sage")), x + s * 0.82, LZ, 0, { lie: `lounger-${n + k}` }); spots[`lounger-${n + k}`]!.approach = [x + s * 0.82, LZ + 1.3]; yield tick(); }
     canopies.push(set(buildUmbrella("apricot", "cream"), x, -6.62, i ? 0.25 : 0.1)); yield tick(); set(buildSideTable(), x, LZ + 0.02, i ? 0.6 : -0.4); yield tick();
   }
+  set(buildBeachBag(), -1.02, -5.22, 0.15);
   set(buildPlanter("palm", 1.12), 0.1, -7.0, 0.5); yield tick(); set(buildPlanter("palm", 1.0), 5.5, -7.05, 2.2); set(buildPlanter("bush", 0.95), -4.55, -7.1, 1); yield tick();
   const shower = set(buildShower(), -9.05, -6.75, 0.5, { use: "shower" }); spots.shower!.approach = [-9.05 + Math.sin(0.5) * 1.0, -6.75 + Math.cos(0.5) * 1.0]; yield tick();
   set(buildTowelShelf(), 6.95, -7.24, 0); yield tick();
@@ -115,7 +116,7 @@ export function* steps(o: PoolOptions = {}): Generator<number, PoolPlace> {
   const swimmers: PoolFigure[] = [], looks = [
     { suit: "denim", cap: "terracotta", skin: "light", kind: "trunks", stroke: "free" }, { suit: "rose", cap: "butter", skin: "tan", kind: "onepiece", hair: "ink", stroke: "breast" },
     { suit: "pine", cap: "porcelain", skin: "brown", kind: "trunks", hair: "ink", stroke: "free" }, { suit: "denim", cap: "lilac", skin: "light", kind: "onepiece", hair: "honey", stroke: "breast" }] as const;
-  const phase = [0.1, 0.42, 0.68, 0.9], guard = buildGuardFigure(), people: Place["people"] = []; yield tick();
+  const phase = [0.1, 0.42, 0.68, 0.9], guardCue: GuardCue = { heed: 0, yaw: 0, pitch: 0, wave: 0 }, guard = buildGuardFigure(guardCue), people: Place["people"] = []; yield tick();
   for (const [i, l] of looks.entries()) { const { stroke, ...look } = l, f = buildSwimmer({ ...look, phase: phase[i]! }); yield tick(); f.setStroke(stroke); swimmers.push(f); if (o.people !== false) group.add(f.root); people.push({ kind: "swimmer", at: { name: `lane-${i + 1}`, at: [LANES.x0 + 1, WATER_Y, LANES.z[i]!], facing: Math.PI / 2, pose: "prone", approach: [POOL.x1 + 1.3, LANES.z[i]!] }, does: stroke === "free" ? "自由泳，沿泳道來回" : "蛙泳，沿泳道來回" }); }
   { const s = spots["guard-seat"]!; guard.root.position.set(s.at[0], s.at[1] - 0.4, s.at[2]); guard.root.rotation.y = s.facing; if (o.people !== false) group.add(guard.root); people.push({ kind: "lifeguard", at: s, does: "坐在高椅上看著泳池" }); }
 
@@ -176,7 +177,7 @@ export function* steps(o: PoolOptions = {}): Generator<number, PoolPlace> {
   let doors = 0, rain = 0;
 
   return {
-    group, size: [PLACE.w, PLACE.d], lieTilt: 0.2, lieLift: -0.01, obstacles: dry, spots, people, wading, groundAt, ways, water, swimmers, guard, update,
+    group, size: [PLACE.w, PLACE.d], lieTilt: 0.2, lieLift: -0.01, obstacles: dry, spots, people, wading, groundAt, ways, water, swimmers, guard, guardCue, update,
     targets: [
       { label: "游泳池", toast: "下水游泳：自由泳平趴划水打腿，蛙泳蹬腿滑行，沿泳道直線游", boxes: [[mid(POOL.x0, POOL.x1), -0.2, mid(POOL.z0, POOL.z1), POOL.x1 - POOL.x0, 0.5, POOL.z1 - POOL.z0], [STEPS.x - 0.9, -0.2, STEPS.z, 1.8, 0.5, 3.4]] },
       { label: "救生員", toast: "救生員在崗，安心游泳", boxes: [[8.55, 1.35, -5.35, 1.6, 2.7, 1.6]] },
