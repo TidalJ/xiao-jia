@@ -7,9 +7,12 @@ import { NavGrid } from "./nav";
 import { HOME, WALLS, roomAt, wallRects, type Point, type Rect } from "./plan";
 import { getPlace, placeIfBuilt, PLACE_ORIGIN, type SpotLive } from "./places";
 import { buildShu, buildTuan } from "./parts/characters";
+import { buildVehicle, childSeat, type CarShape } from "./parts/car/carModel";
+import { vehicleModel, type Garage } from "./vehicles";
+import { bellyGeometry } from "./parts/characters/body";
 import { buildExtra } from "./parts/characters/extras";
 import { isInfluencer } from "./xhs";
-import { bellyScale, getPregnancyVisual, personalityById } from "./pregnancy";
+import { babyStage, bellyScale, getPregnancyVisual, personalityById } from "./pregnancy";
 import { effectsLayer, type Effect, type EffectPool } from "./parts/effects/effects";
 import {
   CONTACT, type ActionOptions, type Effects, type Expression, type Held, type Look,
@@ -408,6 +411,8 @@ export class PersonActor {
   at: Goal | null = null;
   /** Up on a piece: only leave() brings them back to the floor. */
   seated = false;
+  /** A fan is talking to them: stop and face the fan face to face. */
+  fanFace: { x: number; z: number } | null = null;
   /** Floor point nobody else may take: where they stand or are going to stand. */
   readonly claim: { x: number; z: number; on: boolean } = { x: 0, z: 0, on: false };
   /** Errands still to do, the present one first. */
@@ -690,6 +695,7 @@ export class PersonActor {
       if (next !== this.acting) this.act(next, this.phase === "there" ? 0.35 : 0.25, this.phase === "there" ? this.at! : undefined);
     }
     this.react(ctx);
+    if (this.fanFace && this.phase !== "walking") this.turn = turnTo(this.pos, this.fanFace);
     char.update(dt, this.phase === "walking" ? mover.speed : 0, this.turn);
   }
 
@@ -1027,10 +1033,17 @@ export class PersonActor {
     return true;
   }
 
+  /** The colour cloth over the waist is, so a pregnancy bump can be
+      the same cloth stretched, never a different-coloured ball. */
+  bellyColor = "#e58aa5";
   /** Other clothes: with a little twinkle when somebody can see it. */
   dress(outfit: OutfitId, look?: Look | null): boolean {
     const changed = this.outfit !== null && this.outfit !== outfit;
     this.outfit = outfit;
+    const SHU_MAIN: Record<OutfitId, string> = {
+      home: "#e58aa5", outing: "#f2c14e", sport: "#ff8fab", pajamas: "#8e6cc8", formal: "#a83a5a",
+    };
+    this.bellyColor = look?.skirt?.color ?? look?.top ?? SHU_MAIN[outfit];
     this.char.setLook(look ?? null);
     this.char.setOutfit(outfit);
     return changed;
@@ -1169,6 +1182,10 @@ export class PersonActor {
     this.listenT = Math.max(0, this.listenT - dt);
     if (!g || g.pose === "sleep" || g.pose === "side" || g.pose === "prone") {
       char.setLookAt(null);
+      return;
+    }
+    if (this.fanFace) { // eye contact with the fan, face to face
+      char.setLookAt(this.look.set(this.fanFace.x, 1.45, this.fanFace.z));
       return;
     }
     if (this.greetT > 0 && ctx.viewer) {
@@ -1389,28 +1406,59 @@ const sentTo = (to: Point | SpotId | undefined): string => (to === undefined ? "
 /** Fan dialogue goes to the app as an event: subtitle bubble + voice,
     and the selfie is saved into the influencer's album. */
 export interface FanTalkDetail {
-  speaker: string; line: string; who: Who; kind: "talk" | "sign" | "photo"; place: string;
+  speaker: string; line: string; who: Who; kind: "talk" | "sign" | "photo"; place: string; pitch?: number; fan?: boolean;
 }
 const fanSay = (detail: FanTalkDetail): void => {
   try { window.dispatchEvent(new CustomEvent("fan-talk", { detail })); } catch { /* no window in tests */ }
 };
-const FAN_LINES: Record<Who, { hello: string; reply: string; sign: string; signed: string; photo: string; bye: string }> = {
-  shu: {
-    hello: "小鼠！真的是你！我天天刷你的小紅書，libie 太可愛了！",
-    reply: "你好呀，謝謝你喜歡我們和 libie，今天過得好嗎？",
-    sign: "可以幫我簽個名嗎？我帶了本子！",
-    signed: "好呀，簽好了，要天天開心哦！",
-    photo: "再一起拍張合照好不好？茄子！",
-    bye: "謝謝小鼠！我會一直關注你的！",
-  },
-  tuan: {
-    hello: "小團！刷到你的筆記了，你和小鼠太甜了！",
-    reply: "哈哈謝謝，我們就是普普通通的小日子。",
-    sign: "能簽個名嗎？就簽這裡！",
-    signed: "簽好了，謝謝你的支持！",
-    photo: "合照一張吧，我發小紅書 tag 你！",
-    bye: "謝謝小團，祝你們和 libie 天天開心！",
-  },
+/* Every fan is a different person: a new face, build, clothes, height,
+   name and lines each time, never the same passer-by twice in a row. */
+const FAN_NAMES: Record<"shu" | "tuan", string[]> = {
+  shu: ["粉絲小美", "粉絲阿欣", "粉絲小雅", "粉絲婷婷", "粉絲小雯", "粉絲阿May", "粉絲小琪", "粉絲阿玲"],
+  tuan: ["粉絲阿強", "粉絲小明", "粉絲阿傑", "粉絲大偉", "粉絲阿豪", "粉絲小宇", "粉絲阿斌", "粉絲子豪"],
+};
+const FAN_HELLO = [
+  "{name}！真的是你！我天天刷你的小紅書，libie 太可愛了！",
+  "哇，{name}！沒想到在這裡遇見你，我關注你好久了！",
+  "{name}你好！你的筆記我每篇都點讚，今天太幸運了！",
+  "天啊是{name}本人！你和小團（小鼠）的日常太甜了！",
+  "{name}！我剛還在看你的筆記，轉頭就遇見真人了！",
+];
+const FAN_SIGN = [
+  "可以幫我簽個名嗎？我帶了本子！",
+  "能簽個名嗎？就簽在這一頁，謝謝！",
+  "我可以要一個簽名嗎？回去要裱起來！",
+  "拜託拜託，幫我簽個名好不好？",
+];
+const FAN_PHOTO = [
+  "再一起拍張合照好不好？茄子！",
+  "可以合照一張嗎？我發小紅書 tag 你！",
+  "我們站一起拍一張吧，三、二、一！",
+  "合照合照！我要發給朋友們羨慕一下！",
+];
+const FAN_BYE = [
+  "謝謝{name}！我會一直關注你的！",
+  "太開心了，祝{name}和 libie 天天開心！",
+  "謝謝你，回去我就把合照發出來！",
+  "拜拜{name}，期待你的新筆記！",
+];
+const FAN_REPLY: Record<Who, string[]> = {
+  shu: ["你好呀，謝謝你喜歡我們和 libie，今天過得好嗎？", "哇謝謝你！你也喜歡 libie 嗎？她在家睡覺呢。", "你好你好，謝謝關注，見到你很開心！"],
+  tuan: ["哈哈謝謝，我們就是普普通通的小日子。", "你好，謝謝支持，libie 在家等我們呢。", "謝謝你喜歡我們的筆記，今天出來逛逛。"],
+};
+const FAN_SIGNED: Record<Who, string[]> = {
+  shu: ["好呀，簽好了，要天天開心哦！", "簽好啦，謝謝你一直支持我們！", "好，寫好了，記得常來看 libie 哦！"],
+  tuan: ["簽好了，謝謝你的支持！", "好，簽在這裡，謝謝你關注我們。", "簽好啦，祝你今天愉快！"],
+};
+/** Fans only appear in public places — never at home, and never where
+    the two of them work (診所 / IT公司 / 中醫院 / 醫院). */
+const FAN_PLACES = new Set(["market", "clothing", "jewelry", "babyshop", "park", "beach", "pool", "gym", "estate", "travel", "play"]);
+const lastPick = new Map<string, number>();
+const pickLine = (key: string, pool: string[]): string => {
+  let i = Math.floor(Math.random() * pool.length);
+  if (pool.length > 1 && i === lastPick.get(key)) i = (i + 1) % pool.length;
+  lastPick.set(key, i);
+  return pool[i]!;
 };
 
 /** When 小團 or 小鼠 is a 小紅書網紅 (over 900 likes) and arrives somewhere
@@ -1418,8 +1466,13 @@ const FAN_LINES: Record<Who, { hello: string; reply: string; sign: string; signe
     poses for a selfie together, waves goodbye and walks off. Once per
     visit to a place, per influencer. */
 class FanActor {
-  readonly char: PersonCharacter;
+  char: PersonCharacter;
   private readonly mover: Mover;
+  private fanName = "路人粉絲";
+  private fanPitch = 1.25;
+  private lastSeed = 42;
+  private clock = 0;
+  private nextFanAt = 0;
   private phase: "idle" | "approach" | "greet" | "leave" = "idle";
   private t = 0;
   private area: AreaId = "home";
@@ -1428,10 +1481,10 @@ class FanActor {
   private heading = 0;
   private readonly prevArea: Record<Who, AreaId> = { tuan: "home", shu: "home" };
   private readonly serial: Record<Who, number> = { tuan: 0, shu: 0 };
-  private readonly greeted = new Set<string>();
   private readonly lookAt = new THREE.Vector3();
   private readonly notebook: THREE.Group;
   private spoken = new Set<string>();
+  private lines: { hello: string; reply: string; sign: string; signed: string; photo: string; bye: string } | null = null;
 
   constructor(private readonly world: World) {
     this.char = buildExtra("shopper", { seed: 42 });
@@ -1487,6 +1540,23 @@ class FanActor {
       if (best) break;
     }
     if (!best) return false;
+    // a brand-new passer-by every time: different seed (hair style and
+    // colour, skin, clothes), build, height, name and voice
+    let seed = 1 + Math.floor(Math.random() * 900);
+    if (seed === this.lastSeed) seed += 7;
+    this.lastSeed = seed;
+    const female = Math.random() < 0.55;
+    const parent = this.char.root.parent;
+    this.char.root.remove(this.notebook);
+    this.char.dispose();
+    this.char = buildExtra("shopper", { seed, build: female ? "shu" : "tuan" });
+    this.char.root.scale.multiplyScalar(0.94 + Math.random() * 0.13);
+    this.char.nameTag.visible = false;
+    this.char.setExpression("smile");
+    this.char.root.add(this.notebook);
+    if (parent) parent.add(this.char.root);
+    this.fanName = pickLine(`name${female ? "f" : "m"}`, FAN_NAMES[female ? "shu" : "tuan"]);
+    this.fanPitch = female ? 1.3 + Math.random() * 0.25 : 0.78 + Math.random() * 0.14;
     this.area = area;
     this.target = person;
     this.spawn = best.spawn;
@@ -1504,32 +1574,41 @@ class FanActor {
   }
 
   private finish(): void {
+    if (this.target) this.target.fanFace = null;
     this.phase = "idle";
     this.target = null;
+    // another, different fan may come by later on the same outing
+    this.nextFanAt = this.clock + 22 + Math.random() * 30;
     this.char.root.visible = false;
     this.mover.stop();
   }
 
   update(dt: number, people: readonly PersonActor[], bodies: readonly Body[]): void {
+    this.clock += dt;
     for (const p of people) {
       if (p.area !== this.prevArea[p.who]) {
         this.prevArea[p.who] = p.area;
         if (p.area !== "home") this.serial[p.who]++;
+        // arriving somewhere public: a fan may spot them within seconds
+        if (FAN_PLACES.has(p.area)) this.nextFanAt = Math.min(this.nextFanAt, this.clock + 2 + Math.random() * 4);
       }
     }
     if (this.phase === "idle") {
-      for (const p of people) {
-        if (p.area === "home" || !p.arrived || !isInfluencer(p.who)) continue;
-        const key = `${p.who}:${p.area}:${this.serial[p.who]}`;
-        if (this.greeted.has(key)) continue;
-        this.greeted.add(key);
-        if (this.start(p)) break;
+      if (this.clock >= this.nextFanAt) {
+        for (const p of people) {
+          if (!FAN_PLACES.has(p.area) || !p.arrived || !isInfluencer(p.who)) continue;
+          if (this.start(p)) break;
+          this.nextFanAt = this.clock + 8;
+        }
       }
       if (this.phase === "idle") return;
     }
     const target = this.target;
     if (!target || target.area !== this.area) { this.finish(); return; }
     this.t += dt;
+    // the influencer stops and turns face to face with the fan at once
+    const selfie = this.phase === "greet" && this.t >= 8.2 && this.t < 10.6;
+    target.fanFace = selfie ? { x: target.pos.x, z: target.pos.z + 6 } : { x: this.pos.x, z: this.pos.z };
     let speed = 0;
     if (this.phase === "approach" || this.phase === "leave") {
       const done = this.mover.step(dt, bodies);
@@ -1541,27 +1620,40 @@ class FanActor {
         this.phase = "greet";
         this.t = 0;
         this.spoken = new Set();
+        this.lines = null;
         this.char.setAction("cheer", { intensity: 1.1 });
       }
     } else {
       // Face the influencer: hello and chat, autograph, selfie, goodbye.
       // 小鼠/小團 answer back, sign the notebook and pose for the photo.
-      this.heading = Math.atan2(target.pos.x - this.pos.x, target.pos.z - this.pos.z);
+      this.heading = selfie ? 0 : Math.atan2(target.pos.x - this.pos.x, target.pos.z - this.pos.z);
       this.char.setLookAt(this.lookAt.set(target.pos.x, target.pos.y + 1.2, target.pos.z));
-      const lines = FAN_LINES[target.who];
       const name = target.who === "shu" ? "小鼠" : "小團";
+      const fill = (line: string) => line.replaceAll("{name}", name).replace("小團（小鼠）", target.who === "shu" ? "小團" : "小鼠");
+      if (!this.lines) {
+        this.lines = {
+          hello: fill(pickLine("hello", FAN_HELLO)),
+          reply: pickLine(`reply${target.who}`, FAN_REPLY[target.who]),
+          sign: pickLine("sign", FAN_SIGN),
+          signed: pickLine(`signed${target.who}`, FAN_SIGNED[target.who]),
+          photo: pickLine("photo", FAN_PHOTO),
+          bye: fill(pickLine("bye", FAN_BYE)),
+        };
+      }
+      const lines = this.lines;
       const sayOnce = (key: string, at: number, speaker: string, line: string, kind: FanTalkDetail["kind"] = "talk") => {
         if (this.t >= at && !this.spoken.has(key)) {
           this.spoken.add(key);
-          fanSay({ speaker, line, who: target.who, kind, place: this.area });
+          const isFan = speaker === this.fanName;
+          fanSay({ speaker, line, who: target.who, kind, place: this.area, fan: isFan, pitch: isFan ? this.fanPitch : undefined });
         }
       };
-      sayOnce("hello", 0.1, "路人粉絲", lines.hello);
+      sayOnce("hello", 0.1, this.fanName, lines.hello);
       sayOnce("reply", 2.2, name, lines.reply);
-      sayOnce("sign", 4.2, "路人粉絲", lines.sign, "sign");
+      sayOnce("sign", 4.2, this.fanName, lines.sign, "sign");
       sayOnce("signed", 6.4, name, lines.signed, "sign");
-      sayOnce("photo", 8.2, "路人粉絲", lines.photo, "photo");
-      sayOnce("bye", 10.6, "路人粉絲", lines.bye);
+      sayOnce("photo", 8.2, this.fanName, lines.photo, "photo");
+      sayOnce("bye", 10.6, this.fanName, lines.bye);
       const action: PersonAction =
         this.t < 2.2 ? "cheer" : this.t < 4.2 ? "talk" : this.t < 8.2 ? "carry" : this.t < 10.6 ? "callVideo" : "wave";
       if (this.char.action !== action) this.char.setAction(action, { intensity: 1.1 });
@@ -1604,12 +1696,43 @@ export class Actors {
   readonly fan: FanActor;
   /** 小鼠's pregnancy belly, growing with the weeks. */
   private readonly belly: THREE.Mesh;
+  private readonly bellyMat: THREE.MeshStandardMaterial;
+  /** Smoothed belly size, so it grows/shrinks gradually, never pops. */
+  private bellyK = 0;
+  private bellyT = 0;
   /** The baby in its crib (home, or the hospital nursery), behaving by personality. */
   readonly baby: THREE.Group;
+  private readonly crib: THREE.Group;
   private readonly babyBody: THREE.Group;
   private readonly babyBlanket: THREE.MeshStandardMaterial;
+  /** The growing child: sits, crawls, stands, toddles, then walks and
+      talks. Height, clothes and hair change with age; the parents do not. */
+  private readonly child: THREE.Group;
+  private readonly childBody: THREE.Group;
+  private readonly childHead: THREE.Group;
+  private readonly childHair: THREE.Mesh;
+  private readonly childHat: THREE.Mesh;
+  private readonly childTopMat: THREE.MeshStandardMaterial;
+  private readonly childLegMat: THREE.MeshStandardMaterial;
+  private readonly childArmL: THREE.Group;
+  private readonly childArmR: THREE.Group;
+  private readonly childLegL: THREE.Group;
+  private readonly childLegR: THREE.Group;
+  /** 母嬰店 things brought home: a toy ball, a milk bottle, a stroller. */
+  private readonly babyToy: THREE.Group;
+  private readonly babyBottle: THREE.Group;
+  private readonly stroller: THREE.Group;
   private babyT = 0;
   private photoPoseUntil = 0;
+  /** Their vehicle: parked at the front door at home, parked by the
+      entrance while they are out, and driven in with both of them
+      seated (seatbelts on, baby in the child seat) on arrival. */
+  readonly vehicle = new THREE.Group();
+  private vehicleKey = "";
+  private vehicleMesh: THREE.Group | null = null;
+  private driveClones: { tuan: PersonCharacter; shu: PersonCharacter } | null = null;
+  private driveAnim: { t: number; fromX: number; toX: number; z: number } | null = null;
+  private vehicleCheckT = 0;
   private scene: Scene3D | null = null;
   /** Tests can send someone to a spot; the next scene change ends it. */
   private readonly orders: { tuan?: Point | SpotId; shu?: Point | SpotId } = {};
@@ -1628,28 +1751,30 @@ export class Actors {
     this.ctx = { sofa: 0, cat: this.cat, catBusy: false, tv: null, tvMood: null, call: null, doors: null, viewer: null };
     this.moments = new Moments(home.group);
     this.fan = new FanActor(world);
-    this.belly = new THREE.Mesh(new THREE.SphereGeometry(0.21, 20, 14),
-      new THREE.MeshStandardMaterial({ color: "#e8a0a8", roughness: 0.9 }));
+    this.bellyMat = new THREE.MeshStandardMaterial({ color: "#e58aa5", roughness: 0.9 });
+    this.belly = new THREE.Mesh(bellyGeometry(), this.bellyMat);
     this.belly.visible = false;
     this.shu.char.root.add(this.belly);
     // baby: crib with rails, blanket, head with hat; body group animates
     this.baby = new THREE.Group();
+    this.crib = new THREE.Group();
+    this.baby.add(this.crib);
     const cribMat = new THREE.MeshStandardMaterial({ color: "#fdfcfa", roughness: 0.6 });
     const cribBase = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.42, 0.62), cribMat);
     cribBase.position.y = 0.42;
-    this.baby.add(cribBase);
+    this.crib.add(cribBase);
     for (let i = 0; i < 6; i++) {
       const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.42, 6), cribMat);
       bar.position.set(-0.36 + i * 0.145, 0.82, 0.29);
-      this.baby.add(bar);
+      this.crib.add(bar);
     }
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.05, 0.05), cribMat);
     rail.position.set(0, 1.04, 0.29);
-    this.baby.add(rail);
+    this.crib.add(rail);
     for (const [lx, lz] of [[-0.36, -0.24], [0.36, -0.24], [-0.36, 0.24], [0.36, 0.24]] as const) {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.24, 8), cribMat);
       leg.position.set(lx, 0.12, lz);
-      this.baby.add(leg);
+      this.crib.add(leg);
     }
     this.babyBody = new THREE.Group();
     this.babyBody.position.y = 0.66;
@@ -1663,12 +1788,111 @@ export class Actors {
     hat.position.set(0, 0.22, -0.35);
     hat.scale.set(1, 0.72, 1);
     this.babyBody.add(blanket, head, hat);
-    this.baby.add(this.babyBody);
+    this.crib.add(this.babyBody);
+    /* The growing child, built once at unit height and scaled/posed by
+       age: round head, chubby body in clothes that change colour by
+       stage, arms and legs that crawl, toddle and then walk. */
+    this.child = new THREE.Group();
+    this.childBody = new THREE.Group();
+    this.child.add(this.childBody);
+    const skinMat = new THREE.MeshStandardMaterial({ color: "#ffd9b8", roughness: 0.8 });
+    this.childTopMat = new THREE.MeshStandardMaterial({ color: "#e8a0a8", roughness: 0.9 });
+    this.childLegMat = new THREE.MeshStandardMaterial({ color: "#f6ead6", roughness: 0.9 });
+    const torso = new THREE.Mesh(new THREE.SphereGeometry(0.16, 18, 14), this.childTopMat);
+    torso.position.y = 0.52; torso.scale.set(1, 1.25, 0.82);
+    const hips = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 12), this.childLegMat);
+    hips.position.y = 0.34; hips.scale.set(1.05, 0.8, 0.85);
+    this.childBody.add(torso, hips);
+    this.childHead = new THREE.Group();
+    this.childHead.position.y = 0.86;
+    const childFace = new THREE.Mesh(new THREE.SphereGeometry(0.155, 20, 16), skinMat);
+    this.childHair = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 12),
+      new THREE.MeshStandardMaterial({ color: "#4a3220", roughness: 0.95 }));
+    this.childHair.position.set(0, 0.035, -0.018); this.childHair.scale.set(1, 0.82, 1);
+    this.childHat = new THREE.Mesh(new THREE.SphereGeometry(0.163, 20, 12), this.childTopMat);
+    this.childHat.position.set(0, 0.045, -0.01); this.childHat.scale.set(1, 0.72, 1);
+    const eyeMat = new THREE.MeshStandardMaterial({ color: "#2e2c34", roughness: 0.6 });
+    const cheekMat = new THREE.MeshStandardMaterial({ color: "#f2a7a7", roughness: 0.9 });
+    for (const sd of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), eyeMat);
+      eye.position.set(sd * 0.055, 0.01, 0.145);
+      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), cheekMat);
+      cheek.position.set(sd * 0.095, -0.045, 0.12); cheek.scale.set(1, 0.7, 0.5);
+      this.childHead.add(eye, cheek);
+    }
+    this.childHead.add(childFace, this.childHair, this.childHat);
+    this.childBody.add(this.childHead);
+    const limb = (mat: THREE.MeshStandardMaterial, r: number, len: number) => {
+      const g = new THREE.Group();
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.85, len, 10), mat);
+      m.position.y = -len / 2;
+      const end = new THREE.Mesh(new THREE.SphereGeometry(r * 1.05, 10, 8), skinMat);
+      end.position.y = -len;
+      g.add(m, end);
+      return g;
+    };
+    this.childArmL = limb(this.childTopMat, 0.042, 0.3); this.childArmL.position.set(0.16, 0.66, 0);
+    this.childArmR = limb(this.childTopMat, 0.042, 0.3); this.childArmR.position.set(-0.16, 0.66, 0);
+    this.childLegL = limb(this.childLegMat, 0.052, 0.34); this.childLegL.position.set(0.075, 0.34, 0);
+    this.childLegR = limb(this.childLegMat, 0.052, 0.34); this.childLegR.position.set(-0.075, 0.34, 0);
+    this.childBody.add(this.childArmL, this.childArmR, this.childLegL, this.childLegR);
+    this.child.visible = false;
+    this.baby.add(this.child);
+    // toy ball with stripes, milk bottle, and a stroller beside the crib
+    this.babyToy = new THREE.Group();
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12),
+      new THREE.MeshStandardMaterial({ color: "#f2c14e", roughness: 0.7 }));
+    ball.position.y = 0.09;
+    const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.016, 8, 24),
+      new THREE.MeshStandardMaterial({ color: "#e58aa5", roughness: 0.7 }));
+    stripe.position.y = 0.09; stripe.rotation.x = Math.PI / 2.4;
+    this.babyToy.add(ball, stripe);
+    this.babyToy.position.set(0.55, 0, 0.45);
+    this.babyBottle = new THREE.Group();
+    const bottleBody = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.13, 12),
+      new THREE.MeshStandardMaterial({ color: "#fdf6ec", roughness: 0.35 }));
+    bottleBody.position.y = 0.065;
+    const teat = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.045, 10),
+      new THREE.MeshStandardMaterial({ color: "#f2c9a0", roughness: 0.8 }));
+    teat.position.y = 0.15;
+    this.babyBottle.add(bottleBody, teat);
+    this.babyBottle.position.set(-0.5, 0.62, 0.3);
+    this.stroller = new THREE.Group();
+    const strollerMat = new THREE.MeshStandardMaterial({ color: "#7d9b76", roughness: 0.85 });
+    const bassinet = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.24, 0.85), strollerMat);
+    bassinet.position.y = 0.52;
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 10), strollerMat);
+    canopy.position.set(0, 0.66, -0.28); canopy.scale.set(0.95, 0.75, 1);
+    this.stroller.add(bassinet, canopy);
+    const frameMat = new THREE.MeshStandardMaterial({ color: "#4a4a52", roughness: 0.5, metalness: 0.5 });
+    for (const [lx, lz] of [[-0.24, -0.32], [0.24, -0.32], [-0.24, 0.32], [0.24, 0.32]] as const) {
+      const legBar = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.42, 8), frameMat);
+      legBar.position.set(lx, 0.24, lz);
+      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.024, 8, 18), frameMat);
+      wheel.position.set(lx, 0.075, lz); wheel.rotation.y = Math.PI / 2;
+      this.stroller.add(legBar, wheel);
+    }
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.5, 8), frameMat);
+    handle.position.set(0, 0.78, 0.52); handle.rotation.z = Math.PI / 2;
+    this.stroller.add(handle);
+    this.stroller.position.set(0.85, 0, -0.15);
+    this.stroller.rotation.y = -0.4;
+    this.babyToy.visible = this.babyBottle.visible = this.stroller.visible = false;
+    this.baby.add(this.babyToy, this.babyBottle, this.stroller);
     this.baby.visible = false;
     this.baby.position.set(-14.2, 0, -2.1); // beside the master bed at home
     // manual check-in photo: both raise a phone and pose for a moment
     try {
       window.addEventListener("photo-pose", () => { this.photoPoseUntil = performance.now() + 2600; });
+      window.addEventListener("drive-arrive", (e) => {
+        const d = (e as CustomEvent).detail as { shape: CarShape; color: string; baby: boolean; at: [number, number] };
+        this.startDrive(d.shape, d.color, d.baby, d.at);
+      });
+      window.addEventListener("trunk-open", (e) => {
+        const open = (e as CustomEvent).detail as boolean;
+        const trunk = this.vehicleMesh?.getObjectByName("mv-trunk");
+        if (trunk) trunk.rotation.x = open ? -0.95 : 0;
+      });
     } catch { /* no window in tests */ }
   }
 
@@ -1983,41 +2207,271 @@ export class Actors {
       this.shu.char.setExpression("happy");
     }
     this.updatePregnancy(dt);
+    this.updateVehicle(dt);
   }
 
-  /** Belly grows with the weeks; after birth the baby lies in the crib
-      (nursery while they are at the hospital, beside the master bed at
-      home) kicking / laughing / crying / sleeping by personality. */
+  /** Where the vehicle parks: home front door, or the place entrance. */
+  private vehicleSpot(): { x: number; z: number } | null {
+    const area = this.tuan.area;
+    if (area === "home") return { x: 4.6, z: 14.6 };
+    const [ox, oz] = PLACE_ORIGIN[area as PlaceId];
+    return { x: ox + 5.6, z: oz + 5.4 };
+  }
+  private readGarage(): { shape: CarShape; color: string; baby: boolean } | null {
+    try {
+      const garage = JSON.parse(localStorage.getItem("home-vehicles") ?? "{}") as Partial<Garage>;
+      const active = garage.owned?.find((v) => v.uid === garage.activeUid) ?? garage.owned?.[0];
+      if (!active) return null;
+      const model = vehicleModel(active.modelId);
+      if (!model) return null;
+      const arrival = localStorage.getItem("home-arrival") ?? "";
+      if (this.tuan.area !== "home" && arrival !== "vehicle") return null;
+      return { shape: model.shape, color: active.color, baby: getPregnancyVisual().stage === "born" };
+    } catch { return null; }
+  }
+  private buildVehicleMesh(shape: CarShape, color: string, baby: boolean): THREE.Group {
+    const mesh = buildVehicle(shape, color);
+    if (baby && shape !== "scooter" && shape !== "bike") {
+      childSeat(mesh, (mesh.userData.seatX as number) || 0.4, mesh.userData.backZ as number);
+      const bundle = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 11),
+        new THREE.MeshStandardMaterial({ color: "#f6c9d4", roughness: 0.95 }));
+      bundle.position.set((mesh.userData.seatX as number) || 0.4, 0.86, mesh.userData.backZ as number);
+      bundle.scale.set(1, 1.25, 0.9);
+      mesh.add(bundle);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 11),
+        new THREE.MeshStandardMaterial({ color: "#ffd9b8", roughness: 0.8 }));
+      head.position.set((mesh.userData.seatX as number) || 0.4, 1.12, (mesh.userData.backZ as number) - 0.02);
+      mesh.add(head);
+    }
+    return mesh;
+  }
+  private updateVehicle(dt: number): void {
+    if (this.driveAnim) {
+      const a = this.driveAnim;
+      a.t += dt;
+      const k = Math.min(1, a.t / 2.4);
+      const ease = 1 - Math.pow(1 - k, 3);
+      this.vehicle.position.set(a.fromX + (a.toX - a.fromX) * ease, Math.abs(Math.sin(a.t * 9)) * 0.012, a.z);
+      this.vehicle.rotation.y = Math.PI / 2;
+      if (this.driveClones) {
+        this.driveClones.tuan.update(dt, 0, 0);
+        this.driveClones.shu.update(dt, 0, 0);
+      }
+      if (k >= 1) {
+        this.driveAnim = null;
+        if (this.driveClones) {
+          this.driveClones.tuan.root.visible = false;
+          this.driveClones.shu.root.visible = false;
+        }
+        this.tuan.char.root.visible = true;
+        this.shu.char.root.visible = true;
+        this.vehicleKey = ""; // parked vehicle takes over
+      }
+      return;
+    }
+    this.vehicleCheckT -= dt;
+    if (this.vehicleCheckT > 0) return;
+    this.vehicleCheckT = 0.5;
+    const want = this.readGarage();
+    const spot = this.vehicleSpot();
+    const key = want && spot ? `${want.shape}|${want.color}|${want.baby}|${spot.x}|${spot.z}` : "";
+    if (key === this.vehicleKey) return;
+    this.vehicleKey = key;
+    this.vehicle.clear();
+    this.vehicleMesh = null;
+    if (!want || !spot) { this.vehicle.visible = false; return; }
+    // parking bay lines under the vehicle
+    const bayMat = new THREE.MeshStandardMaterial({ color: "#fdf6ec", roughness: 0.9 });
+    for (const sd of [-1, 1]) {
+      const line = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.02, 0.09), bayMat);
+      line.position.set(0, 0.012, sd * 1.05);
+      this.vehicle.add(line);
+    }
+    this.vehicleMesh = this.buildVehicleMesh(want.shape, want.color, want.baby);
+    this.vehicle.add(this.vehicleMesh);
+    this.vehicle.position.set(spot.x, 0, spot.z);
+    this.vehicle.rotation.y = Math.PI / 2;
+    this.vehicle.visible = true;
+  }
+  /** Drive in and park: both seated with seatbelts, then they get out
+      (the real people reappear at the entrance). */
+  private startDrive(shape: CarShape, color: string, baby: boolean, at: [number, number]): void {
+    this.vehicle.clear();
+    this.vehicleMesh = this.buildVehicleMesh(shape, color, baby);
+    this.vehicle.add(this.vehicleMesh);
+    if (!this.driveClones) {
+      this.driveClones = { tuan: buildTuan(), shu: buildShu() };
+      this.driveClones.tuan.nameTag.visible = false;
+      this.driveClones.shu.nameTag.visible = false;
+    }
+    const { seatX, frontZ, backZ, seatY } = this.vehicleMesh.userData as
+      { seatX: number; frontZ: number; backZ: number; seatY: number };
+    const bike = shape === "scooter" || shape === "bike";
+    const seat = (clone: PersonCharacter, x: number, z: number) => {
+      clone.setPose("sit");
+      clone.setOutfit("outing");
+      clone.root.position.set(x, seatY - 0.08, z);
+      clone.root.rotation.y = 0;
+      clone.root.visible = true;
+      this.vehicleMesh!.add(clone.root);
+    };
+    seat(this.driveClones.tuan, bike ? 0 : -seatX, frontZ);
+    seat(this.driveClones.shu, bike ? 0 : seatX, bike ? backZ : frontZ);
+    this.tuan.char.root.visible = false;
+    this.shu.char.root.visible = false;
+    this.vehicle.visible = true;
+    this.vehicle.position.set(at[0] - 13, 0, at[1]);
+    this.vehicle.rotation.y = Math.PI / 2;
+    this.driveAnim = { t: 0, fromX: at[0] - 13, toX: at[0], z: at[1] };
+  }
+
+  /** Belly grows with the weeks (barely there early, a bump in the
+      middle, a big round belly late; gone again after delivery, and
+      never there at all when the test was negative). After birth the
+      baby grows up with age: crib newborn, sitting, crawling, standing,
+      toddling, then a walking, talking toddler — clothes and hair
+      change with age. 小團 and 小鼠 themselves never change. */
   private updatePregnancy(dt: number): void {
     const v = getPregnancyVisual();
-    const pregnant = v.stage === "pregnant";
-    this.belly.visible = pregnant;
-    if (pregnant) {
-      const k = bellyScale(v.weeks);
-      const lying = this.shu.char.pose === "sleep" || this.shu.char.pose === "spa" || this.shu.char.pose === "side";
-      const r = 0.35 + k * 0.85;
-      this.belly.scale.set(r, r * 1.08, r * 0.92);
-      this.belly.position.set(0, lying ? 0.3 : 0.74, lying ? 0.02 : 0.13 + k * 0.09);
+    const target = v.stage === "pregnant" ? bellyScale(v.weeks) : 0;
+    // Grow and shrink gradually: a check-up, the birth, a negative test.
+    this.bellyK += Math.max(-dt * 0.45, Math.min(dt * 0.45, target - this.bellyK));
+    const k = this.bellyK;
+    this.belly.visible = k > 0.015;
+    if (this.belly.visible) {
+      this.bellyT += dt;
+      const pose = this.shu.char.pose;
+      const lying = pose === "sleep" || pose === "spa" || pose === "side" || pose === "prone";
+      const sitting = pose === "sit" || pose === "lounge" || pose === "tuck";
+      const low = pose === "floor" || pose === "crouch";
+      const walking = this.shu.phase === "walking" && this.shu.mover.speed > 0.15;
+      /* Not a ball worn in front like a waist bag: a tall ellipsoid
+         whose centre stays inside the torso, so only its front cap
+         shows and the chest, waist, back and hip lines run into it
+         with no seam. Early on it barely passes the cloth; late it
+         is a clear round bump, no wider than her hips. The colour is
+         whatever cloth is over her waist, stretched. */
+      if (this.bellyMat.color.getHexString() !== this.shu.bellyColor.slice(1))
+        this.bellyMat.color.set(this.shu.bellyColor);
+      const rx = 0.102 + k * 0.026, ry = 0.105 + k * 0.042, rz = 0.092 + k * 0.084;
+      this.belly.scale.set(rx, ry, rz);
+      const sway = walking ? Math.sin(this.bellyT * 5.2) * 0.008 * k : 0; // a gentle pregnant waddle
+      const bob = walking ? Math.abs(Math.sin(this.bellyT * 5.2)) * 0.006 * k : 0;
+      // centre heights follow the waist: standing 0.685, seated hips on
+      // the seat with the waist above it, lying on the bed's surface
+      const surface = this.shu.at?.spot.y ?? 0.465;
+      // the centre stays in the lower abdomen, below the navel, in
+      // every pose and at every size: the chest is never pushed up
+      const y = lying ? surface + 0.11 : sitting ? 0.595 : low ? 0.45 : 0.64;
+      const z = lying ? -0.07 : sitting ? 0.012 + k * 0.01 : low ? 0.04 : 0.008 + k * 0.012;
+      this.belly.position.set(sway, y + bob, z);
+      this.belly.rotation.set(lying ? -1.3 : pose === "lounge" ? -0.18 : sitting ? 0.05 : low ? 0.25 : -0.03 * k, 0, sway * 1.6);
     }
     const born = v.stage === "born";
     this.baby.visible = born;
     if (!born) return;
-    this.babyBlanket.color.set(v.gender === "boy" ? "#a9cbd9" : "#e8a0a8");
+    const months = v.babyMonths;
+    const stage = babyStage(months);
+    const girl = v.gender === "girl";
+    this.babyBlanket.color.set(girl ? "#e8a0a8" : "#a9cbd9");
     const atHospital = this.people.some((p) => p.area === "hospital");
     if (atHospital) this.baby.position.set(1300 + 8.7, 0.18, -4.25);
     else this.baby.position.set(-14.2, 0, -2.1);
     this.babyT += dt;
     const pers = personalityById(v.personality);
     const t = this.babyT;
-    // behaviour follows personality: lively kicks, clingy cries (shakes),
-    // smiley bobs, sleepy barely moves
-    const kick = Math.sin(t * (2 + pers.kick * 5)) * 0.14 * pers.kick;
-    const cryShake = pers.cry > 0.5 && Math.sin(t * 0.7) > 0.55 ? Math.sin(t * 26) * 0.02 : 0;
-    const laughBob = pers.laugh > 0.7 && Math.sin(t * 0.9 + 2) > 0.4 ? Math.abs(Math.sin(t * 7)) * 0.045 : 0;
     const calm = 1 - pers.sleep * 0.75;
-    this.babyBody.rotation.z = kick * calm + cryShake;
-    this.babyBody.rotation.x = Math.sin(t * (1.5 + pers.kick * 3)) * 0.07 * pers.kick * calm;
-    this.babyBody.position.y = 0.66 + laughBob + Math.sin(t * 2.2) * 0.008 * calm;
+    // 母嬰店 things at home are actually there and used
+    const items = v.babyItems;
+    this.babyToy.visible = items.some((id) => id.includes("toy") || id.includes("ball") || id.includes("teddy") || id.includes("blocks"));
+    this.babyBottle.visible = items.some((id) => id.includes("bottle"));
+    this.stroller.visible = items.some((id) => id.includes("stroller"));
+    if (months < 3) {
+      // Newborn in the crib, kicking / crying / laughing by personality.
+      this.crib.visible = true;
+      this.child.visible = false;
+      const kick = Math.sin(t * (2 + pers.kick * 5)) * 0.14 * pers.kick;
+      const cryShake = pers.cry > 0.5 && Math.sin(t * 0.7) > 0.55 ? Math.sin(t * 26) * 0.02 : 0;
+      const laughBob = pers.laugh > 0.7 && Math.sin(t * 0.9 + 2) > 0.4 ? Math.abs(Math.sin(t * 7)) * 0.045 : 0;
+      this.babyBody.rotation.z = kick * calm + cryShake;
+      this.babyBody.rotation.x = Math.sin(t * (1.5 + pers.kick * 3)) * 0.07 * pers.kick * calm;
+      this.babyBody.position.y = 0.66 + laughBob + Math.sin(t * 2.2) * 0.008 * calm;
+      return;
+    }
+    /* Sitting and older: the child figure, sized by age, in clothes
+       that change with the stage (romper, then overalls, then a little
+       dress / shirt and trousers), hat giving way to hair. */
+    this.crib.visible = months < 6;
+    this.child.visible = true;
+    const clothes: Record<string, [string, string]> = girl
+      ? { sit: ["#f6c9d4", "#fdf3e6"], crawl: ["#e58aa5", "#f6ead6"], stand: ["#f2a8bc", "#bcd2e4"], toddle: ["#e58aa5", "#f5d67b"], toddler: ["#c94f72", "#f6ead6"], child: ["#a83a5a", "#e8ddc8"] }
+      : { sit: ["#bcd2e4", "#fdf3e6"], crawl: ["#8fb2cc", "#f6ead6"], stand: ["#5b7fa6", "#e8ddc8"], toddle: ["#3fa7c9", "#f5d67b"], toddler: ["#2c4a8a", "#bcd2e4"], child: ["#2c3e5a", "#8fb2cc"] };
+    const [top, legs] = clothes[stage.id] ?? clothes.toddler!;
+    this.childTopMat.color.set(top);
+    this.childLegMat.color.set(legs);
+    this.childHat.visible = months < 9;
+    this.childHair.visible = months >= 6;
+    this.childHair.scale.set(1, months < 18 ? 0.55 : 0.82, 1);
+    const s = stage.height / 1.02;
+    this.child.scale.setScalar(s);
+    const floorY = atHospital ? 0 : 0;
+    const bob = Math.abs(Math.sin(t * 6)) * 0.02;
+    const swing = Math.sin(t * 6);
+    // reset limbs, then pose by stage
+    this.childBody.rotation.set(0, 0, 0);
+    this.childBody.position.set(0, 0, 0);
+    this.childArmL.rotation.set(0, 0, 0.35);
+    this.childArmR.rotation.set(0, 0, -0.35);
+    this.childLegL.rotation.set(0, 0, 0.06);
+    this.childLegR.rotation.set(0, 0, -0.06);
+    this.childHead.rotation.set(0, Math.sin(t * 0.7) * 0.25, 0);
+    if (stage.id === "sit") {
+      // Sitting up (in the crib at first), waving arms, babbling.
+      this.child.position.set(0, (months < 6 ? 0.62 : floorY) + Math.sin(t * 3) * 0.012, months < 6 ? -0.05 : 0.75);
+      this.child.rotation.y = Math.sin(t * 0.5) * 0.4;
+      this.childLegL.rotation.x = -1.35; this.childLegR.rotation.x = -1.35;
+      this.childArmL.rotation.x = -0.7 + Math.sin(t * 4) * 0.35;
+      this.childArmR.rotation.x = -0.7 + Math.cos(t * 4) * 0.35;
+    } else if (stage.id === "crawl") {
+      // On all fours, crawling a small circle and back.
+      const a = t * 0.45;
+      this.child.position.set(Math.sin(a) * 0.42, floorY, 0.8 + Math.cos(a) * 0.3);
+      this.child.rotation.y = a + Math.PI / 2;
+      this.childBody.rotation.x = 1.15;
+      this.childBody.position.y = 0.08;
+      this.childArmL.rotation.x = -1.2 + swing * 0.55;
+      this.childArmR.rotation.x = -1.2 - swing * 0.55;
+      this.childLegL.rotation.x = -0.5 - swing * 0.5;
+      this.childLegR.rotation.x = -0.5 + swing * 0.5;
+      this.childHead.rotation.x = -0.9;
+    } else if (stage.id === "stand") {
+      // Holding on and standing, wobbling, proud of it.
+      this.child.position.set(0.45, floorY + Math.abs(Math.sin(t * 2.4)) * 0.015, 0.55);
+      this.child.rotation.y = Math.sin(t * 0.6) * 0.5;
+      this.childBody.rotation.z = Math.sin(t * 2.4) * 0.06;
+      this.childArmL.rotation.x = -1.5; this.childArmR.rotation.x = -1.5;
+    } else {
+      // Toddling, then walking and talking: a small round of the room,
+      // arms swinging, stopping to wave and babble.
+      const speed = stage.id === "toddle" ? 0.32 : stage.id === "toddler" ? 0.5 : 0.65;
+      const a = t * speed;
+      const radius = stage.id === "toddle" ? 0.4 : 0.62;
+      this.child.position.set(Math.sin(a) * radius, floorY + bob * (stage.id === "toddle" ? 1.4 : 1), 0.85 + Math.cos(a) * radius * 0.7);
+      this.child.rotation.y = a + Math.PI / 2;
+      this.childBody.rotation.z = Math.sin(t * 6) * (stage.id === "toddle" ? 0.09 : 0.045);
+      this.childArmL.rotation.x = swing * 0.7;
+      this.childArmR.rotation.x = -swing * 0.7;
+      this.childLegL.rotation.x = -swing * 0.75;
+      this.childLegR.rotation.x = swing * 0.75;
+      if (Math.sin(t * 0.45) > 0.86) { // wave and say something
+        this.childArmR.rotation.set(-2.6, 0, -0.5 + Math.sin(t * 9) * 0.4);
+        this.childHead.rotation.y = 0.3;
+      }
+    }
+    if (this.babyToy.visible && months >= 6) {
+      this.babyToy.position.set(this.child.position.x + 0.35, 0, this.child.position.z + 0.25);
+      this.babyToy.rotation.y = t * 0.8;
+    }
   }
 
   /* ---- left to themselves ---- */
@@ -2117,6 +2571,15 @@ export class Actors {
   dress(who: Who, outfit: OutfitId, look?: Look | null): void {
     const p = this[who];
     if (p.dress(outfit, look) && p.area === "home" && p.phase !== "new") this.moments.twinkle(p);
+    if (who === "shu") {
+      /* The pregnancy belly wears her clothes: same colour as the top
+         or dress she has on, so it reads as cloth over the bump and
+         never as a bare ball clipping through her outfit. */
+      const outfitTop: Record<OutfitId, string> = {
+        home: "#e58aa5", outing: "#f2c14e", sport: "#ff8fab", pajamas: "#8e6cc8", formal: "#a83a5a",
+      };
+      this.bellyMat.color.set(look?.top ?? look?.skirt?.color ?? outfitTop[outfit]);
+    }
   }
 
   /** Builds the clothes nobody wears yet, one set per call. Returns false when all are there. */

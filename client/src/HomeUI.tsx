@@ -6,8 +6,8 @@ import { PhotoArt, allPhotos, deletePhoto, photoById, photoTime, savePhoto, type
 import { OWNER_NAME, postMoment, useSocial, type PhoneOwner } from "./social";
 import {
   BLOGGERS, FEED_NOTES, XHS_AD_LIKES, XHS_INFLUENCER_LIKES, bloggerById, currentOffer, formatCount,
-  followerCount, loadXhs, recordAd, saveSocial, saveXhs, scaledLikes, seedNotices,
-  type FeedNote, type XhsNote, type XhsNotice, type XhsSocial
+  FAN_REPLIES, followerCount, loadXhs, recordAd, saveSocial, saveXhs, scaledLikes, seedNotices,
+  type FanPost, type FeedNote, type XhsNote, type XhsNotice, type XhsSocial
 } from "./xhs";
 import { SONG_TITLES, playShutter, setMasterVolume, startMusic, unlockAudio, type MusicHandle } from "./sound";
 import type { Tint } from "./interact";
@@ -226,7 +226,7 @@ export function TopBar({ time, date, mood, onMood, who, following, onWho, house,
    collaborator entry — no public share link. The two of them can check
    at a glance that they opened the same version (small, under the clock;
    with the date in the phone's settings); bump it on every publish. */
-export const HOME_VERSION = "v58";
+export const HOME_VERSION = "v61";
 export const HOME_UPDATED = "2026-12-29 更新";
 
 export function VersionBadge() {
@@ -765,6 +765,11 @@ export function PhonePage({ owner, app, onApp, slots, chat, onChat, back, onPhon
   };
   const [xhsTab, setXhsTab] = useState<"discover" | "following" | "messages" | "saved" | "mine">("discover");
   const [openFeed, setOpenFeed] = useState<FeedNote | null>(null);
+  const [openFanPost, setOpenFanPost] = useState<string | null>(null);
+  useEffect(() => {
+    if (app === "xhs") { setXhsSocial(seedNotices(owner)); setMyNotes(loadXhs(owner)); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app, owner]);
   const [dmBlogger, setDmBlogger] = useState<string | null>(null);
   const [dmDraft, setDmDraft] = useState("");
   const [xhsSocial, setXhsSocial] = useState<XhsSocial>(() => seedNotices(owner));
@@ -920,6 +925,7 @@ export function PhonePage({ owner, app, onApp, slots, chat, onChat, back, onPhon
   };
   const openNotice = (n: XhsNotice) => {
     updateXhsSocial((s) => ({ ...s, notices: s.notices.map((x) => x.id === n.id ? { ...x, read: true } : x) }));
+    if (n.fanPostId) { setOpenFanPost(n.fanPostId); setOpenFeed(null); return; }
     if (n.kind === "dm" && n.bloggerId) { setDmBlogger(n.bloggerId); return; }
     const feed = n.feedId ? FEED_NOTES.find((f) => f.id === n.feedId) : undefined;
     if (feed) { setOpenFeed(feed); return; }
@@ -932,6 +938,7 @@ export function PhonePage({ owner, app, onApp, slots, chat, onChat, back, onPhon
       : FEED_NOTES;
   back.current = () => {
     if (app === "xhs" && dmBlogger) setDmBlogger(null);
+    else if (app === "xhs" && openFanPost) setOpenFanPost(null);
     else if (app === "xhs" && openFeed) setOpenFeed(null);
     else if (app === "album" && viewPhoto) setViewPhoto(null);
     else return false;
@@ -1014,7 +1021,63 @@ export function PhonePage({ owner, app, onApp, slots, chat, onChat, back, onPhon
                   className="shrink-0 rounded-[10px] bg-[#ff2442] px-4 text-[14px] font-bold text-white disabled:opacity-40">發送</button>
               </div>
             </section>
-          ) : openFeed ? (
+          ) : openFanPost && (xhsSocial.fanPosts ?? []).some((p) => p.id === openFanPost) ? (() => {
+            const post = (xhsSocial.fanPosts ?? []).find((p) => p.id === openFanPost)!;
+            const commentFan = () => {
+              const text = (xhsComment[post.id] ?? "").trim();
+              if (!text) return;
+              updateXhsSocial((s) => ({ ...s, fanPosts: (s.fanPosts ?? []).map((p) => p.id === post.id
+                ? { ...p, comments: [...p.comments, { who: OWNER_NAME[owner], text }] } : p) }));
+              setXhsComment({ ...xhsComment, [post.id]: "" });
+              window.setTimeout(() => {
+                const reply = FAN_REPLIES[Math.floor(Math.random() * FAN_REPLIES.length)]!.replaceAll("{name}", OWNER_NAME[owner]);
+                updateXhsSocial((s) => ({ ...s,
+                  fanPosts: (s.fanPosts ?? []).map((p) => p.id === post.id
+                    ? { ...p, comments: [...p.comments, { who: post.fanName, text: reply }] } : p),
+                  notices: [{ id: `n-fan-reply-${Date.now()}`, kind: "comment" as const, who: post.fanName,
+                    text: `回覆了你在《${post.title}》的評論：${reply}`, noteTitle: post.title,
+                    fanPostId: post.id, at: Date.now(), read: false }, ...s.notices],
+                }));
+              }, 2200);
+            };
+            return (
+            <article aria-label={`粉絲帖子：${post.title}`}>
+              <button type="button" aria-label="返回小紅書消息" onClick={() => setOpenFanPost(null)}
+                className="mb-2 min-h-11 rounded-full bg-tile px-3.5 text-[14px] font-semibold">返回</button>
+              <PhotoArt photo={{ id: post.id, kind: "couple", label: `和${OWNER_NAME[owner]}合照`, place: post.place, at: post.at }}
+                className="block h-52 w-full rounded-[14px]" />
+              <div className="mt-2 flex items-center gap-2">
+                <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-full bg-[#ff2442] font-bold text-white">粉</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-bold">{post.fanName}</span>
+                  <span className="block text-[12px] text-dim">在{post.place}遇見{OWNER_NAME[owner]} · {photoTime(post.at)}</span>
+                </span>
+              </div>
+              <h3 className="mt-2 text-[17px] font-bold">{post.title}</h3>
+              <p className="text-[13px] font-semibold text-[#ff2442]">#偶遇{OWNER_NAME[owner]} · 📍 {post.place} · @{OWNER_NAME[owner]}的日常</p>
+              <p className="mt-1 text-[14px] leading-relaxed">{post.caption}</p>
+              <button type="button" aria-label={`點贊粉絲帖子：${post.title}`} aria-pressed={post.liked}
+                onClick={() => updateXhsSocial((s) => ({ ...s, fanPosts: (s.fanPosts ?? []).map((p) => p.id === post.id
+                  ? { ...p, liked: !p.liked, likes: p.likes + (p.liked ? -1 : 1) } : p) }))}
+                className={cx("mt-2 flex min-h-11 items-center gap-1 rounded-full bg-tile px-4 text-[14px] font-semibold", post.liked ? "text-[#ff2442]" : "text-dim")}>
+                <Icon name="heart" size={16} filled={post.liked} />{formatCount(post.likes)}
+              </button>
+              <ul className="mt-3 space-y-1.5 rounded-[10px] bg-tile px-3 py-2 text-[13px]">
+                {post.comments.map((cm, i) => (
+                  <li key={i}><span className="font-semibold">{cm.who}：</span>{cm.text}</li>
+                ))}
+              </ul>
+              <div className="mt-2 flex gap-1.5">
+                <input aria-label={`回覆粉絲帖子：${post.title}`} value={xhsComment[post.id] ?? ""}
+                  onChange={(e) => setXhsComment({ ...xhsComment, [post.id]: e.target.value })}
+                  placeholder={`回覆${post.fanName}…`} className="field min-w-0 flex-1" />
+                <button type="button" aria-label="發送回覆" disabled={!(xhsComment[post.id] ?? "").trim()}
+                  onClick={commentFan}
+                  className="shrink-0 rounded-[10px] bg-[#ff2442] px-4 text-[14px] font-bold text-white disabled:opacity-40">回覆</button>
+              </div>
+            </article>
+            );
+          })() : openFeed ? (
             /* ---- one blogger note, opened ---- */
             <article aria-label={`筆記：${openFeed.title}`}>
               <button type="button" aria-label="返回小紅書發現" onClick={() => setOpenFeed(null)}
@@ -1222,6 +1285,21 @@ export function PhonePage({ owner, app, onApp, slots, chat, onChat, back, onPhon
                 <p className="mb-2 text-[14px] text-dim">還沒有收藏筆記，看到喜歡的點收藏</p>
               )}
               <div className="grid grid-cols-2 items-start gap-2">
+                {xhsTab === "discover" && (xhsSocial.fanPosts ?? []).slice(0, 4).map((post: FanPost) => (
+                  <article key={post.id} className="overflow-hidden rounded-[14px] bg-white shadow-sm">
+                    <button type="button" aria-label={`打開粉絲帖子：${post.title}`} onClick={() => setOpenFanPost(post.id)} className="block w-full text-left">
+                      <PhotoArt photo={{ id: post.id, kind: "couple", label: `和${OWNER_NAME[owner]}合照`, place: post.place, at: post.at }}
+                        className="block h-32 w-full" />
+                      <span className="block px-2.5 pt-2 text-[14px] leading-snug font-semibold">{post.title}</span>
+                      <span className="block px-2.5 text-[12px] font-semibold text-[#ff2442]">@{OWNER_NAME[owner]}的日常 · 📍{post.place}</span>
+                    </button>
+                    <div className="flex items-center gap-1.5 px-2.5 py-1.5">
+                      <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#ff2442] text-[12px] font-bold text-white">粉</span>
+                      <span className="min-w-0 flex-1 truncate text-[13px] text-dim">{post.fanName}</span>
+                      <span className="text-[13px] text-dim">♥ {formatCount(post.likes)}</span>
+                    </div>
+                  </article>
+                ))}
                 {feedList.map((n, i) => (
                   <div key={n.id} className="contents">
                     {xhsTab === "discover" && i === 4 && myTotalLikes > XHS_INFLUENCER_LIKES && myNotes.length > 0 && (() => {

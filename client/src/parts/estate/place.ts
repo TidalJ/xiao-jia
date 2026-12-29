@@ -4,12 +4,20 @@
    living room, kitchen, dining room, bathroom, dressing room and four
    rooms down a corridor — as many of them are real bedrooms as the layout
    says (2房 = two bedrooms), the rest become study / dressing / gym.
-   Everything is luxury-finished: marble, gold trim, chandeliers, velvet.
-   公寓單位 / 別墅 / 平層 each get their own dressing (balcony city view,
+   Every listing is decorated in its own style （海濱度假 / 法式 / 輕奢 /
+   溫暖原木 / 現代簡約 / 海景輕奢 / 北歐 / 美式田園 / 日式原木）: wall colour,
+   floor, sofa, cabinets, bedding, curtains, lamps, art, plants and the
+   window view all change with the listing (see styles.ts). The home is
+   built once in the 輕奢 colours; setListing remaps themed meshes.
+   公寓單位 / 別墅 / 平層 also keep their own dressing (balcony city view,
    fireplace + piano + wine cabinet, garden terrace). */
 import * as THREE from "three";
 import { LISTINGS, bedroomsOf, bathsOf, floorsOf, getSelectedListing, type Listing } from "../../estate";
 import { cyl, mat, put, rbox, sph, torus, type Anchor } from "../shared/kit";
+import {
+  FABRIC_ROLES, artTexture, fabricMat, plankTexture, styleOf, viewTexture,
+  type ArtKind, type LampKind, type PlantKind, type StyleDef, type ViewKind,
+} from "./styles";
 
 const PI = Math.PI;
 
@@ -75,6 +83,117 @@ function chandelier(parent: THREE.Object3D, x: number, z: number, s = 1): void {
   put(g, sph(0.09, 10, 8), mat("glowWarm", "glow"), { at: [0, 1.78, 0], shadow: false });
 }
 
+/* Pendant lamps in five styles; every spot builds all variants and
+   setListing shows the one the listing's decoration calls for. */
+const lampSets: { variants: Partial<Record<LampKind, THREE.Group>>; cell: boolean }[] = [];
+function lampFixture(parent: THREE.Object3D, x: number, z: number, s = 1, cell = false): void {
+  const kinds: LampKind[] = cell ? ["crystal", "rattan", "globe"] : ["crystal", "rattan", "globe", "linear", "candle"];
+  const variants: Partial<Record<LampKind, THREE.Group>> = {};
+  for (const kind of kinds) {
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(s); parent.add(g);
+    variants[kind] = g;
+    if (kind === "crystal") {
+      put(g, cyl(0.014, 0.014, 0.5, 6), gold(), { at: [0, 2.1, 0], shadow: false });
+      put(g, torus(0.42, 0.025, 8, 28), gold(), { at: [0, 1.82, 0], rot: [PI / 2, 0, 0] });
+      put(g, torus(0.27, 0.02, 8, 24), gold(), { at: [0, 1.98, 0], rot: [PI / 2, 0, 0] });
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * PI * 2;
+        put(g, sph(0.035, 8, 6), paint("#eaf6ff"), { at: [Math.cos(a) * 0.42, 1.7, Math.sin(a) * 0.42], shadow: false });
+        put(g, sph(0.045, 8, 6), mat("glowWarm", "glow"), { at: [Math.cos(a) * 0.42, 1.9, Math.sin(a) * 0.42], shadow: false });
+      }
+      put(g, sph(0.09, 10, 8), mat("glowWarm", "glow"), { at: [0, 1.78, 0], shadow: false });
+    } else if (kind === "rattan") {
+      put(g, cyl(0.012, 0.012, 0.55, 6), paint("#8a6a4a"), { at: [0, 2.08, 0], shadow: false });
+      put(g, cyl(0.13, 0.38, 0.34, 18, true), paint("#c9a06a"), { at: [0, 1.78, 0] });
+      for (const [r, y] of [[0.2, 1.9], [0.29, 1.78], [0.38, 1.62]] as const)
+        put(g, torus(r, 0.014, 6, 24), paint("#a97f4e"), { at: [0, y, 0], rot: [PI / 2, 0, 0] });
+      put(g, sph(0.085, 12, 9), mat("glowWarm", "glow"), { at: [0, 1.62, 0], shadow: false });
+    } else if (kind === "globe") {
+      put(g, cyl(0.012, 0.012, 0.5, 6), gold(), { at: [0, 2.12, 0], shadow: false });
+      put(g, cyl(0.07, 0.09, 0.07, 12), gold(), { at: [0, 1.9, 0] });
+      put(g, sph(0.27, 18, 13), paint("#fff6e8"), { at: [0, 1.64, 0], shadow: false });
+      put(g, sph(0.1, 10, 8), mat("glowWarm", "glow"), { at: [0, 1.64, 0], shadow: false });
+      for (const sd of [-1, 1]) {
+        put(g, cyl(0.01, 0.01, 0.34, 6), gold(), { at: [sd * 0.42, 2.18, 0], shadow: false });
+        put(g, sph(0.15, 14, 10), paint("#fff6e8"), { at: [sd * 0.42, 1.88, 0], shadow: false });
+      }
+    } else if (kind === "linear") {
+      for (const sd of [-1, 1])
+        put(g, cyl(0.01, 0.01, 0.42, 6), gold(), { at: [sd * 0.45, 2.14, 0], shadow: false });
+      put(g, rbox(1.15, 0.05, 0.09, 0.02), gold(), { at: [0, 1.92, 0] });
+      for (let i = 0; i < 4; i++)
+        put(g, sph(0.055, 10, 8), mat("glowWarm", "glow"), { at: [-0.42 + i * 0.28, 1.83, 0], shadow: false });
+    } else {
+      put(g, cyl(0.014, 0.014, 0.5, 6), gold(), { at: [0, 2.1, 0], shadow: false });
+      put(g, torus(0.4, 0.022, 8, 28), gold(), { at: [0, 1.84, 0], rot: [PI / 2, 0, 0] });
+      put(g, sph(0.07, 10, 8), gold(), { at: [0, 1.84, 0] });
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * PI * 2;
+        const cx = Math.cos(a) * 0.4, cz = Math.sin(a) * 0.4;
+        put(g, cyl(0.05, 0.035, 0.04, 10), gold(), { at: [cx, 1.87, cz] });
+        put(g, cyl(0.024, 0.024, 0.17, 8), paint("#fff8ec"), { at: [cx, 1.97, cz] });
+        put(g, sph(0.032, 8, 6), mat("glowWarm", "glow"), { at: [cx, 2.1, cz], scale: [0.7, 1.5, 0.7], shadow: false });
+        put(g, sph(0.03, 8, 6), paint("#eaf6ff"), { at: [cx, 1.72, cz], shadow: false });
+      }
+    }
+  }
+  lampSets.push({ variants, cell });
+}
+
+/* Pleated curtain panel; colour follows the style. Faces +Z, centred. */
+function curtainPanel(parent: THREE.Object3D, x: number, y: number, z: number, ry: number, w = 0.42, h = 2.0): void {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; parent.add(g);
+  const pleats = 6;
+  for (let i = 0; i < pleats; i++) {
+    const px = -w / 2 + (i + 0.5) * (w / pleats);
+    put(g, rbox(w / pleats + 0.012, h, 0.055, 0.02), paint("#cbb7d9"),
+      { at: [px, 0, i % 2 ? 0.028 : -0.01] });
+  }
+  put(g, torus(0.09, 0.018, 6, 16), gold(), { at: [0, -h * 0.08, 0.05], rot: [0.4, 0, 0] });
+}
+
+/* Framed painting; the picture changes with the style. Faces +Z. */
+const artPlanes: THREE.Mesh[] = [];
+const artMats = new Map<ArtKind, THREE.MeshStandardMaterial>();
+function artMat(kind: ArtKind): THREE.MeshStandardMaterial {
+  let m = artMats.get(kind);
+  if (!m) { m = new THREE.MeshStandardMaterial({ map: artTexture(kind), roughness: 0.85 }); artMats.set(kind, m); }
+  return m;
+}
+function painting(parent: THREE.Object3D, x: number, y: number, z: number, ry: number, w = 1.15, h = 0.86): void {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; parent.add(g);
+  put(g, rbox(w + 0.09, h + 0.09, 0.045, 0.015), gold(), { at: [0, 0, -0.012] });
+  put(g, rbox(w + 0.03, h + 0.03, 0.05, 0.01), paint("#fff8ec"), { at: [0, 0, -0.006] });
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), artMat("abstract"));
+  face.position.z = 0.022; g.add(face);
+  artPlanes.push(face);
+}
+
+/* Window with a painted view (sea / city / garden / mountain / lake),
+   mullions, sill and curtains. Faces +Z. */
+const viewPlanes: THREE.Mesh[] = [];
+const viewMats = new Map<ViewKind, THREE.MeshStandardMaterial>();
+function viewMat(kind: ViewKind): THREE.MeshStandardMaterial {
+  let m = viewMats.get(kind);
+  if (!m) { m = new THREE.MeshStandardMaterial({ map: viewTexture(kind), roughness: 0.6 }); viewMats.set(kind, m); }
+  return m;
+}
+function windowView(parent: THREE.Object3D, x: number, y: number, z: number, ry: number, w = 1.3, h = 1.2): void {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; parent.add(g);
+  put(g, rbox(w + 0.12, h + 0.12, 0.07, 0.02), paint("#5a4632"), { at: [0, 0, -0.02] });
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), viewMat("lake"));
+  face.position.z = 0.02; g.add(face);
+  viewPlanes.push(face);
+  put(g, rbox(0.045, h, 0.03, 0.01), paint("#5a4632"), { at: [0, 0, 0.035] });
+  put(g, rbox(w, 0.045, 0.03, 0.01), paint("#5a4632"), { at: [0, 0, 0.035] });
+  put(g, rbox(w + 0.24, 0.06, 0.16, 0.02), marble(), { at: [0, -h / 2 - 0.08, 0.04] });
+  put(g, cyl(0.02, 0.02, w + 0.85, 8), gold(), { at: [0, h / 2 + 0.22, 0.1], rot: [0, 0, PI / 2] });
+  for (const sd of [-1, 1]) {
+    put(g, sph(0.045, 10, 8), gold(), { at: [sd * (w / 2 + 0.44), h / 2 + 0.22, 0.1] });
+    curtainPanel(g, sd * (w / 2 + 0.24), -0.12, 0.1, 0, 0.36, h + 0.55);
+  }
+}
+
 export interface EstatePlace {
   group: THREE.Group; size: [number, number];
   obstacles: [number, number, number, number][];
@@ -108,29 +227,40 @@ export function buildEstate(): EstatePlace {
     put(g, cyl(0.09, 0.24, 0.18, 16, true), gold(), { at: [0, 1.74, 0] });
     put(g, sph(0.085, 12, 9), mat("glowWarm", "glow"), { at: [0, 1.66, 0], shadow: false });
   };
-  const plant = (x: number, z: number, s = 1) => {
+  const plant = (x: number, z: number, s = 1): THREE.Group => {
     const g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(s); group.add(g);
     put(g, cyl(0.2, 0.15, 0.36, 14), gold(), { at: [0, 0.18, 0] });
     put(g, cyl(0.03, 0.04, 0.5, 8), mat("walnut"), { at: [0, 0.55, 0] });
     put(g, sph(0.36, 12, 9), mat("leaf"), { at: [0, 1.0, 0] });
     put(g, sph(0.26, 10, 8), mat("leafDark"), { at: [0.22, 0.82, 0.1] });
     obstacles.push([x, z, 0.55 * s, 0.55 * s]);
+    return g;
   };
 
   /* floors: office carpet, show-home marble with gold inlay */
   put(group, rbox(21.2, 0.08, 10.6, 0.02), paint("#e9dfc9"), { at: [0, -0.04, 0] });
-  put(group, rbox(13.2, 0.03, 10.0, 0.01), marble(), { at: [3.85, 0.012, 0], shadow: false });
+  put(group, rbox(13.2, 0.03, 10.0, 0.01), paint("#f6f1e7"), { at: [3.85, 0.012, 0], shadow: false });
+  const plankFloor = new THREE.Mesh(
+    new THREE.BoxGeometry(13.2, 0.012, 10.0),
+    new THREE.MeshStandardMaterial({ map: plankTexture("#e8d5b5"), roughness: 0.75 }),
+  );
+  plankFloor.position.set(3.85, 0.032, 0);
+  plankFloor.receiveShadow = true;
+  group.add(plankFloor);
   for (let i = 0; i < 7; i++)
     put(group, rbox(0.035, 0.012, 10.0, 0.004), gold(), { at: [-2.2 + i * 2.05, 0.03, 0], shadow: false });
   for (let i = 0; i < 5; i++)
     put(group, rbox(13.2, 0.012, 0.035, 0.004), gold(), { at: [3.85, 0.03, -4 + i * 2], shadow: false });
 
   /* outer walls; south side low with the entrance gap into the living room */
-  wall(0, -4.9, 21.2, 0);
+  wall(-6.95, -4.9, 7.0, 0);
+  wall(3.55, -4.9, 13.7, 0);
   wall(-10.4, 0, 10.6, PI / 2);
   wall(10.4, 0, 10.6, PI / 2);
-  wall(-5.7, 4.9, 9.4, 0, 1.05);
-  wall(5.7, 4.9, 9.4, 0, 1.05);
+  wall(-6.45, 4.9, 7.9, 0, 1.05);
+  wall(-1.75, 4.9, 1.5, 0, 1.05);
+  wall(1.75, 4.9, 1.5, 0, 1.05);
+  wall(6.45, 4.9, 7.9, 0, 1.05);
   sign(group, "地產商", 2.6, [-6.9, 2.62, -4.72], 0, "#fdf3e6", "#8a5a3c");
   lamp(-6.9, -1.2); lamp(-6.9, 2.2);
 
@@ -163,7 +293,7 @@ export function buildEstate(): EstatePlace {
   /* which listing is on show: a board over the living-room TV wall */
   const listingSigns = new Map<string, THREE.Group>();
   for (const l of LISTINGS) {
-    const s = sign(group, `${l.development} ${l.type} ${l.layout}`, 2.9, [-0.45, 2.05, 0.8], 0, "#2e4a3a", "#f3d48a");
+    const s = sign(group, `${l.development} ${l.style} ${l.layout}`, 2.9, [-0.45, 2.05, 0.8], 0, "#2e4a3a", "#f3d48a");
     s.visible = false;
     listingSigns.set(l.id, s);
   }
@@ -198,12 +328,12 @@ export function buildEstate(): EstatePlace {
   sign(desk, "已售", 0.55, [0.95, 0.95, 0.1], -0.25, "#b34f38", "#fff8ec");
   obstacles.push([-6.9, 0.75, 2.85, 1.1]);
   for (const dx of [-0.6, 0.6]) {
-    const chair = new THREE.Group(); chair.position.set(-6.9 + dx, 0, 1.75); group.add(chair);
+    const chair = new THREE.Group(); chair.position.set(-6.9 + dx, 0, 1.85); group.add(chair);
     put(chair, rbox(0.52, 0.09, 0.5, 0.04), velvet("#2e6e5e"), { at: [0, 0.42, 0] });
     put(chair, rbox(0.52, 0.55, 0.08, 0.03), velvet("#2e6e5e"), { at: [0, 0.72, 0.24] });
     for (const [lx, lz] of [[-0.21, -0.2], [0.21, -0.2], [-0.21, 0.2], [0.21, 0.2]] as const)
       put(chair, cyl(0.025, 0.025, 0.42, 8), gold(), { at: [lx, 0.21, lz] });
-    obstacles.push([-6.9 + dx, 1.75, 0.58, 0.58]);
+    obstacles.push([-6.9 + dx, 1.85, 0.58, 0.58]);
   }
   const wait = new THREE.Group(); wait.position.set(-9.55, 0, 2.7); wait.rotation.y = PI / 2; group.add(wait);
   put(wait, rbox(1.9, 0.42, 0.8, 0.09), velvet("#c9859b"), { at: [0, 0.32, 0] });
@@ -212,19 +342,52 @@ export function buildEstate(): EstatePlace {
   obstacles.push([-9.55, 2.7, 1.05, 2.15]);
   plant(-4.4, 4.45, 1.0);
 
-  /* ---- living room: emerald velvet, marble, gold, chandelier ---- */
-  chandelier(group, -0.45, 2.55, 1.15);
+  /* ---- living room: sofa, rug, coffee table, TV wall, fireplace ---- */
+  lampFixture(group, -0.45, 2.55, 1.15);
   put(group, rbox(3.1, 0.035, 2.5, 0.03), paint("#7a2e3a"), { at: [-0.45, 0.045, 2.55], shadow: false });
   put(group, rbox(2.8, 0.04, 2.2, 0.03), paint("#8a2432"), { at: [-0.45, 0.05, 2.55], shadow: false });
   const sofa = new THREE.Group(); sofa.position.set(-0.45, 0, 3.6); sofa.rotation.y = PI; group.add(sofa);
   put(sofa, rbox(2.5, 0.45, 0.95, 0.1), velvet("#1f5c4d"), { at: [0, 0.34, 0] });
   put(sofa, rbox(2.5, 0.62, 0.24, 0.09), velvet("#1f5c4d"), { at: [0, 0.68, -0.38] });
+  for (const cx of [-0.76, 0, 0.76]) {
+    put(sofa, rbox(0.72, 0.18, 0.78, 0.07), velvet("#1f5c4d"), { at: [cx, 0.62, 0.05] });
+    put(sofa, rbox(0.72, 0.5, 0.16, 0.07), velvet("#17473b"), { at: [cx, 0.84, -0.27], rot: [-0.18, 0, 0] });
+  }
   for (const sd of [-1, 1]) {
     put(sofa, rbox(0.28, 0.34, 0.95, 0.09), velvet("#17473b"), { at: [sd * 1.25, 0.62, 0] });
-    put(sofa, rbox(0.46, 0.46, 0.15, 0.07), velvet(sd < 0 ? "#d6a757" : "#8a2432"), { at: [sd * 0.68, 0.68, -0.2], rot: [-0.25, 0, sd * 0.1] });
-    put(sofa, cyl(0.03, 0.03, 0.14, 8), gold(), { at: [sd * 1.15, 0.07, 0.38] });
+    put(sofa, rbox(0.46, 0.46, 0.15, 0.07), velvet(sd < 0 ? "#d6a757" : "#96384a"), { at: [sd * 0.68, 0.8, -0.12], rot: [-0.25, 0, sd * 0.1] });
+    for (const fz of [-0.38, 0.38])
+      put(sofa, cyl(0.03, 0.03, 0.14, 8), gold(), { at: [sd * 1.15, 0.07, fz] });
   }
+  // throw blanket draped over one arm
+  put(sofa, rbox(0.52, 0.06, 0.92, 0.025), paint("#c9a0b4"), { at: [-1.25, 0.82, 0] });
+  put(sofa, rbox(0.06, 0.58, 0.92, 0.025), paint("#c9a0b4"), { at: [-1.43, 0.52, 0] });
+  put(sofa, rbox(0.06, 0.42, 0.92, 0.025), paint("#c9a0b4"), { at: [-1.07, 0.6, 0] });
   obstacles.push([-0.45, 3.6, 2.5, 1.15]);
+  const sideTable = new THREE.Group(); sideTable.position.set(1.18, 0, 3.62); group.add(sideTable);
+  put(sideTable, cyl(0.27, 0.27, 0.045, 20), marble(), { at: [0, 0.56, 0] });
+  put(sideTable, cyl(0.025, 0.025, 0.54, 8), gold(), { at: [0, 0.28, 0] });
+  put(sideTable, cyl(0.17, 0.19, 0.035, 16), gold(), { at: [0, 0.02, 0] });
+  put(sideTable, cyl(0.018, 0.018, 0.34, 8), gold(), { at: [-0.06, 0.76, -0.04] });
+  put(sideTable, cyl(0.11, 0.15, 0.17, 16, true), paint("#f3e6cf"), { at: [-0.06, 0.99, -0.04] });
+  put(sideTable, sph(0.05, 10, 8), mat("glowWarm", "glow"), { at: [-0.06, 0.94, -0.04], shadow: false });
+  put(sideTable, rbox(0.24, 0.045, 0.18, 0.01), paint("#8a2432"), { at: [0.12, 0.61, 0.1], rot: [0, 0.3, 0] });
+  put(sideTable, rbox(0.2, 0.04, 0.15, 0.01), paint("#2c4a6e"), { at: [0.12, 0.65, 0.1], rot: [0, -0.15, 0] });
+  obstacles.push([1.18, 3.62, 0.58, 0.58]);
+  const arcLamp = new THREE.Group(); arcLamp.position.set(-1.98, 0, 2.8); group.add(arcLamp);
+  put(arcLamp, cyl(0.19, 0.21, 0.05, 16), gold(), { at: [0, 0.025, 0] });
+  put(arcLamp, cyl(0.024, 0.024, 1.5, 8), gold(), { at: [0, 0.78, 0] });
+  put(arcLamp, torus(0.62, 0.022, 8, 24, PI / 2), gold(), { at: [0.62, 1.52, 0], rot: [0, 0, PI / 2] });
+  put(arcLamp, cyl(0.09, 0.17, 0.18, 16, true), paint("#f3e6cf"), { at: [1.24, 1.44, 0] });
+  put(arcLamp, sph(0.06, 10, 8), mat("glowWarm", "glow"), { at: [1.24, 1.38, 0], shadow: false });
+  obstacles.push([-1.98, 2.8, 0.44, 0.44]);
+  // wall panelling beside the TV
+  for (const [px, py, pw, ph] of [[-1.95, 1.28, 0.85, 1.55]] as const) {
+    put(group, rbox(pw, 0.045, 0.03, 0.01), paint("#e8dcc4"), { at: [px, py + ph / 2, 0.8] });
+    put(group, rbox(pw, 0.045, 0.03, 0.01), paint("#e8dcc4"), { at: [px, py - ph / 2, 0.8] });
+    put(group, rbox(0.045, ph, 0.03, 0.01), paint("#e8dcc4"), { at: [px - pw / 2, py, 0.8] });
+    put(group, rbox(0.045, ph, 0.03, 0.01), paint("#e8dcc4"), { at: [px + pw / 2, py, 0.8] });
+  }
   // marble coffee table with gold legs, tea set, flowers
   const coffee = new THREE.Group(); coffee.position.set(-0.45, 0, 2.45); group.add(coffee);
   put(coffee, rbox(1.5, 0.07, 0.8, 0.02), marble(), { at: [0, 0.42, 0] });
@@ -241,15 +404,50 @@ export function buildEstate(): EstatePlace {
   put(group, rbox(1.74, 0.86, 0.02, 0.01), mat("glowCool", "glow"), { at: [-0.45, 1.12, 0.87], shadow: false });
   put(group, rbox(2.2, 0.42, 0.45, 0.03), marble(), { at: [-0.45, 0.21, 1.05] });
   obstacles.push([-0.45, 1.05, 2.3, 0.55]);
-  // art + fireplace on the west wall
-  sign(group, "豪華裝修", 1.15, [-2.36, 1.55, 2.2], PI / 2, "#2e4a3a", "#f3d48a");
+  // window view + fireplace on the west wall, painting on the east wall
+  windowView(group, -2.42, 1.45, 1.95, PI / 2, 1.3, 1.2);
+  painting(group, 1.4, 1.55, 1.45, -PI / 2, 1.2, 0.9);
+  painting(group, -3.42, 1.5, 1.5, PI / 2, 0.85, 0.64);
+  // entrance curtains either side of the south opening
+  put(group, cyl(0.02, 0.02, 3.3, 8), gold(), { at: [0, 2.18, 4.72], rot: [0, 0, PI / 2] });
+  for (const sd of [-1, 1]) {
+    put(group, sph(0.05, 10, 8), gold(), { at: [sd * 1.68, 2.18, 4.72] });
+    curtainPanel(group, sd * 1.3, 1.12, 4.72, 0, 0.46, 2.08);
+  }
   const fire = new THREE.Group(); fire.position.set(-2.28, 0, 3.6); fire.rotation.y = PI / 2; group.add(fire);
   put(fire, rbox(1.15, 1.15, 0.32, 0.03), marble(), { at: [0, 0.58, 0] });
   put(fire, rbox(0.72, 0.62, 0.1, 0.02), paint("#2e2c34"), { at: [0, 0.42, 0.14] });
   put(fire, sph(0.2, 10, 8), mat("glowWarm", "glow"), { at: [0, 0.34, 0.18], scale: [1.4, 0.8, 0.5], shadow: false });
   put(fire, rbox(1.3, 0.07, 0.42, 0.02), marble(), { at: [0, 1.19, 0] });
   obstacles.push([-2.28, 3.6, 0.5, 1.3]);
-  plant(1.25, 4.45, 0.75);
+  const livingPlant = plant(1.25, 4.45, 0.75);
+  const plantVariants: Record<PlantKind, THREE.Group> = { leaf: livingPlant } as Record<PlantKind, THREE.Group>;
+  {
+    const pampas = new THREE.Group(); pampas.position.set(1.25, 0, 4.45); group.add(pampas);
+    put(pampas, cyl(0.16, 0.22, 0.52, 16), paint("#e8dcc4"), { at: [0, 0.26, 0] });
+    put(pampas, torus(0.16, 0.02, 6, 20), gold(), { at: [0, 0.52, 0], rot: [PI / 2, 0, 0] });
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * PI * 2;
+      const lean = 0.16 + (i % 3) * 0.07;
+      const sx = Math.cos(a) * lean, sz = Math.sin(a) * lean;
+      put(pampas, cyl(0.008, 0.008, 0.85, 5), paint("#b98a5a"),
+        { at: [sx / 2, 0.92, sz / 2], rot: [sz, 0, -sx], shadow: false });
+      put(pampas, sph(0.075, 10, 8), paint("#f2e6ce"),
+        { at: [sx * 1.15, 1.42 + (i % 3) * 0.07, sz * 1.15], scale: [0.75, 2.6, 0.75], shadow: false });
+    }
+    plantVariants.pampas = pampas;
+    const fiddle = new THREE.Group(); fiddle.position.set(1.25, 0, 4.45); group.add(fiddle);
+    put(fiddle, cyl(0.24, 0.18, 0.42, 16), paint("#5a4632"), { at: [0, 0.21, 0] });
+    put(fiddle, cyl(0.03, 0.045, 0.95, 8), mat("walnut"), { at: [0, 0.85, 0] });
+    for (let i = 0; i < 11; i++) {
+      const a = i * 2.4;
+      const y = 1.05 + i * 0.075;
+      const r = 0.3 - Math.abs(i - 5) * 0.028;
+      put(fiddle, sph(0.17, 12, 9), i % 2 ? mat("leaf") : mat("leafDark"),
+        { at: [Math.cos(a) * r, y, Math.sin(a) * r], scale: [1, 0.55, 1], rot: [0, a, 0.5] });
+    }
+    plantVariants.fiddle = fiddle;
+  }
 
   /* type dressing, toggled by setListing */
   const villaDecor = new THREE.Group(); group.add(villaDecor);       // 別墅： piano + wine cabinet
@@ -264,21 +462,19 @@ export function buildEstate(): EstatePlace {
     put(wine, cyl(0.045, 0.045, 0.3, 8), paint(i % 2 ? "#5e1f2a" : "#2e4a3a"), { at: [-0.55 + i * 0.27, 0.42 + r * 0.42, 0.22] });
 
   const aptDecor = new THREE.Group(); group.add(aptDecor);           // 公寓單位： balcony city view
-  sign(aptDecor, "陽台城市景", 1.5, [1.48, 1.5, 3.1], -PI / 2, "#a9cbd9", "#2c4a6e");
   for (let i = 0; i < 5; i++)
-    put(aptDecor, rbox(0.16, 0.5 + (i % 3) * 0.28, 0.05, 0.01), paint("#5b7fa6"), { at: [1.44, 0.55 + (i % 3) * 0.14, 2.55 + i * 0.28] });
+    put(aptDecor, rbox(0.16, 0.5 + (i % 3) * 0.28, 0.05, 0.01), paint("#5b7fa6"), { at: [1.44, 0.55 + (i % 3) * 0.14, 3.62 + i * 0.24] });
 
   const flatDecor = new THREE.Group(); group.add(flatDecor);         // 平層： garden terrace
-  for (const [px, pz] of [[1.15, 1.6], [-2.1, 1.35]] as const) {
+  for (const [px, pz] of [[1.12, 3.95], [-2.1, 1.35]] as const) {
     put(flatDecor, rbox(0.7, 0.4, 0.5, 0.04), marble(), { at: [px, 0.2, pz] });
     put(flatDecor, sph(0.34, 12, 9), mat("leaf"), { at: [px, 0.72, pz] });
     put(flatDecor, sph(0.12, 8, 6), paint("#d27f86"), { at: [px + 0.2, 0.88, pz + 0.1] });
     put(flatDecor, sph(0.1, 8, 6), paint("#f3d48a"), { at: [px - 0.18, 0.85, pz - 0.08] });
   }
-  sign(flatDecor, "花園露台", 1.15, [1.48, 1.55, 2.2], -PI / 2, "#e5ede0", "#41603b");
 
-  /* ---- kitchen: marble counters, gold tap, island with stools ---- */
-  chandelier(group, -0.45, -2.3, 0.9);
+  /* ---- kitchen: counters, island with stools ---- */
+  lampFixture(group, -0.45, -2.3, 0.9);
   const counter = new THREE.Group(); counter.position.set(-0.45, 0, -4.45); group.add(counter);
   put(counter, rbox(3.9, 0.8, 0.7, 0.03), paint("#2e4a3a"), { at: [0, 0.4, 0] });
   put(counter, rbox(4.0, 0.07, 0.78, 0.02), marble(), { at: [0, 0.84, 0] });
@@ -287,6 +483,26 @@ export function buildEstate(): EstatePlace {
   put(counter, torus(0.1, 0.018, 6, 14, PI), gold(), { at: [0.85, 0.98, -0.2] });
   for (let i = 0; i < 5; i++) put(counter, sph(0.03, 8, 6), gold(), { at: [-1.6 + i * 0.8, 0.55, 0.37] });
   put(counter, rbox(3.9, 0.75, 0.4, 0.03), paint("#2e4a3a"), { at: [0, 1.85, -0.18] }); // wall cabinets
+  // tiled backsplash with grout lines, under-cabinet light strip
+  put(counter, rbox(3.9, 0.56, 0.03, 0.01), paint("#dfe9e2"), { at: [0, 1.18, -0.36] });
+  for (let i = 0; i < 9; i++)
+    put(counter, rbox(0.018, 0.56, 0.012, 0.004), paint("#e8dcc4"), { at: [-1.72 + i * 0.43, 1.18, -0.34], shadow: false });
+  put(counter, rbox(3.8, 0.025, 0.05, 0.008), mat("glowWarm", "glow"), { at: [0, 1.46, -0.02], shadow: false });
+  // cabinet door divisions, oven front with handle and knobs
+  for (const dx of [-0.98, 0, 0.98])
+    put(counter, rbox(0.025, 0.68, 0.015, 0.005), paint("#4a3220"), { at: [dx, 0.42, 0.355], shadow: false });
+  put(counter, rbox(0.66, 0.52, 0.03, 0.015), mat("screenOff", "gloss"), { at: [-1.18, 0.4, 0.36] });
+  put(counter, cyl(0.018, 0.018, 0.6, 8), gold(), { at: [-1.18, 0.71, 0.4], rot: [0, 0, PI / 2] });
+  for (let i = 0; i < 4; i++)
+    put(counter, cyl(0.032, 0.032, 0.03, 10), gold(), { at: [-1.42 + i * 0.17, 0.79, 0.37], rot: [PI / 2, 0, 0] });
+  // kettle, chopping board, herb pots on the counter
+  put(counter, cyl(0.09, 0.12, 0.2, 14), mat("steel", "metal"), { at: [1.55, 0.98, -0.08] });
+  put(counter, torus(0.07, 0.014, 6, 14, PI), paint("#2e2c34"), { at: [1.55, 1.1, -0.08] });
+  put(counter, rbox(0.34, 0.46, 0.03, 0.015), paint("#c9a06a"), { at: [0.18, 1.1, -0.3], rot: [-0.16, 0, 0] });
+  for (let i = 0; i < 3; i++) {
+    put(counter, cyl(0.055, 0.045, 0.09, 10), paint("#c8694a"), { at: [-0.35 + i * 0.17, 0.93, -0.26] });
+    put(counter, sph(0.065, 10, 8), mat("leaf"), { at: [-0.35 + i * 0.17, 1.03, -0.26] });
+  }
   obstacles.push([-0.45, -4.45, 4.05, 0.9]);
   put(group, rbox(0.95, 1.95, 0.8, 0.04), mat("steel", "satin"), { at: [-2.0, 0.98, -3.55] }); // fridge
   put(group, rbox(0.04, 0.55, 0.05, 0.01), gold(), { at: [-1.5, 1.2, -3.25] });
@@ -323,17 +539,36 @@ export function buildEstate(): EstatePlace {
   put(group, rbox(0.7, 1.5, 0.05, 0.02), gold(), { at: [3.8, 0.95, 2.12] });   // full mirror
   put(group, rbox(0.6, 1.4, 0.03, 0.01), paint("#cfe6ec"), { at: [3.8, 0.95, 2.08] });
   obstacles.push([3.8, 1.35, 1.1, 0.75], [3.8, 2.12, 0.85, 0.3]);
+  put(group, cyl(0.34, 0.36, 0.42, 18), velvet("#96384a"), { at: [3.8, 0.21, 0.62] });
+  put(group, torus(0.34, 0.02, 6, 24), gold(), { at: [3.8, 0.42, 0.62], rot: [PI / 2, 0, 0] });
+  obstacles.push([3.8, 0.62, 0.78, 0.78]);
+  for (let i = 0; i < 4; i++) {
+    put(group, rbox(0.07, 0.13 + (i % 2) * 0.05, 0.07, 0.015),
+      paint(["#e8a0a8", "#a9cbd9", "#f3d48a", "#b9a8d0"][i] ?? "#e8a0a8"),
+      { at: [3.5 + i * 0.2, 0.82 + (i % 2) * 0.025, 1.28] });
+    put(group, sph(0.028, 8, 6), gold(), { at: [3.5 + i * 0.2, 0.92 + (i % 2) * 0.05, 1.28] });
+  }
 
-  /* ---- dining room: marble table, velvet chairs, chandelier ---- */
-  chandelier(group, 3.8, -2.65, 0.95);
+  /* ---- dining room: table, chairs, pendant lamp ---- */
+  lampFixture(group, 3.8, -2.65, 0.95);
+  painting(group, 2.62, 1.5, -3.2, PI / 2, 1.1, 0.82);
   const dining = new THREE.Group(); dining.position.set(3.8, 0, -2.65); group.add(dining);
   put(dining, rbox(2.0, 0.08, 1.1, 0.02), marble(), { at: [0, 0.74, 0] });
   for (const [lx, lz] of [[-0.85, -0.42], [0.85, -0.42], [-0.85, 0.42], [0.85, 0.42]] as const)
     put(dining, cyl(0.035, 0.035, 0.74, 8), gold(), { at: [lx, 0.37, lz] });
-  put(dining, cyl(0.07, 0.1, 0.2, 12), gold(), { at: [0, 0.88, 0] });
-  put(dining, sph(0.16, 10, 8), paint("#d27f86"), { at: [0, 1.1, 0] });
+  put(dining, rbox(1.72, 0.02, 0.44, 0.008), paint("#c9a0b4"), { at: [0, 0.79, 0], shadow: false });
+  put(dining, cyl(0.07, 0.1, 0.2, 12), gold(), { at: [0, 0.9, 0] });
+  put(dining, sph(0.16, 10, 8), paint("#d27f86"), { at: [0, 1.12, 0] });
+  put(dining, sph(0.11, 10, 8), paint("#eab6b4"), { at: [0.13, 1.04, 0.08] });
+  for (const sd of [-1, 1]) {
+    put(dining, cyl(0.045, 0.06, 0.03, 12), gold(), { at: [sd * 0.58, 0.8, 0] });
+    put(dining, cyl(0.016, 0.016, 0.16, 8), gold(), { at: [sd * 0.58, 0.89, 0] });
+    put(dining, cyl(0.026, 0.026, 0.15, 8), paint("#fff8ec"), { at: [sd * 0.58, 1.04, 0] });
+    put(dining, sph(0.03, 8, 6), mat("glowWarm", "glow"), { at: [sd * 0.58, 1.15, 0], scale: [0.7, 1.5, 0.7], shadow: false });
+  }
   for (const dx of [-0.65, 0, 0.65]) for (const sd of [-1, 1]) {
     put(dining, cyl(0.17, 0.17, 0.03, 14), mat("porcelain", "gloss"), { at: [dx, 0.8, sd * 0.34] });
+    put(dining, cyl(0.038, 0.026, 0.1, 10), mat("glass", "glass"), { at: [dx + 0.24, 0.85, sd * 0.3], shadow: false });
     const ch = new THREE.Group(); ch.position.set(dx, 0, sd * 0.85); ch.rotation.y = sd < 0 ? 0 : PI; dining.add(ch);
     put(ch, rbox(0.48, 0.09, 0.46, 0.04), velvet("#1f5c4d"), { at: [0, 0.45, 0] });
     put(ch, rbox(0.48, 0.6, 0.08, 0.04), velvet("#1f5c4d"), { at: [0, 0.78, -0.22] });
@@ -368,13 +603,25 @@ export function buildEstate(): EstatePlace {
   put(group, cyl(0.16, 0.16, 0.04, 16), gold(), { at: [4.95, 1.95, 4.15] });
   put(group, cyl(0.02, 0.02, 0.5, 6), gold(), { at: [5.05, 1.7, 4.15] });
   obstacles.push([4.85, 4.15, 0.75, 1.25]);
+  // towel rail with two towels, bath tray, bath mat
+  put(group, cyl(0.018, 0.018, 0.78, 8), gold(), { at: [4.5, 1.28, 2.54], rot: [0, 0, PI / 2] });
+  put(group, rbox(0.3, 0.58, 0.045, 0.02), paint("#c9a0b4"), { at: [4.32, 0.97, 2.56] });
+  put(group, rbox(0.3, 0.5, 0.045, 0.02), paint("#fff8ec"), { at: [4.66, 1.01, 2.56] });
+  put(group, rbox(0.3, 0.035, 0.98, 0.015), paint("#5a4632"), { at: [3.92, 0.65, 4.32] });
+  put(group, rbox(0.2, 0.04, 0.15, 0.01), paint("#8a2432"), { at: [3.92, 0.69, 4.12], rot: [0, 0.25, 0] });
+  put(group, cyl(0.04, 0.04, 0.09, 10), paint("#fff8ec"), { at: [3.92, 0.71, 4.52] });
+  put(group, sph(0.028, 8, 6), mat("glowWarm", "glow"), { at: [3.92, 0.78, 4.52], scale: [0.7, 1.5, 0.7], shadow: false });
+  put(group, rbox(1.15, 0.025, 0.52, 0.02), paint("#c9a0b4"), { at: [3.55, 0.045, 3.68], shadow: false });
+  put(group, cyl(0.07, 0.055, 0.11, 12), paint("#e8dcc4"), { at: [4.08, 0.9, 2.72] });
+  put(group, sph(0.11, 10, 8), mat("leaf"), { at: [4.08, 1.04, 2.72] });
 
   /* ---- the four rooms: bedroom / study / dressing / gym sets ---- */
   const cellSets: Record<RoomKind, THREE.Group>[] = [];
   const cellSigns: Record<RoomKind, THREE.Group>[] = [];
-  const bedCols = ["#8a2432", "#1f5c4d", "#2c4a6e", "#6b4a7a"];
+  const bedCols = ["#93344a", "#256b57", "#33527a", "#74548a"];
   CELL_Z.forEach((zc, ci) => {
-    chandelier(group, 8.15, zc, 0.72);
+    lampFixture(group, 8.15, zc, 0.72, true);
+    windowView(group, 10.36, 1.52, zc, -PI / 2, 1.25, 1.12);
     put(group, rbox(2.6, 0.03, 1.7, 0.03), paint(bedCols[ci] ?? "#8a2432"), { at: [7.9, 0.04, zc], shadow: false });
     const sets = {} as Record<RoomKind, THREE.Group>;
     const signs = {} as Record<RoomKind, THREE.Group>;
@@ -388,6 +635,9 @@ export function buildEstate(): EstatePlace {
     put(bed, rbox(1.75, 1.05, 0.14, 0.06), velvet(bedCols[ci] ?? "#8a2432"), { at: [0, 0.72, -1.1] });
     put(bed, rbox(1.5, 0.08, 0.1, 0.03), gold(), { at: [0, 1.28, -1.1] });
     for (const sd of [-1, 1]) put(bed, rbox(0.6, 0.17, 0.4, 0.08), mat("porcelain", "fabric"), { at: [sd * 0.42, 0.66, -0.8] });
+    for (const sd of [-1, 1])
+      put(bed, rbox(0.4, 0.4, 0.14, 0.07), velvet(sd < 0 ? "#d6a757" : "#96384a"), { at: [sd * 0.42, 0.72, -0.52], rot: [-0.3, 0, sd * 0.08] });
+    put(bed, rbox(1.7, 0.07, 0.42, 0.03), paint("#c9a0b4"), { at: [0, 0.62, 0.92] });
     for (const sd of [-1, 1]) {
       put(bedG, rbox(0.45, 0.48, 0.42, 0.03), marble(), { at: [9.95, 0.24, zc + sd * 1.05] });
       put(bedG, cyl(0.03, 0.05, 0.3, 8), gold(), { at: [9.95, 0.63, zc + sd * 1.05] });
@@ -534,7 +784,61 @@ export function buildEstate(): EstatePlace {
     return 0;
   };
 
+  /* Themed meshes: everything in the show home (x > -3.4, so the office
+     keeps its colours) built with a role colour, brass trim or walnut.
+     Collected once; setListing recolours them per decoration style. */
+  const themed: { mesh: THREE.Mesh; role: string }[] = [];
+  {
+    group.updateMatrixWorld(true);
+    const hexOf = new Map<THREE.Material, string>();
+    for (const [hex, m] of hexMats) hexOf.set(m, hex);
+    const goldMat = gold();
+    const walnutMats = new Set<THREE.Material>([mat("walnut"), mat("walnut", "satin")]);
+    const wp = new THREE.Vector3();
+    group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || Array.isArray(o.material)) return;
+      o.getWorldPosition(wp);
+      if (wp.x <= -3.4) return;
+      const hex = hexOf.get(o.material);
+      if (hex && styleOf("mawson-lakes-house").remap[hex] !== undefined) themed.push({ mesh: o, role: hex });
+      else if (o.material === goldMat) themed.push({ mesh: o, role: "@metal" });
+      else if (walnutMats.has(o.material)) themed.push({ mesh: o, role: "@woodDark" });
+    });
+  }
+  const metalMats = new Map<string, THREE.MeshStandardMaterial>();
+  const metalMat = (hex: string): THREE.MeshStandardMaterial => {
+    let m = metalMats.get(hex);
+    if (!m) {
+      m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.34, metalness: 0.78 });
+      metalMats.set(hex, m);
+    }
+    return m;
+  };
+  const applyStyle = (def: StyleDef): void => {
+    for (const { mesh, role } of themed) {
+      if (role === "@metal") mesh.material = metalMat(def.metal);
+      else if (role === "@woodDark") mesh.material = paint(def.remap["#4a3220"] ?? "#4a3220");
+      else mesh.material = FABRIC_ROLES.has(role)
+        ? fabricMat(def.remap[role] ?? role)
+        : paint(def.remap[role] ?? role);
+    }
+    for (const set of lampSets) {
+      const kind: LampKind = set.cell
+        ? (def.lamp === "linear" ? "globe" : def.lamp === "candle" ? "crystal" : def.lamp)
+        : def.lamp;
+      for (const [k, g] of Object.entries(set.variants)) if (g) g.visible = k === kind;
+    }
+    for (const face of artPlanes) face.material = artMat(def.art);
+    for (const face of viewPlanes) face.material = viewMat(def.view);
+    for (const [k, g] of Object.entries(plantVariants)) g.visible = k === def.plant;
+    plankFloor.visible = def.floor === "wood";
+    if (def.floor === "wood")
+      (plankFloor.material as THREE.MeshStandardMaterial).map =
+        plankTexture(def.remap["#f6f1e7"] ?? "#e8d5b5");
+  };
+
   const setListing = (l: Listing): void => {
+    applyStyle(styleOf(l.id));
     const beds = bedroomsOf(l);
     const twoFloor = floorsOf(l) >= 2;
     upper.visible = twoFloor;

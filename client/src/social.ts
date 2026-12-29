@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { api } from "./api";
 
 /* ------------------------------------------------------------------ */
 /* The people of the little world: family and friends on WeChat, and   */
@@ -444,16 +445,125 @@ export function onPartnerMessage(fn: ((to: PhoneOwner, fromName: string, text: s
   partnerNotify = fn;
 }
 
-/** Reply to what was just said: a topic answer if it matches, else rotation. */
+/** Reply to what was just said. The server model answers in character;
+    this local engine is the fallback and still answers the actual
+    content — plans, feelings, questions — never a canned rotation. */
+const lastReply = new Map<string, number>();
+function pickReply(key: string, pool: string[]): string {
+  let i = Math.floor(Math.random() * pool.length);
+  if (pool.length > 1 && i === lastReply.get(key)) i = (i + 1) % pool.length;
+  lastReply.set(key, i);
+  return pool[i]!;
+}
 export function replyFor(contact: Contact, text: string, salt: number): string {
+  void salt;
   const topic = contact.topics.find(([q]) => text.includes(q) || q.includes(text.trim()));
   if (topic) return topic[1];
-  if (/你好|hi|hello/i.test(text)) return contact.greeting;
-  if (/謝謝|感谢/.test(text)) return "不客氣，應該的。";
-  if (/再見|拜拜|bye/i.test(text)) return "拜拜，下次見！";
-  if (/libie|貓/.test(text)) return "libie 呀，那隻金漸層太可愛了，改天帶出來玩。";
-  if (/吃|飯|火鍋/.test(text)) return "說到吃我可不困了，約起來！";
-  return contact.replies[salt % contact.replies.length] ?? "嗯嗯。";
+  const partner = contact.id.startsWith("partner-");
+  const me = contact.name;
+  const time = text.match(/(今天|明天|後天|週末|星期[一二三四五六日天]|今晚|明早|下午|晚上|中午|早上|\d{1,2}點(?:半|\d{2}分)?)/)?.[1];
+  const place = text.match(/(海邊|公園|超市|醫院|診所|公司|母嬰店|衣服店|首飾店|健身房|游泳池|中醫院|地產商|家裡|唐人街|中央市場|餐廳|火鍋店|咖啡店)/)?.[1];
+  const invite = /一起|約|去不去|要不要|陪我|見面|出來/.test(text) || (time && place);
+  if (invite && (time || place)) {
+    const when = time ?? "週末";
+    const where = place ?? "老地方";
+    return pickReply("invite", [
+      `好呀，${when}去${where}，就這麼定了！我提前準備，你別遲到哦。`,
+      `${when}${where}，收到！我記在日曆裡了，到時候見。`,
+      `可以可以，${when}去${where}。要我帶什麼嗎？libie 先在家睡覺。`,
+      `好，${when}${where}見。我負責帶水和零食，你負責開心。`,
+    ]);
+  }
+  if (/傷心|難過|想哭|哭了|委屈|不開心|心情不好|低落/.test(text))
+    return pickReply("sad", [
+      "怎麼了？跟我說說，我在聽。先抱抱你，慢慢講，不急。",
+      "聽起來你今天很不好受。沒關係，我陪著你，想哭就哭一會兒。",
+      "哎，辛苦你了。晚上我陪你散散步、吃點好吃的，心情會慢慢好的。",
+      "別一個人扛著，告訴我發生什麼事，我們一起想辦法。",
+    ]);
+  if (/開心|高興|太好了|成功|好消息|哈哈|笑死/.test(text))
+    return pickReply("happy", [
+      "真的嗎！太好了，我跟著你一起開心！快詳細說說。",
+      "哈哈哈，聽你這麼開心我也開心。今晚加菜慶祝一下？",
+      "哇，好消息！我就知道你可以的，libie 都要跟著慶祝了。",
+    ]);
+  if (/累|困|想睡|熬夜|沒睡/.test(text))
+    return pickReply("tired", [
+      "辛苦了，先休息一下。今晚早點睡，我陪你，不熬夜了。",
+      "累了就躺一會兒，我給你倒杯熱水。事情明天再做也來得及。",
+      "哎喲，抱抱。週末好好補覺，我負責做飯你負責睡。",
+    ]);
+  if (/病|不舒服|頭痛|肚子痛|感冒|發燒|咳嗽/.test(text))
+    return pickReply("sick", [
+      "哪裡不舒服？先量體溫、多喝水，嚴重就去診所，我陪你去。",
+      "哎，照顧好自己。今天別硬撐，躺下休息，我來照顧你。",
+      "聽起來不輕，藥吃了嗎？不行我們就去看醫生，別拖。",
+    ]);
+  if (/懷孕|驗孕|寶寶|肚子|產檢|B超/.test(text))
+    return pickReply("baby", [
+      "寶寶的事慢慢來，順其自然。去醫院檢查的時候我陪你，別緊張。",
+      "想到寶寶就期待。母嬰店我們再去逛逛，孕婦裝和嬰兒用品先備著。",
+      "不管結果怎麼樣，我們一起面對。肚子有變化記得告訴我哦。",
+    ]);
+  if (/libie|貓/.test(text))
+    return pickReply("cat", [
+      "libie 呀，那隻金漸層剛才還趴著睡，毛蓬蓬的，改天拍給你看。",
+      "說到 libie，她今天又踩奶了，呼嚕呼嚕的，太可愛了。",
+      "libie 向你問好，喵。她最近食慾好得很，圓了一圈。",
+    ]);
+  if (/吃|飯|火鍋|餓|菜|奶茶|咖啡/.test(text))
+    return pickReply("food", [
+      "說到吃我可不困了。今晚火鍋怎麼樣，蝦滑毛肚都安排上？",
+      "餓啦？冰箱裡有牛奶麵包，我再給你煎個蛋，馬上好。",
+      "好呀，吃什麼你定，我負責買菜做飯，你負責誇好吃。",
+    ]);
+  if (/錢|買|貴|便宜|工資|預算/.test(text))
+    return pickReply("money", [
+      "錢包我看著呢，喜歡就買，別太委屈自己。明細我都記著。",
+      "先看看預算，必需的先買，錦上添花的等發工資再說。",
+      "買吧買吧，開心最重要。回來記一筆帳就行。",
+    ]);
+  if (/工作|上班|代碼|加班|開會|病人|診所/.test(text))
+    return pickReply("work", [
+      "工作辛苦了，下班早點回來，家裡有熱飯和 libie 等你。",
+      "忙歸忙，記得喝水休息。晚上回來跟我講講今天的事。",
+      "加油，你最棒了。累了就歇歇，身體比工作重要。",
+    ]);
+  if (/愛你|想你|喜歡你|抱抱|親/.test(text))
+    return pickReply("love", [
+      "我也愛你。過來抱抱，今天也要黏在一起。",
+      "想你想你，libie 都吃醋了。晚上早點回家陪我。",
+      "嘿嘿，聽到這句話一整天都開心。愛你哦。",
+    ]);
+  if (/天氣|下雨|好冷|好熱|颳風/.test(text))
+    return pickReply("weather", [
+      "阿德萊德這天氣說變就變，出門記得帶外套，別感冒了。",
+      "是呀，今天適合在家窩著，抱著 libie 看電視最舒服。",
+    ]);
+  if (/你好|在嗎|hi|hello/i.test(text))
+    return pickReply("hello", [contact.greeting, `在的在的，${me}來啦，今天怎麼樣？`, "在呀，剛想找你聊天呢，你就來了。"]);
+  if (/謝謝|感谢/.test(text)) return pickReply("thanks", ["不客氣，應該的。", "跟我還客氣什麼，嘿嘿。", "不用謝，你開心我就開心。"]);
+  if (/再見|拜拜|晚安|bye/i.test(text)) return pickReply("bye", ["拜拜，下次見！", "晚安啦，做個好夢，libie 也說晚安。", "好，早點休息，明天見。"]);
+  if (/[？?]|嗎|呢|什麼|怎麼|為什麼|哪裡|幾點|多少/.test(text)) {
+    const core = text.replace(/[？?。！!，,\s]/g, "").slice(0, 18);
+    return pickReply("question", [
+      `你問「${core}」呀，我想想……我覺得可以，細節我們見面慢慢聊。`,
+      `關於「${core}」，我站你這邊。你怎麼想的，先說說看？`,
+      `嗯，「${core}」這個問題問得好。我先記下來，晚上一起商量。`,
+    ]);
+  }
+  const core = text.trim().slice(0, 20);
+  return pickReply(`chat-${contact.id}`, partner ? [
+    `嗯嗯，我聽到了。「${core}」這件事我記在心裡了，晚上回家慢慢聊。`,
+    `哈哈，你說的我都懂。等我回去，抱著 libie 聽你慢慢講。`,
+    `收到收到。你今天過得怎麼樣，有沒有好好吃飯？`,
+    `好，我明白你的意思。我們一步一步來，不著急。`,
+  ] : [
+    `嗯嗯，你說的「${core}」我明白了，謝謝你告訴我。`,
+    `原來是這樣，展開說說，我想聽。`,
+    `收到！這件事我記下了，有需要隨時找我。`,
+    `哈哈，好呀好呀。對了，你最近怎麼樣？`,
+  ]);
 }
 
 const replyTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -495,9 +605,24 @@ export function sendChat(owner: PhoneOwner, id: string, text: string, kind: Msg[
   typingKey = `${owner}:${id}`;
   emit();
   const salt = (state.accounts[owner].messages[id]?.length ?? 0) + (state.met[id]?.length ?? 0);
-  const timer = setTimeout(() => {
+  const timer = setTimeout(async () => {
+    const fallback = kind === "photo" ? "照片收到！拍得真好看，libie 也太可愛了吧。" : kind === "voice" ? "聽到了聽到了，你聲音真好聽。" : kind === "sticker" ? "哈哈，這個表情包我存了。" : replyFor(contact, text, salt);
+    let answer = fallback;
+    if (kind === "text") {
+      try {
+        const log = (face ? state.met[id] : state.accounts[owner].messages[id]) ?? [];
+        const history = log.slice(-8).map((m) => ({
+          who: m.from === "me" ? OWNER_NAME[owner] : contact.name,
+          text: m.text.slice(0, 300),
+        }));
+        const result = await api.wechatReply({
+          fromName: OWNER_NAME[owner], toName: contact.name,
+          toRole: contact.role || contact.sign, text: text.slice(0, 500), history,
+        });
+        if (result.reply.trim()) answer = result.reply.trim();
+      } catch { /* offline or model busy: the local answer still fits */ }
+    }
     typingKey = null;
-    const answer = kind === "photo" ? "照片收到！拍得真好看，libie 也太可愛了吧。" : kind === "voice" ? "聽到了聽到了，你聲音真好聽。" : kind === "sticker" ? "哈哈，這個表情包我存了。" : replyFor(contact, text, salt);
     const who = contact.group ? (contact.id === "group-home" ? OWNER_NAME[partner] : "阿強") : undefined;
     const replyAt = Date.now();
     pushMsg(owner, id, { from: "them", kind: kind === "voice" ? "voice" : "text", text: answer, secs: kind === "voice" ? 3 : undefined, at: replyAt, who }, face);

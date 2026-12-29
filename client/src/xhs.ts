@@ -45,6 +45,7 @@ export function startingLikes(place: string): number {
   if (place.includes("健身房")) return 280;
   if (place.includes("超市")) return 200;
   if (place.includes("中醫院")) return 220;
+  if (place.includes("母嬰店")) return 300;
   return 180;
 }
 
@@ -139,10 +140,19 @@ export const FEED_NOTES: FeedNote[] = [
 export interface XhsNotice {
   id: string; kind: "tag" | "comment" | "like" | "dm" | "follow";
   who: string; text: string; noteTitle?: string; feedId?: string; bloggerId?: string;
+  fanPostId?: string;
   at: number; read: boolean;
+}
+/** A fan who met the influencer out and about posts about it and @s them,
+    with the selfie. The wording is different every time. */
+export interface FanPost {
+  id: string; fanName: string; title: string; caption: string; place: string;
+  at: number; likes: number; liked: boolean;
+  comments: { who: string; text: string }[];
 }
 export interface DmMessage { from: "me" | "them"; text: string; at: number }
 export interface XhsSocial {
+  fanPosts: FanPost[];
   following: string[]; likedFeed: string[]; savedFeed: string[];
   feedComments: Record<string, { who: string; text: string }[]>;
   dms: Record<string, DmMessage[]>;
@@ -151,7 +161,7 @@ export interface XhsSocial {
 }
 const SOCIAL_KEY = "home-xhs-social-v1";
 const emptySocial = (): XhsSocial => ({
-  following: [], likedFeed: [], savedFeed: [], feedComments: {}, dms: {}, notices: [], seeded: false,
+  fanPosts: [], following: [], likedFeed: [], savedFeed: [], feedComments: {}, dms: {}, notices: [], seeded: false,
 });
 export function loadSocial(owner: XhsOwner): XhsSocial {
   try {
@@ -186,3 +196,61 @@ export function seedNotices(owner: XhsOwner): XhsSocial {
   saveSocial(owner, social);
   return social;
 }
+
+/* ---- fan @ posts: every wording different, never the same twice running ---- */
+const FAN_POST_TITLES = [
+  "今天見到本人了！@{name}的日常",
+  "合照了！{name}本人超可愛 @{name}的日常",
+  "在{place}偶遇{name}，本人比照片還好看！",
+  "追星成功！和{name}簽名合照啦",
+  "誰懂啊，逛{place}遇見{name}本人！",
+  "今天的幸運是{name}給的，合照打卡",
+];
+const FAN_POST_CAPTIONS = [
+  "本來只是來{place}逛逛，結果遇見{name}！本人超溫柔，還給我簽名合照，今天圓滿了 @{name}的日常",
+  "刷了這麼久{name}的筆記，今天終於見到本人，說話軟軟的，合照的時候還比了愛心 @{name}的日常",
+  "在{place}一眼就認出{name}，鼓起勇氣打招呼，沒想到聊了好久，簽名合照都安排上了 @{name}的日常",
+  "今日份快樂：偶遇{name}！本人超可愛，和筆記裡一模一樣，libie 的鏟屎官果然有愛 @{name}的日常",
+  "逛{place}的意外驚喜，和{name}合照啦。本人很親切，祝小家和 libie 天天開心 @{name}的日常",
+  "見到{name}本人了！！簽名本子我要珍藏，合照發出來給大家羨慕一下 @{name}的日常",
+];
+const FAN_POST_COMMENTS = [
+  "哇羨慕！我也想偶遇", "本人真的這麼可愛嗎", "簽名合照都齊了，圓滿", "下次去{place}蹲點哈哈",
+];
+let lastFanTitle = -1;
+let lastFanCaption = -1;
+const pickDifferent = (pool: string[], last: number): [string, number] => {
+  let i = Math.floor(Math.random() * pool.length);
+  if (pool.length > 1 && i === last) i = (i + 1) % pool.length;
+  return [pool[i]!, i];
+};
+/** The fan posts the selfie and @s the influencer; lands in 消息 as a tag. */
+export function addFanPost(owner: XhsOwner, fanName: string, place: string): FanPost {
+  const name = owner === "shu" ? "小鼠" : "小團";
+  const [titleRaw, ti] = pickDifferent(FAN_POST_TITLES, lastFanTitle); lastFanTitle = ti;
+  const [captionRaw, ci] = pickDifferent(FAN_POST_CAPTIONS, lastFanCaption); lastFanCaption = ci;
+  const fill = (t: string) => t.replaceAll("{name}", name).replaceAll("{place}", place);
+  const post: FanPost = {
+    id: `fan-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
+    fanName, title: fill(titleRaw), caption: fill(captionRaw), place,
+    at: Date.now(), likes: 120 + Math.floor(Math.random() * 600), liked: false,
+    comments: FAN_POST_COMMENTS.slice(0, 2).map((text, i) => ({
+      who: ["路人甲", "貓奴二號", "海邊散步的人"][i]!, text: fill(text),
+    })),
+  };
+  const social = loadSocial(owner);
+  social.fanPosts = [post, ...(social.fanPosts ?? [])].slice(0, 30);
+  social.notices = [{
+    id: `n-fan-${post.id}`, kind: "tag", who: fanName,
+    text: `發帖 @${name}的日常：${post.title}`,
+    noteTitle: post.title, fanPostId: post.id, at: Date.now(), read: false,
+  }, ...social.notices];
+  saveSocial(owner, social);
+  return post;
+}
+export const FAN_REPLIES = [
+  "哇本人回覆我了！！今天太開心了",
+  "謝謝{name}！我會一直關注你的",
+  "被翻牌了，今晚睡不著啦",
+  "謝謝回覆，祝小家和 libie 天天開心",
+];

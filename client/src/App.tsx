@@ -15,7 +15,7 @@ import {
 } from "./scenes";
 import type { DrinkVariant, PersonAction } from "./parts/characters/types";
 import { PLACE_ACTS } from "./placeActs";
-import { expectPlaces } from "./places";
+import { PLACE_ORIGIN, expectPlaces } from "./places";
 import type { ActorScene, CatCare, PlaceId, Scene3D, ShowerStage, SpotId, TapTarget, Who } from "./sceneTypes";
 import {
   APP_LABEL, Beside, BottomBar, ChoiceBubble, Icon, ListRow, MOOD_LABEL, MainButton, MeterRow, NoticeLine, PhonePage, Pick, Picks, Progress,
@@ -27,23 +27,40 @@ import { CARE, DEEDS, WISHES, faceOf, isVisit, itemOf, usesOf, type DeedId, type
 import { CallButtons, NpcPanel, type OpenChat, type PhoneEvent } from "./WeChat";
 import { TV_EPISODE_SECONDS, tvEpisode } from "./tv";
 import {
-  MEOW_MEANING, audioReady, playMeow, playPurr, playReaction, playShutter, speak, startTvAudio, stopSpeech, unlockAudio,
+  MEOW_MEANING, audioReady, playBabyCoo, playBabyCry, playCluck, playDrive, playMeow, playMorningSickness, playPurr, playReaction, playShutter, playYawn, speak, startTvAudio, stopSpeech, unlockAudio,
   type MeowKind, type ReactionSound, type TvAudioHandle,
 } from "./sound";
 import { NPC_CONTACTS, contactById, onPartnerMessage } from "./social";
 import { TCM_COURSE_VISITS, TCM_PATIENTS, TCM_POOL, TCM_STAGES, tcmCourseStage, tcmVisit } from "./tcm";
 import { savePhoto, type PhotoKind } from "./photos";
-import { formatCount, followerCount, isInfluencer } from "./xhs";
+import { addFanPost, formatCount, followerCount, isInfluencer } from "./xhs";
 import {
   CLOTHING_SHOP, DEFAULT_COMBO, DEFAULT_SUPPLIES, JEWELRY_SHOP, SLOT_LABEL, SUPPLIES,
   comboLabel, comboLook, comboOutfit, dailyNewArrivals, itemsFor, type Person, type Slot, type WearItem, type WornCombo,
 } from "./wardrobe";
 import { LISTINGS, LISTING_TYPES, bedroomsOf, floorsOf, getSelectedListing, listingById, setSelectedListing, type Listing, type ListingType } from "./estate";
 import {
-  freshPregnancy, genderLabel, personalityById, randomGender, randomPersonality,
-  setPregnancyVisual, weekNote, type PregnancyState,
+  BABY_MAX_MONTHS, babyAgeLabel, babyAgeNow, babyStage, bellyStageLabel,
+  freshPregnancy, genderLabel, personalityById, randomGender, randomPersonality, randomTestResult,
+  setBabyItemsVisual, setPregnancyVisual, weekNote, type PregnancyState,
 } from "./pregnancy";
+import {
+  BABY_SHOP, MATERNITY_SHOP, babyItemById, dailyBabyNewArrivals, type BabyItem,
+} from "./babyshop";
 import { moneyText, signedMoneyText, type LedgerEntry } from "./wallet";
+import {
+  DESTINATIONS, destinationById, isDestination, rollVisit,
+  type Destination, type Souvenir, type TravelVisit,
+} from "./travel";
+import {
+  VEHICLE_MODELS, driveVerb, energyLabel, newPlate, tripEnergy, vehicleKind, vehicleModel, vehicleName,
+  type Garage, type OwnedVehicle,
+} from "./vehicles";
+import {
+  CROPS, CUSTOMERS, HAGGLE_LINES, SELL_LINES, STAGE_LABEL, cropById, eggsReady, emptyPlot,
+  freshness, plotStage, sellValue, stageHint,
+  type BasketItem, type Chickens, type Plot,
+} from "./garden";
 
 /* Calendar / recipes / game-deals panels are not first screen: their
    code loads on first open, off the critical path, instead of being
@@ -293,7 +310,16 @@ const msSince17 = (time: string): number => {
 
 const DISH_ICON: Record<string, AnyIcon> = { "tomato-egg": "tomato", "braised-pork": "meat", veg: "greens", noodles: "noodles" };
 const OUTFIT_ICON: Record<OutfitId, AnyIcon> = { home: "outfitHome", outing: "outfitOut", sport: "outfitSport", pajamas: "pajamas", formal: "outfitFormal" };
-const PLACE_TINT: Record<PlaceId, Tint> = { it: "home", clinic: "body", tcm: "body", market: "food", pool: "wash", gym: "love", travel: "wash", play: "cat", clothing: "love", jewelry: "love", estate: "home", hospital: "body" };
+/* Rotating lines: the same scene never says the same sentence twice
+   running — doctor, teacher, parents and baby all vary their wording. */
+const lastLinePick = new Map<string, number>();
+const pickLine = (key: string, pool: string[]): string => {
+  let i = Math.floor(Math.random() * pool.length);
+  if (pool.length > 1 && i === lastLinePick.get(key)) i = (i + 1) % pool.length;
+  lastLinePick.set(key, i);
+  return pool[i]!;
+};
+const PLACE_TINT: Record<PlaceId, Tint> = { it: "home", clinic: "body", tcm: "body", market: "food", pool: "wash", gym: "love", travel: "wash", play: "cat", clothing: "love", jewelry: "love", estate: "home", hospital: "body", babyshop: "love", mountain: "home", onsen: "wash", oldtown: "food", city: "home", farm: "food", island: "wash", carshop: "home", garden: "home" };
 /** The clinic's patients the Chinese doctor knows, as the people one can tap there. */
 const patientId = (name: string): string | undefined =>
   NPC_CONTACTS.find((c) => c.id.startsWith("npc-clinic-") && c.name.endsWith(name))?.id;
@@ -649,6 +675,76 @@ export function App() {
     "home-residence", { owned: [], current: "home" });
   const [pregnancy, setPregnancy] = useKept<PregnancyState>("home-pregnancy", freshPregnancy());
   useEffect(() => { setPregnancyVisual(pregnancy); }, [pregnancy]);
+  /* Baby things bought at the 母嬰店 and brought home for the baby. */
+  const [babyItems, setBabyItems] = useKept<{ ids: string[] }>("home-baby-items", { ids: [] });
+  /* Vehicles, travel, garden: bought/driven/planted through the wallet,
+     kept on this phone like the wardrobe and supplies. */
+  const [garage, setGarage] = useKept<Garage>("home-vehicles", { owned: [], activeUid: "" });
+  const activeVehicle: OwnedVehicle | null =
+    garage.owned.find((v) => v.uid === garage.activeUid) ?? garage.owned[0] ?? null;
+  const [souvenirs, setSouvenirs] = useKept<{ items: Souvenir[] }>("home-souvenirs", { items: [] });
+  const [travelVisit, setTravelVisit] = useKept<{ visit: TravelVisit | null }>("home-travel-visit", { visit: null });
+  const [gardenState, setGardenState] = useKept<{ plots: Plot[] }>("home-garden",
+    { plots: Array.from({ length: 6 }, () => emptyPlot()) });
+  const [basket, setBasket] = useKept<{ items: BasketItem[] }>("home-basket", { items: [] });
+  const [chickens, setChickens] = useKept<Chickens>("home-chickens", { count: 0, fedAt: 0, eggs: 0, eggAt: 0 });
+  const [arrival, setArrival] = useState<"walk" | "vehicle" | "bus">(
+    () => (readStored("home-arrival") as "walk" | "vehicle" | "bus" | null) ?? "walk");
+  const [pendingDest, setPendingDest] = useState<PlaceId | null>(null);
+  const [travelPicker, setTravelPicker] = useState(false);
+  const [carColors, setCarColors] = useState<Record<string, string>>({});
+  const [seedPick, setSeedPick] = useState<string>("tomato");
+  useEffect(() => { setBabyItemsVisual(babyItems.ids); }, [babyItems]);
+  /* A spoken line on screen while it is read aloud (doctor, teacher,
+     the couple, the baby): voice first, subtitle with it. */
+  const [speechLine, setSpeechLine] = useState<{ id: number; speaker: string; text: string; color: string } | null>(null);
+  const speechSeq = useRef(0);
+  const showSpeech = (speaker: string, text: string, pitch: number, color: string, emotion: "happy" | "calm" | "cry" | "affection" = "calm", rate = 0.95) => {
+    speechSeq.current += 1;
+    const id = speechSeq.current;
+    setSpeechLine({ id, speaker, text, color });
+    speak(text, { pitch, emotion, rate });
+    window.setTimeout(() => setSpeechLine((cur) => (cur?.id === id ? null : cur)), Math.max(3200, text.length * 260));
+  };
+  /* Doctor and teacher voices, clearly apart from 小團 (0.85) and 小鼠 (1.25). */
+  const doctorSays = (text: string, emotion: "happy" | "calm" = "calm") =>
+    showSpeech("醫生", text, 0.72, "#2c5f6e", emotion, 0.9);
+  const teacherSays = (text: string) => showSpeech("老師", text, 1.45, "#b34f68", "happy", 0.92);
+  const shuSays = (text: string, emotion: "happy" | "cry" | "affection" = "happy") =>
+    showSpeech("小鼠", text, 1.25, "#c9859b", emotion, 1.0);
+  const tuanSays = (text: string, emotion: "happy" | "cry" | "affection" = "happy") =>
+    showSpeech("小團", text, 0.85, "#5b7fa6", emotion, 1.0);
+  /* Pregnancy and the baby's age are shared: both phones see the same
+     test result, the same belly and the same baby at the same age. */
+  const savePregnancy = useMutation({
+    mutationFn: (p: PregnancyState) => api.setPregnancyState({ pregnancy: p }),
+    onError: () => { /* kept on this phone; next change retries */ },
+  });
+  const updatePregnancy = (fn: (p: PregnancyState) => PregnancyState) => {
+    setPregnancy((prev) => {
+      const next = { ...fn(prev), updatedAt: Date.now() };
+      window.setTimeout(() => savePregnancy.mutate(next), 0);
+      return next;
+    });
+  };
+  const pregnancyRef = useRef(pregnancy);
+  pregnancyRef.current = pregnancy;
+  const pregnancyPushedRef = useRef(false);
+  useEffect(() => {
+    const shared = state.data?.pregnancy;
+    if (!shared) return;
+    const local = pregnancyRef.current;
+    if (shared.updatedAt > local.updatedAt) {
+      setPregnancy(shared); // the other phone's newer state wins
+    } else if (!pregnancyPushedRef.current && shared.updatedAt === 0 &&
+      (local.stage !== "none" || local.testAttempts > 0)) {
+      pregnancyPushedRef.current = true; // first share: keep this phone's journey
+      const next = { ...local, updatedAt: Date.now() };
+      setPregnancy(next);
+      savePregnancy.mutate(next);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.data?.pregnancy]);
   const residenceName = residence.current === "home"
     ? "小團 & 小鼠的小家"
     : listingById(residence.current)?.name ?? "小團 & 小鼠的小家";
@@ -695,14 +791,20 @@ export function App() {
      a photo; 小鼠/小團 answer back. Subtitle + voice, selfie to album. */
   useEffect(() => {
     const onFan = (e: Event) => {
-      const d = (e as CustomEvent<{ speaker: string; line: string; who: Person; kind: string; place: string }>).detail;
+      const d = (e as CustomEvent<{ speaker: string; line: string; who: Person; kind: string; place: string; pitch?: number; fan?: boolean }>).detail;
       if (!d) return;
       setFanLine({ id: Date.now(), speaker: d.speaker, text: d.line });
-      speak(d.line, { pitch: d.speaker === "路人粉絲" ? 1.25 : d.who === "shu" ? 1.2 : 0.85, emotion: "happy" });
+      speak(d.line, { pitch: d.fan ? (d.pitch ?? 1.25) : d.who === "shu" ? 1.2 : 0.85, emotion: "happy" });
       if (d.kind === "photo") {
-        savePhoto(d.who, "couple", `粉絲合照：${NAME[d.who]}簽名合影`, OUTINGS.find((o) => o.id === d.place)?.label ?? "外面");
+        const placeLabel = OUTINGS.find((o) => o.id === d.place)?.label ?? "外面";
+        savePhoto(d.who, "couple", `粉絲合照：${NAME[d.who]}簽名合影`, placeLabel);
+        const fanName = d.speaker;
+        window.setTimeout(() => {
+          const post = addFanPost(d.who, fanName, placeLabel);
+          say(`${fanName}在小紅書發帖 @${NAME[d.who]}：「${post.title}」帶合照圖，打開${NAME[d.who]}手機小紅書消息查看`);
+        }, 4500);
       }
-      if (d.kind === "sign" && d.speaker !== "路人粉絲") say(`${NAME[d.who]}給路人粉絲簽了名，粉絲開心得不得了`);
+      if (d.kind === "sign" && !d.fan) say(`${NAME[d.who]}給粉絲簽了名，粉絲開心得不得了`);
     };
     window.addEventListener("fan-talk", onFan);
     const onXhs = (e: Event) => {
@@ -848,7 +950,7 @@ export function App() {
      on ends, nobody stays pinned to an old walk spot, machines go on. */
   const begin = (next: Doing | null, sameBath = false) => {
     shopSeqRef.current += 1;
-    if (!(next?.kind === "outing" && (next.place === "clothing" || next.place === "jewelry"))) setTryOn({});
+    if (!(next?.kind === "outing" && (next.place === "clothing" || next.place === "jewelry" || next.place === "babyshop"))) setTryOn({});
     if (doing?.kind === "shower" && next?.kind !== "shower" && !sameBath) nextBath();
     if (doing?.kind === "drink" && next?.kind !== "drink" && cupReady) setMaking(null); // the cup is empty
     if (out && next?.kind !== "outing") requestFollow(); // they come home, so the view does too
@@ -972,6 +1074,9 @@ export function App() {
   const handPickedThisSlot = (person: Who): boolean => {
     const setAt = outfitSetAt[person];
     if (!OUTFITS.some((o) => o.id === savedOutfits[person])) return false; // "auto", or a name from another version
+    // Pajamas never cross into daytime or work: a pajama pick only holds
+    // in the night slot (22:00-07:00); by day the time-slot outfit wins.
+    if (savedOutfits[person] === "pajamas" && clock.hour >= 7 && clock.hour < 22) return false;
     if (setAt <= 0 || outfitSlotKeyAt(setAt) !== currentSlotKey) return false;
     // The day outfit the server stored in the morning is not a pick: at 17:00 it gives way to home clothes.
     const storedByServer = savedOutfits[person] === dailyOutfit(person === "tuan" ? 0 : 2) && Date.now() - setAt > msSince17(clock.time);
@@ -995,12 +1100,19 @@ export function App() {
     if (doing) return doing.kind === "nap" ? "pajamas" : doing.kind === "outing" && doing.place === "gym" ? "sport" : null;
     return resolved === "sleep" ? "pajamas" : resolved === "workout" && fitnessMode !== "scale" ? "sport" : null;
   };
-  const wearing = (who: Who): OutfitId => tryOn[who] ? comboOutfit(tryOn[who]!) : lookActive[who] ? comboOutfit(wornCombo[who]) : (handPickedDistinct(who) ? null : suitFor(who)) ?? outfits[who];
+  const comboSuitsSlot = (who: Who): boolean => {
+    if (!lookActive[who]) return false;
+    // A pajama combo worn last night expires at 07:00 like any pick.
+    if (comboOutfit(wornCombo[who]) === "pajamas" && clock.hour >= 7 && clock.hour < 22
+      && suitFor(who) !== "pajamas") return false;
+    return true;
+  };
+  const wearing = (who: Who): OutfitId => tryOn[who] ? comboOutfit(tryOn[who]!) : comboSuitsSlot(who) ? comboOutfit(wornCombo[who]) : (handPickedDistinct(who) ? null : suitFor(who)) ?? outfits[who];
   const worn = useStable({ tuan: wearing("tuan"), shu: wearing("shu") });
   /* The exact wardrobe pieces show on the body while that combo is the outfit worn. */
   const looks = useStable({
-    tuan: tryOn.tuan ? comboLook(tryOn.tuan) : lookActive.tuan && worn.tuan === comboOutfit(wornCombo.tuan) ? comboLook(wornCombo.tuan) : null,
-    shu: tryOn.shu ? comboLook(tryOn.shu) : lookActive.shu && worn.shu === comboOutfit(wornCombo.shu) ? comboLook(wornCombo.shu) : null,
+    tuan: tryOn.tuan ? comboLook(tryOn.tuan) : comboSuitsSlot("tuan") && worn.tuan === comboOutfit(wornCombo.tuan) ? comboLook(wornCombo.tuan) : null,
+    shu: tryOn.shu ? comboLook(tryOn.shu) : comboSuitsSlot("shu") && worn.shu === comboOutfit(wornCombo.shu) ? comboLook(wornCombo.shu) : null,
   });
   const setOutfit = useMutation({
     mutationKey: ["home", "outfit"],
@@ -1042,10 +1154,20 @@ export function App() {
   };
   const buyItem = (item: WearItem) => {
     if (ownedItems.ids.includes(item.id)) { say(`${item.name}已經在衣櫃裡啦`); return; }
-    if (!spend(item.price ?? 0, item.name, item.shop === "jewelry" ? "首飾店" : "衣服店",
+    if (!spend(item.price ?? 0, item.name, item.shop === "jewelry" ? "首飾店" : item.shop === "babyshop" ? "母嬰店" : "衣服店",
       item.person === "both" ? NAME[controlWho] : NAME[item.person])) return;
     setOwnedItems((o) => ({ ids: [...o.ids, item.id] }));
     say(`${item.name}買好了，已存進衣櫃，去衣櫃就能穿`);
+  };
+  /** Baby things from the 母嬰店: paid from the wallet, brought home,
+      kept with the baby and used when caring for them. */
+  const buyBabyItem = (item: BabyItem) => {
+    if (babyItems.ids.includes(item.id)) { say(`${item.name}家裡已經有啦，寶寶在用`); return; }
+    if (!spend(item.price, item.name, "母嬰店", "小團小鼠")) return;
+    setBabyItems((o) => ({ ids: [...o.ids, item.id] }));
+    const step = PLACE_ACTS.babyshop.findIndex((a) => a.step === "pay");
+    if (step >= 0) doThere("babyshop", step, true);
+    say(`${item.name}買好了，裝袋帶回家。${item.use}`);
   };
   /** Estate: book a viewing (walk the show home room by room), buy the
       house through the wallet, then move in / switch residence. */
@@ -1076,62 +1198,444 @@ export function App() {
     const step = PLACE_ACTS.hospital.findIndex((a) => a.step === name);
     if (step >= 0) doThere("hospital", step, true);
   };
+  const [testWaiting, setTestWaiting] = useState(false);
+  const hospitalSeq = useRef(0);
+  /** 驗孕 is random every time: two lines and a happy hug, or one line,
+      a little sadness and 小團 comforting 小鼠. Retry any time. */
   const pregnancyTest = () => {
-    if (pregnancy.stage === "pregnant") { say(`小鼠已經懷孕 ${pregnancy.weeks} 週啦，肚子慢慢變大，記得產檢`); return; }
+    unlockAudio();
+    if (testWaiting) { say("等一下，驗孕棒還在等結果……"); return; }
+    if (pregnancy.stage === "pregnant") { say(`小鼠已經懷孕 ${pregnancy.weeks} 週啦，${bellyStageLabel(pregnancy.weeks)}，記得產檢`); return; }
     if (pregnancy.stage === "born") { say("寶寶已經出生啦，去嬰兒房看寶寶吧"); hospitalStep("nursery"); return; }
+    const seq = ++hospitalSeq.current;
+    setTestWaiting(true);
     hospitalStep("test");
+    say("小鼠拿著驗孕棒等結果，小團握著她的手一起等……隨機結果，成功或沒成功都有可能");
     window.setTimeout(() => {
-      setPregnancy({
-        stage: "pregnant", weeks: 6, gender: randomGender(), genderRevealed: false,
-        personality: randomPersonality().id, checkups: 0, ultrasoundDone: false, classDone: false, bornAt: 0,
-      });
-      say("驗孕棒兩條線！小鼠懷孕啦！小團抱著小鼠又笑又哭，libie 要當姐姐啦");
-      speak("兩條線！老婆，我們有寶寶啦！", { pitch: 0.85, emotion: "happy" });
+      setTestWaiting(false);
+      if (hospitalSeq.current !== seq) return;
+      const result = randomTestResult();
+      if (result === "positive") {
+        updatePregnancy((p) => ({
+          ...p, stage: "pregnant", weeks: 6, gender: randomGender(), genderRevealed: false,
+          personality: randomPersonality().id, checkups: 0, ultrasoundDone: false, classDone: false,
+          bornAt: 0, testAttempts: p.testAttempts + 1, lastTest: "positive", lastTestAt: Date.now(),
+          babyAgeMonths: 0, babyAgeAt: 0,
+        }));
+        hospitalStep("testHappy");
+        bump({ mood: 18 });
+        say(pickLine("test-happy", [
+          "兩條線！小鼠懷孕啦！小團抱著小鼠又笑又哭，libie 要當姐姐啦",
+          "驗孕棒兩條線，成功啦！兩個人開心抱抱，肚子慢慢會有變化",
+          "兩條線！小鼠眼睛亮了，小團把她抱起來轉圈圈",
+        ]));
+        tuanSays(pickLine("test-happy-tuan", [
+          "兩條線！老婆，我們有寶寶啦！",
+          "懷孕了！我要當爸爸了，老婆你太棒了！",
+          "真的嗎真的嗎，兩條線！抱抱，我們的寶寶來了！",
+        ]));
+        window.setTimeout(() => { if (hospitalSeq.current === seq) shuSays(pickLine("test-happy-shu", [
+          "我懷孕啦！肚子裡有小寶寶了，好開心好開心。",
+          "兩條線……我們等到了。寶寶，媽媽在這裡哦。",
+          "太好了！小團，我們要一起迎接寶寶啦。",
+        ])); }, 2600);
+      } else {
+        updatePregnancy((p) => ({
+          ...p, stage: "none", weeks: 0,
+          testAttempts: p.testAttempts + 1, lastTest: "negative", lastTestAt: Date.now(),
+        }));
+        hospitalStep("testSad");
+        bump({ mood: -8 });
+        say(pickLine("test-sad", [
+          "一條線，這次沒懷上。小鼠有點傷心，小團抱著她安慰：沒關係，下次再試",
+          "驗孕棒一條線，沒成功。小鼠低著頭，小團輕輕抱住她",
+          "這次是一條線。小鼠眼圈紅了，小團握著她的手陪著她",
+        ]));
+        shuSays(pickLine("test-sad-shu", [
+          "一條線……這次沒有寶寶，有一點傷心。",
+          "沒懷上……我本來好期待的。",
+          "又是 一條線。沒關係，我緩一緩就好。".replace(" ", ""),
+        ]), "cry");
+        window.setTimeout(() => { if (hospitalSeq.current === seq) tuanSays(pickLine("test-sad-tuan", [
+          "沒關係老婆，我們慢慢來，寶寶會來的。我陪著你。",
+          "別傷心，抱抱。下次再試，我一直都在。",
+          "這次沒有，不代表下次沒有。今晚我做你愛吃的，好不好？",
+        ]), "affection"); }, 2800);
+      }
     }, 4500);
   };
+  /** B超: the doctor is there, faces 小鼠小團 and reads the result aloud
+      in Mandarin; the couple react. Wording varies every time. */
   const doUltrasound = () => {
+    unlockAudio();
     if (pregnancy.stage !== "pregnant") { say("先驗孕，確認懷孕再做B超哦"); return; }
+    const seq = ++hospitalSeq.current;
     hospitalStep("ultrasound");
+    const weeks = Math.max(pregnancy.weeks, 12);
+    const gender = genderLabel(pregnancy.gender);
+    const firstReveal = !pregnancy.genderRevealed;
     window.setTimeout(() => {
-      setPregnancy((p) => ({ ...p, weeks: Math.max(p.weeks, 12), ultrasoundDone: true, genderRevealed: true }));
-      say(`B超屏幕上看到寶寶啦，小小一個蜷著，心跳咚咚咚。醫生笑著揭曉：是${genderLabel(pregnancy.gender)}！`);
-      speak(`寶寶很健康，心跳很有力。恭喜你們，是${genderLabel(pregnancy.gender)}。`, { pitch: 0.9, emotion: "calm" });
-    }, 5500);
+      if (hospitalSeq.current !== seq) return;
+      doctorSays(pickLine("us-intro", [
+        "來，小鼠躺好，放鬆。我們看看寶寶，探頭有點涼，忍一下哦。",
+        "小團站在旁邊牽著手就好。屏幕上這個小小的，就是你們的寶寶。",
+        "開始檢查了，聽，這是寶寶的心跳，咚咚咚，很有力。",
+      ]));
+    }, 2200);
+    window.setTimeout(() => {
+      if (hospitalSeq.current !== seq) return;
+      updatePregnancy((p) => ({ ...p, weeks: Math.max(p.weeks, 12), ultrasoundDone: true, genderRevealed: true }));
+      hospitalStep("ultrasoundResult");
+      doctorSays(firstReveal ? pickLine("us-result", [
+        `檢查結果很好，寶寶發育正常，心跳很有力。現在懷孕${weeks}週，恭喜你們，是${gender}。`,
+        `寶寶很健康，小手小腳都長好了。懷孕${weeks}週，這一胎是${gender}，恭喜小團小鼠。`,
+        `一切正常，羊水和胎盤都很好。${weeks}週了，告訴你們一個好消息，是${gender}。`,
+      ]) : pickLine("us-again", [
+        `複查結果很好，${gender}長大了一點，活動很有勁。懷孕${weeks}週，繼續保持。`,
+        `寶寶一切正常，${gender}在肚子裡翻身呢。${weeks}週，記得按時產檢。`,
+        `檢查完了，${gender}很健康。${weeks}週，肚子會慢慢變大，注意休息。`,
+      ]), "happy");
+      say(`醫生面對小鼠小團說B超結果：寶寶健康，懷孕 ${weeks} 週，是${gender}。兩個人開心得不得了`);
+      bump({ mood: 14 });
+      window.setTimeout(() => { if (hospitalSeq.current === seq) shuSays(pickLine("us-shu", [
+        `是${gender}！寶寶，媽媽聽到你的心跳了。`,
+        `太好了，寶寶健康就好。${gender}，我們等你哦。`,
+        `心跳咚咚咚，好有力。寶寶要乖乖長大呀。`,
+      ])); }, 4200);
+      window.setTimeout(() => { if (hospitalSeq.current === seq) tuanSays(pickLine("us-tuan", [
+        `醫生說是${gender}！老婆辛苦了，回家我給你燉湯。`,
+        `寶寶健康太好了。我要開始準備嬰兒床和奶瓶了！`,
+        `聽到心跳那一刻，我差點哭出來。我們的小寶寶呀。`,
+      ])); }, 7600);
+    }, 6500);
   };
   const doCheckup = () => {
+    unlockAudio();
     if (pregnancy.stage !== "pregnant") { say("先驗孕，懷孕了再產檢哦"); return; }
+    const seq = ++hospitalSeq.current;
     hospitalStep("checkup");
     const weeks = Math.min(38, pregnancy.weeks + 8);
     window.setTimeout(() => {
-      setPregnancy((p) => ({ ...p, weeks, checkups: p.checkups + 1 }));
-      say(`產檢完成：懷孕 ${weeks} 週，肚子${weeks >= 28 ? "圓圓的" : "慢慢變大"}。醫生說：${weekNote(weeks)}`);
-      speak(`懷孕${weeks}週，${weekNote(weeks)}`, { pitch: 0.9, emotion: "calm" });
+      if (hospitalSeq.current !== seq) return;
+      updatePregnancy((p) => ({ ...p, weeks, checkups: p.checkups + 1 }));
+      say(`產檢完成：懷孕 ${weeks} 週，${bellyStageLabel(weeks)}。醫生說：${weekNote(weeks)}`);
+      doctorSays(pickLine("checkup", [
+        `懷孕${weeks}週，${weekNote(weeks)}。下次產檢記得帶產檢本。`,
+        `這次產檢一切順利，已經${weeks}週了。${weekNote(weeks)}，有不舒服隨時來。`,
+        `${weeks}週，寶寶和媽媽都很好。${weekNote(weeks)}，小團要多陪陪小鼠散步。`,
+      ]));
     }, 4500);
   };
+  /** 孕期課程: the teacher teaches aloud in Mandarin, facing the class;
+      小鼠小團 listen, answer and practise. Content varies each lesson. */
   const doParentClass = () => {
+    unlockAudio();
     if (pregnancy.stage === "none") { say("先驗孕，懷孕了再來上孕婦課哦"); return; }
+    const seq = ++hospitalSeq.current;
     hospitalStep("class");
+    const lessons: [string, string, string][] = [
+      ["同學們好，今天我們學抱寶寶：托住頭和屁股，貼近胸口，寶寶最有安全感。",
+       "餵完奶要輕輕拍嗝，豎抱靠在肩膀上，拍到打嗝為止。",
+       "換尿布先擦乾淨再包好，動作輕一點。大家拿娃娃練習一下。"],
+      ["歡迎小團小鼠，今天講餵奶：姿勢舒服最重要，媽媽背後墊個枕頭。",
+       "寶寶哭不一定是餓，也可能是尿布濕了或者想被抱，先檢查再安撫。",
+       "爸爸也要學會抱和拍嗝，媽媽休息的時候就靠爸爸啦。"],
+      ["今天的課程是新生兒護理：洗澡水溫三十七度左右，先洗臉再洗身子。",
+       "寶寶睡覺要仰睡，嬰兒床裡不要放枕頭和毛絨玩具，安全第一。",
+       "半夜寶寶哭，抱起來安撫、餵奶、換尿布，慢慢就會重新睡著。"],
+    ];
+    const lesson = lessons[Math.floor(Math.random() * lessons.length)]!;
+    window.setTimeout(() => { if (hospitalSeq.current === seq) teacherSays(lesson[0]); }, 2000);
+    window.setTimeout(() => { if (hospitalSeq.current === seq) teacherSays(lesson[1]); }, 6500);
     window.setTimeout(() => {
-      setPregnancy((p) => ({ ...p, classDone: true }));
-      say("老師教抱寶寶：托住頭和屁股；餵奶要拍嗝；換尿布先擦乾淨再包好。小團小鼠拿娃娃練習，其他家長一起學");
-      speak("抱寶寶要托住頭，餵完奶輕輕拍嗝，換尿布動作要輕。", { pitch: 1.15, emotion: "calm" });
-    }, 5000);
+      if (hospitalSeq.current !== seq) return;
+      teacherSays(lesson[2]);
+      hospitalStep("classPractice");
+      updatePregnancy((p) => ({ ...p, classDone: true }));
+      say("老師面對學員講課，小鼠小團認真聽，拿娃娃練習抱寶寶、餵奶拍嗝、換尿布");
+      bump({ mood: 8 });
+    }, 11000);
+    window.setTimeout(() => { if (hospitalSeq.current === seq) shuSays(pickLine("class-shu", [
+      "老師，我學會托住頭了，這樣抱對嗎？",
+      "拍嗝要輕輕的，我記住了。寶寶出生就這樣照顧。",
+      "換尿布先擦乾淨，記住了。謝謝老師，講得真清楚。",
+    ])); }, 14500);
+    window.setTimeout(() => { if (hospitalSeq.current === seq) tuanSays(pickLine("class-tuan", [
+      "我也來練習，抱娃娃的手勢老師幫我看看。",
+      "半夜寶寶哭就交給我，我抱起來安撫，讓小鼠多睡一會兒。",
+      "學到了學到了，爸爸也要能幹，餵奶換尿布我都行。",
+    ])); }, 18000);
   };
   const doDelivery = () => {
+    unlockAudio();
     if (pregnancy.stage === "born") { say("寶寶已經出生啦，去嬰兒房看寶寶"); hospitalStep("nursery"); return; }
     if (pregnancy.stage !== "pregnant") { say("先驗孕，一步步來哦"); return; }
     if (pregnancy.weeks < 36) { say(`寶寶才 ${pregnancy.weeks} 週，還沒足月，先產檢到 36 週再生產`); return; }
+    const seq = ++hospitalSeq.current;
     hospitalStep("delivery");
     window.setTimeout(() => {
+      if (hospitalSeq.current !== seq) return;
       if (money >= 300) spend(300, "醫院生產費", "醫院", "小團小鼠");
-      setPregnancy((p) => ({ ...p, stage: "born", weeks: 40, genderRevealed: true, bornAt: Date.now() }));
+      const bornAt = Date.now();
+      updatePregnancy((p) => ({ ...p, stage: "born", weeks: 40, genderRevealed: true, bornAt, babyAgeMonths: 0, babyAgeAt: bornAt }));
       const pers = personalityById(pregnancy.personality);
-      say(`寶寶出生啦！是${genderLabel(pregnancy.gender)}，哭聲響亮。性格是「${pers.label}」：${pers.desc}。小團握著小鼠的手，兩個人都哭了`);
-      speak(`恭喜，${genderLabel(pregnancy.gender)}出生啦，母子平安。`, { pitch: 0.9, emotion: "happy" });
+      say(`寶寶出生啦！是${genderLabel(pregnancy.gender)}，哭聲響亮。性格是「${pers.label}」：${pers.desc}。小鼠肚子慢慢恢復，小團握著她的手，兩個人都哭了`);
+      playBabyCry(0.45);
+      window.setTimeout(() => doctorSays(pickLine("delivery", [
+        `恭喜，${genderLabel(pregnancy.gender)}出生啦，母子平安。寶寶哭聲響亮，很健康。`,
+        `生出來了，是${genderLabel(pregnancy.gender)}！媽媽辛苦了，寶寶一切正常。`,
+        `恭喜小團小鼠，${genderLabel(pregnancy.gender)}平安出生，先抱給媽媽看看。`,
+      ]), "happy"), 1200);
       savePhoto("shu", "couple", `寶寶出生：${genderLabel(pregnancy.gender)}`, "醫院產房");
-      window.setTimeout(() => hospitalStep("nursery"), 6000);
+      window.setTimeout(() => hospitalStep("nursery"), 7000);
     }, 9000);
   };
+  /** Care for the baby: how they care changes with age, and each care
+      session the baby grows a month (real days grow the baby too).
+      小鼠小團 themselves never change or grow older. */
+  const careBaby = () => {
+    unlockAudio();
+    if (pregnancy.stage !== "born") { say("寶寶還沒出生，先去醫院一步步來哦"); return; }
+    const months = babyAgeNow(pregnancy);
+    const stage = babyStage(months);
+    const next = Math.min(BABY_MAX_MONTHS, months + 1);
+    const nextStage = babyStage(next);
+    const owned = babyItems.ids.map((id) => babyItemById(id)).filter(Boolean);
+    const helper = months < 6
+      ? owned.find((i) => i!.id.includes("bottle") || i!.id.includes("formula"))
+      : owned.find((i) => i!.id.includes("toy") || i!.id.includes("blanket") || i!.id.includes("stroller"));
+    updatePregnancy((p) => ({ ...p, babyAgeMonths: next, babyAgeAt: Date.now() }));
+    bump({ mood: 10, energy: -4 });
+    say(`${stage.care}${helper ? `，用上母嬰店買的${helper!.name}` : ""}。寶寶現在${babyAgeLabel(next)}，${nextStage.label}：${nextStage.line}${nextStage.label !== stage.label ? "，長大啦，進入新階段！" : ""}`);
+    if (next < 12) { playBabyCoo(0.45); }
+    else showSpeech("寶寶", pickLine("baby-talk", next < 24
+      ? ["媽媽！爸爸！抱抱！", "咿呀，球球，玩！", "奶奶，喝奶奶！"]
+      : ["媽媽爸爸，我們一起玩積木好不好？", "我會自己走路啦，看我看我！", "libie 姐姐，陪我玩嘛。"]),
+      1.8, "#b34f68", "happy", 1.05);
+    window.setTimeout(() => shuSays(pickLine("care-shu", [
+      `寶寶${babyAgeLabel(next)}啦，${nextStage.care}，慢慢長大哦。`,
+      `看，寶寶${nextStage.label}了。媽媽陪你，爸爸也陪你。`,
+      `照顧寶寶真幸福，${nextStage.line}。`,
+    ]), "affection"), 2400);
+  };
+  /* 半夜寶寶哭: soft crying (not shrill), 小鼠 or 小團 wakes, goes to the
+     crib, holds / feeds / changes the baby until they settle, then back
+     to bed. Older babies cry at night less and less. */
+  const nightCryRef = useRef<{ running: boolean; nextAt: number; turn: Who; care: number }>(
+    { running: false, nextAt: 0, turn: "shu", care: 0 });
+  useEffect(() => {
+    const tick = () => {
+      const st = nightCryRef.current;
+      if (st.running || pregnancyRef.current.stage !== "born") return;
+      const hour = localNow().hour;
+      if (!(hour >= 23 || hour < 7)) return;
+      if (doing?.kind === "outing") return;
+      const months = babyAgeNow(pregnancyRef.current);
+      if (months >= 24) return; // toddlers sleep through
+      const now = Date.now();
+      if (!st.nextAt) { st.nextAt = now + (months < 3 ? 20000 : months < 12 ? 45000 : 90000); return; }
+      if (now < st.nextAt) return;
+      // chance per check falls with age: newborns often, 1-year-olds rarely
+      const chance = months < 3 ? 0.85 : months < 6 ? 0.6 : months < 12 ? 0.35 : 0.15;
+      if (Math.random() > chance) { st.nextAt = now + 60000; return; }
+      st.running = true;
+      const who = st.turn;
+      st.turn = who === "shu" ? "tuan" : "shu";
+      const careKind = ["抱起安撫", "餵奶", "換尿布"][st.care % 3]!;
+      st.care += 1;
+      const itemName = careKind === "餵奶"
+        ? babyItems.ids.map((id) => babyItemById(id)).find((i) => i?.id.includes("bottle") || i?.id.includes("formula"))?.name
+        : careKind === "換尿布"
+          ? babyItems.ids.map((id) => babyItemById(id)).find((i) => i?.id.includes("diaper") || i?.id.includes("wipes"))?.name
+          : babyItems.ids.map((id) => babyItemById(id)).find((i) => i?.id.includes("blanket") || i?.id.includes("teddy"))?.name;
+      playBabyCry(0.5);
+      say(`半夜寶寶哭了，嗚哇嗚哇。${NAME[who]}被吵醒，揉揉眼睛起床去嬰兒床邊`);
+      window.setTimeout(() => {
+        setOwn((all) => ({
+          ...all,
+          [who]: { label: `半夜${careKind}`, scene: { spot: `bedside.${who}` as const, pose: "stand" as const, action: "carry" as const }, seconds: 14 },
+        }));
+        if (who === "shu") shuSays(pickLine("night-shu", [
+          "寶寶不哭不哭，媽媽來了，抱抱哦。",
+          "乖，媽媽在這裡。是不是餓了，慢慢喝奶。",
+          "哦哦，不哭了，換好尿布就舒服啦。",
+        ]), "affection");
+        else tuanSays(pickLine("night-tuan", [
+          "寶寶乖，爸爸來了。抱起來搖一搖，不哭了哦。",
+          "來，爸爸餵奶，慢慢喝，喝完就睡覺覺。",
+          "尿布換好了，屁屁乾爽。寶寶最乖了，睡吧。",
+        ]), "affection");
+        say(`${NAME[who]}在嬰兒床邊${careKind}${itemName ? `，用上母嬰店買的${itemName}` : ""}，輕輕拍著寶寶`);
+      }, 2600);
+      window.setTimeout(() => playBabyCry(0.32, true), 6500);
+      window.setTimeout(() => {
+        playBabyCoo(0.45);
+        say(`寶寶慢慢不哭了，咿呀兩聲，重新睡著。${NAME[who]}輕手輕腳回床，兩人繼續睡覺`);
+        setOwn((all) => ({ ...all, [who]: undefined }));
+        bump({ energy: -3, mood: 4 });
+        st.running = false;
+        const gap = months < 3 ? 150000 : months < 6 ? 240000 : months < 12 ? 420000 : 720000;
+        st.nextAt = Date.now() + gap + Math.random() * 60000;
+      }, 12500);
+    };
+    const t = window.setInterval(tick, 5000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doing?.kind, babyItems.ids]);
+  /* 孕期症狀, true to life but gentle: morning sickness in the first
+     three months （捂嘴跑廁所、小團拍背遞水）, sleepier and hungrier the
+     whole pregnancy （打哈欠午睡、加餐）, easing by stage and gone after
+     the birth. Only at home, only while awake, never exaggerated. */
+  const symptomRef = useRef<{ running: boolean; sickAt: number; sleepyAt: number; hungryAt: number }>(
+    { running: false, sickAt: 0, sleepyAt: 0, hungryAt: 0 });
+  useEffect(() => {
+    const tick = () => {
+      const st = symptomRef.current;
+      const preg = pregnancyRef.current;
+      if (st.running || preg.stage !== "pregnant") return;
+      if (doing?.kind === "outing") return;
+      const hour = localNow().hour;
+      if (hour < 7 || hour >= 23) return;
+      const now = Date.now(), weeks = preg.weeks;
+      if (!st.sickAt) {
+        st.sickAt = now + 60000 + Math.random() * 60000;
+        st.sleepyAt = now + 90000 + Math.random() * 90000;
+        st.hungryAt = now + 120000 + Math.random() * 120000;
+        return;
+      }
+      const clearBoth = () => setOwn((all) => ({ ...all, shu: undefined, tuan: undefined }));
+      /* ---- 孕吐: first trimester only, easing towards week 12 ---- */
+      if (weeks < 12 && now >= st.sickAt) {
+        st.sickAt = now + 240000 + Math.random() * 180000;
+        if (Math.random() > (weeks < 10 ? 0.85 : 0.45)) return;
+        st.running = true;
+        shuSays(pickLine("sick-shu", [
+          "唔……胃裡翻翻的，我想吐……",
+          "等一下，我有點噁心，捂著嘴去廁所……",
+          "聞到味道就想吐，寶寶你乖一點嘛……",
+        ]), "cry");
+        say("小鼠臉色不舒服，捂著嘴小跑去廁所，小團趕緊跟在後面");
+        setOwn((all) => ({
+          ...all,
+          shu: { label: "孕吐", scene: { spot: "flush.shu" as const, pose: "crouch" as const, action: "tissue" as const }, seconds: 16 },
+          tuan: { label: "陪著拍背", scene: { spot: "flush.tuan" as const, pose: "stand" as const, action: "talk" as const }, seconds: 16 },
+        }));
+        window.setTimeout(() => {
+          playMorningSickness(0.5);
+          say("小鼠扶著馬桶吐了一陣，小團在旁邊輕輕拍她的背");
+          tuanSays(pickLine("sick-tuan", [
+            "慢慢來，我拍拍背。吐完漱漱口，我給你倒溫水。",
+            "我在這裡，扶著你。頭三個月辛苦你了，寶寶也在努力長大。",
+            "不急，喘口氣。水在這裡，小口小口喝。",
+          ]), "affection");
+        }, 4200);
+        window.setTimeout(() => {
+          setOwn((all) => ({
+            ...all,
+            shu: { label: "漱口喝水", scene: { spot: "vanity.shu" as const, pose: "stand" as const, action: "drink" as const }, seconds: 10 },
+          }));
+          shuSays(pickLine("sick-better", [
+            "好一點了……喝口溫水，胃裡舒服多了。",
+            "吐完輕鬆些。謝謝你陪我，拍背很有用。",
+            "嗯，緩過來了。想吃一點清淡的蘇打餅乾。",
+          ]), "affection");
+          say("小鼠漱口喝了溫水，臉色慢慢恢復，小團扶她回來休息");
+        }, 9500);
+        window.setTimeout(() => { clearBoth(); bump({ energy: -3, mood: 2 }); st.running = false; }, 15000);
+        return;
+      }
+      /* ---- 容易困: the whole pregnancy, strongest early and late ---- */
+      if (now >= st.sleepyAt) {
+        const strong = weeks < 12 || weeks >= 28;
+        st.sleepyAt = now + (strong ? 180000 : 300000) + Math.random() * 120000;
+        if (Math.random() > (strong ? 0.85 : 0.6)) return;
+        st.running = true;
+        playYawn(0.45);
+        const napTime = (hour >= 13 && hour < 16) || hour >= 21;
+        shuSays(pickLine("sleepy-shu", napTime ? [
+          "哈啊……好睏，眼睛都睜不開了，我想睡一會兒。",
+          "懷孕以後好容易困，沙發借我躺一下下。",
+          "睏意來了，寶寶說媽媽要休息啦。",
+        ] : [
+          "哈啊……又打哈欠了，懷孕真的好容易困。",
+          "眼皮好重，昨晚明明睡夠了還是睏。",
+          "我先靠一下，緩一緩再繼續。",
+        ]), "affection");
+        if (napTime) {
+          say(hour >= 21 ? "小鼠困得直打哈欠，今晚早點睡，小團陪她在沙發上先眯一會兒" : "小鼠睏了，去沙發午睡一會兒，小團輕輕給她蓋毯子");
+          setOwn((all) => ({
+            ...all,
+            shu: { label: "孕期午睡", scene: { spot: "sofa.shu" as const, pose: "lounge" as const, action: null }, seconds: 26 },
+            tuan: { label: "陪著休息", scene: { spot: "sofa.tuan" as const, pose: "lounge" as const, action: "talk" as const }, seconds: 26 },
+          }));
+          window.setTimeout(() => {
+            tuanSays(pickLine("sleepy-tuan", [
+              "睡吧，我在旁邊守著，醒了叫我。",
+              "毯子蓋好，慢慢睡，不用趕時間。",
+              "寶寶和媽媽一起休息，我去倒杯水放旁邊。",
+            ]), "affection");
+          }, 5000);
+          window.setTimeout(() => { clearBoth(); bump({ energy: 8, mood: 3 }); st.running = false; }, 26000);
+        } else {
+          tuanSays(pickLine("sleepy-tuan2", [
+            "困了就靠著我休息一下，別硬撐。",
+            "要不要去沙發躺一會兒？我陪你。",
+            "懷孕容易困很正常，累了就睡，家裡有我。",
+          ]), "affection");
+          say("小鼠打了個大哈欠，靠著小團休息了一會兒");
+          window.setTimeout(() => { bump({ energy: 2 }); st.running = false; }, 6000);
+        }
+        return;
+      }
+      /* ---- 容易餓: snacks between meals, 小團 prepares them ---- */
+      if (now >= st.hungryAt) {
+        const strong = weeks >= 12;
+        st.hungryAt = now + (strong ? 240000 : 360000) + Math.random() * 120000;
+        if (Math.random() > (strong ? 0.85 : 0.55)) return;
+        st.running = true;
+        const food = pickLine("hungry-food", weeks < 12
+          ? ["蘇打餅乾", "熱牛奶", "一小碗白粥", "蘋果片"]
+          : weeks < 28
+            ? ["小餛飩", "紅棗湯", "全麥三明治", "酸奶加堅果", "蒸蛋羹"]
+            : ["小碗麵條", "紅豆湯", "牛奶加燕麥", "水果拼盤", "小籠包"]);
+        shuSays(pickLine("hungry-shu", [
+          `肚子咕咕叫了，我想吃${food}……`,
+          `又餓了，寶寶長得快。想吃一點${food}。`,
+          `餓得有點心慌，想吃${food}，可以嗎？`,
+        ]), "affection");
+        say(`小鼠餓了想加餐，小團去廚房準備${food}`);
+        setOwn((all) => ({
+          ...all,
+          tuan: { label: "準備加餐", scene: { spot: "stove.tuan" as const, pose: "stand" as const, action: "wipe" as const }, seconds: 14 },
+          shu: { label: "等加餐", scene: { spot: "dining.shu" as const, pose: "sit" as const, action: "talk" as const }, seconds: 14 },
+        }));
+        window.setTimeout(() => {
+          tuanSays(pickLine("hungry-tuan", [
+            `${food}好了，趁熱慢慢吃，不夠我再做。`,
+            `來，你的${food}。懷孕容易餓，餓了就跟我說。`,
+            `${food}端來啦，寶寶和媽媽一起補充營養。`,
+          ]), "affection");
+          setOwn((all) => ({
+            ...all,
+            tuan: { label: "陪吃加餐", scene: { spot: "dining.tuan" as const, pose: "sit" as const, action: "talk" as const }, seconds: 14 },
+            shu: { label: "吃加餐", scene: { spot: "dining.shu" as const, pose: "sit" as const, action: "eat" as const }, seconds: 14 },
+          }));
+          say(`小鼠開心吃著${food}，小團坐在對面陪她`);
+        }, 7000);
+        window.setTimeout(() => {
+          shuSays(pickLine("hungry-full", [
+            "吃飽了，肚子暖暖的，寶寶也安靜啦。",
+            "嗯，滿足。謝謝你隨時給我做吃的。",
+            "加餐真幸福，餓的感覺沒有了。",
+          ]), "happy");
+          clearBoth(); bump({ mood: 5, energy: 3 }); st.running = false;
+        }, 16000);
+      }
+    };
+    const t = window.setInterval(tick, 5000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doing?.kind]);
   /** Try a shop piece on the body first: clothes in the fitting room,
       shoes on the bench, jewellery at the mirror. Buying is separate. */
   const tryItem = (item: WearItem) => {
@@ -1140,7 +1644,7 @@ export function App() {
     if (item.slot === "dress") { delete combo.top; delete combo.bottom; }
     if (item.slot === "top" || item.slot === "bottom") delete combo.dress;
     const place = item.shop ?? "clothing";
-    const stepName = place === "jewelry" ? "try" : item.slot === "shoes" ? "shoes" : "fitting";
+    const stepName = place === "jewelry" ? "try" : place === "babyshop" ? "maternity" : item.slot === "shoes" ? "shoes" : "fitting";
     const step = PLACE_ACTS[place].findIndex((a) => a.step === stepName);
     say(`${NAME[person]}試${item.slot === "shoes" ? "鞋" : place === "jewelry" ? "戴" : "穿"}${item.name}，喜歡再買`);
     // The piece goes on only once they are behind the curtain / seated
@@ -1466,7 +1970,7 @@ export function App() {
       window.setTimeout(() => setCallState(null), 3600);
     } else if (event.kind === "ended") setCallState(null);
     const ownerName = NAME[controlWho];
-    const text = event.kind === "ringing" ? `${ownerName}的手機響了（${event.name}來電）`
+    const text = event.kind === "ringing" ? `${event.caller ?? ownerName}正在呼叫${event.callee ?? event.name}，${event.callee ?? event.name}的手機響了`
       : event.kind === "talking" ? `${ownerName}開免提，兩人一起聽`
       : event.kind === "voice-play" ? `${ownerName}點開語音，另一人湊近一起聽`
       : event.kind === "voice-send" ? `${ownerName}發了語音，另一人在旁邊聽`
@@ -1612,6 +2116,315 @@ export function App() {
   // Same Adelaide clock as the time on screen, so wages/wake-up roll over
   // at Adelaide midnight even on a device set to another timezone.
   const wageClaimed = wageDay === clock.dateKey;
+  /* ---- vehicles: buy at the 車行, park at the front door, drive out ---- */
+  const buyVehicle = (modelId: string) => {
+    const model = vehicleModel(modelId);
+    if (!model) return;
+    if (!spend(model.price, `買${model.name}`, "車行", "小團小鼠")) return;
+    const vehicle: OwnedVehicle = {
+      uid: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      modelId, color: carColors[modelId] ?? model.colors[0]!, plate: newPlate(),
+      energy: 100, clean: 100, boughtAt: Date.now(),
+    };
+    setGarage((g) => ({ owned: [...g.owned, vehicle], activeUid: vehicle.uid }));
+    const step = PLACE_ACTS.carshop.findIndex((a) => a.step === "pay");
+    if (step >= 0) doThere("carshop", step, true);
+    say(pickLine("buy-vehicle", [
+      `${model.name}買好啦！車牌 ${vehicle.plate}，停在家門口車位，出門地圖選${driveVerb(vehicle)}就能開`,
+      `簽約完成，${model.name}是小團小鼠的啦，車牌 ${vehicle.plate}，已經停在家門口`,
+      `${model.name}到手！以後出門不用走路啦，記得加油充電和洗車哦`,
+    ]));
+  };
+  const serviceVehicle = (kind: "energy" | "wash") => {
+    const v = activeVehicle;
+    if (!v) { say("還沒有車，先在車行挑一輛買回家"); return; }
+    const model = vehicleModel(v.modelId)!;
+    const price = kind === "wash" ? 18 : model.kind === "car" ? 38 : 22;
+    const label = kind === "wash" ? `洗車：${model.name}` : model.kind === "car" ? `加油：${model.name}` : `充電：${model.name}`;
+    if (!spend(price, label, "車行", "小團小鼠")) return;
+    setGarage((g) => ({
+      ...g,
+      owned: g.owned.map((x) => x.uid === v.uid
+        ? { ...x, ...(kind === "wash" ? { clean: 100 } : { energy: 100 }) } : x),
+    }));
+    const step = PLACE_ACTS.carshop.findIndex((a) => a.step === "service");
+    if (step >= 0) doThere("carshop", step, true);
+    say(kind === "wash"
+      ? pickLine("wash-car", ["洗得亮晶晶，泡沫沖掉像新車一樣", "洗車完成，車身閃閃發亮", "乾乾淨淨，libie 都想坐上去"])
+      : model.kind === "car"
+        ? pickLine("fuel-car", ["油加滿啦，跑長途也不怕", "加滿油，油表滿格出發", "油箱滿滿，安心開"])
+        : pickLine("charge-car", ["電充滿啦，續航滿格", "充電完成，拔下充電槍出發", "電量 100%，安安靜靜地開"]));
+  };
+  /** Leave for a place by the chosen transport. Driving shows the
+      vehicle arriving and parking with both seated; the bus too. */
+  const depart = (place: PlaceId, transport: "walk" | "vehicle" | "bus", dest?: Destination) => {
+    setPendingDest(null);
+    setTravelPicker(false);
+    const placeName = dest?.place ?? OUTINGS.find((o) => o.id === place)?.at ?? "外面";
+    if (transport === "vehicle") {
+      const v = activeVehicle;
+      if (!v) { say("還沒有車哦，先去車行買車，或者選走路、坐車"); setPendingDest(place); return; }
+      const model = vehicleModel(v.modelId)!;
+      if (model.kind === "ebike" && pregnancy.stage === "born") {
+        say("電瓶車不載寶寶哦，寶寶要坐汽車或小電車的兒童座椅，換個交通方式吧");
+        setPendingDest(place);
+        return;
+      }
+      if (v.energy < tripEnergy(v)) {
+        say(`${model.name}${energyLabel(v)}只剩 ${Math.round(v.energy)}%，先去車行${model.kind === "car" ? "加油" : "充電"}再出發`);
+        setPendingDest(place);
+        return;
+      }
+      setGarage((g) => ({
+        ...g,
+        owned: g.owned.map((x) => x.uid === v.uid
+          ? { ...x, energy: Math.max(0, x.energy - tripEnergy(v)), clean: Math.max(0, x.clean - 4) } : x),
+      }));
+      setArrival("vehicle");
+      store("home-arrival", "vehicle");
+      unlockAudio();
+      playDrive(model.kind);
+      goOut(place, dest);
+      const [ox, oz] = PLACE_ORIGIN[place];
+      window.setTimeout(() => {
+        try {
+          window.dispatchEvent(new CustomEvent("drive-arrive", {
+            detail: { shape: model.shape, color: v.color, baby: pregnancy.stage === "born", at: [ox + 5.6, oz + 5.4] },
+          }));
+        } catch { /* ignore */ }
+      }, 350);
+      say(pickLine("drive-out", [
+        `上車啦，安全帶扣好${pregnancy.stage === "born" && model.kind !== "ebike" ? "，寶寶坐兒童座椅" : ""}，${driveVerb(v)}去${placeName}，比走路快多啦`,
+        `出發！${model.name}開起來，${placeName}很快就到`,
+        `坐穩啦，${driveVerb(v)}去${placeName}，到了停好車再下車`,
+      ]));
+      return;
+    }
+    if (transport === "bus") {
+      if (!spend(6, `坐車去${placeName}車費`, "巴士站", "小團小鼠")) return;
+      setArrival("bus");
+      store("home-arrival", "bus");
+      unlockAudio();
+      playDrive("bus");
+      goOut(place, dest);
+      const [ox, oz] = PLACE_ORIGIN[place];
+      window.setTimeout(() => {
+        try {
+          window.dispatchEvent(new CustomEvent("drive-arrive", {
+            detail: { shape: "bus", color: "#7fb3b0", baby: false, at: [ox + 5.6, oz + 5.4] },
+          }));
+        } catch { /* ignore */ }
+      }, 350);
+      say(pickLine("bus-out", [
+        `坐巴士去${placeName}，靠窗坐看風景，車費 $6`,
+        `巴士來啦，上車坐好，去${placeName}`,
+        `坐車去${placeName}，不用走路，輕輕鬆鬆`,
+      ]));
+      return;
+    }
+    setArrival("walk");
+    store("home-arrival", "walk");
+    goOut(place, dest);
+    say(pickLine("walk-out", [
+      `手牽手走路去${placeName}，慢慢逛過去`,
+      `走路去${placeName}，當散步運動啦`,
+      `步行出發去${placeName}，路上聊聊天`,
+    ]));
+  };
+  /** Travel: pick a destination, roll this visit, pay the fee, go. */
+  const goTravel = (dest: Destination, transport: "walk" | "vehicle" | "bus") => {
+    if (money < dest.fee) { say(`去${dest.label}旅費要 $${dest.fee}，錢包只剩 $${money}`); return; }
+    const visit = rollVisit(dest);
+    setTravelVisit({ visit });
+    depart(dest.id, transport, dest);
+  };
+  const travelAct = (dest: Destination, activityId: string) => {
+    const activity = dest.activities.find((a) => a.id === activityId);
+    if (!activity) return;
+    const step = PLACE_ACTS[dest.id].findIndex((a) => a.step === activity.step);
+    if (step >= 0) doThere(dest.id, step, true);
+    bump({ mood: activity.mood, energy: activity.energy });
+    say(pickLine(`travel-${dest.id}-${activity.id}`, activity.lines));
+  };
+  const buyTravelFood = (dest: Destination, foodId: string) => {
+    const food = dest.foods.find((f) => f.id === foodId);
+    if (!food) return;
+    if (!spend(food.price, `${dest.place}${food.name}`, dest.place, "小團小鼠")) return;
+    const step = PLACE_ACTS[dest.id].findIndex((a) => a.step === "stall");
+    if (step >= 0) doThere(dest.id, step, true);
+    bump({ hunger: 16, mood: 8 });
+    say(pickLine("travel-food", [
+      `${food.name}好好吃，${food.note}，兩個人分著吃`,
+      `買了${food.name}，${food.note}，邊走邊吃`,
+      `${food.name}到手，${food.note}，小鼠先吃第一口`,
+    ]));
+  };
+  const buySouvenir = (dest: Destination, itemId: string) => {
+    const item = dest.souvenirs.find((x) => x.id === itemId);
+    if (!item) return;
+    const special = travelVisit.visit?.specialId === itemId;
+    const price = special ? Math.round(item.price * 0.7) : item.price;
+    if (!spend(price, `紀念品：${item.name}`, dest.place, "小團小鼠")) return;
+    setSouvenirs((all) => ({
+      items: [{ id: `${Date.now()}`, name: item.name, from: dest.place, price, color: item.color, at: Date.now() }, ...all.items].slice(0, 60),
+    }));
+    const step = PLACE_ACTS[dest.id].findIndex((a) => a.step === "stall");
+    if (step >= 0) doThere(dest.id, step, true);
+    bump({ mood: 10 });
+    say(pickLine("souvenir", [
+      `${item.name}買好啦${special ? "，今日特價真划算" : ""}，帶回家放紀念品架，${item.note}`,
+      `紀念品 ${item.name} 入手，${item.note}，回家擺出來`,
+      `把${item.name}裝好帶回家，${item.note}，以後看見就想起這次旅行`,
+    ]));
+  };
+
+  /* ---- back garden: plant, water, harvest by hand, sell, hens ---- */
+  const gardenStep = (name: string) => {
+    const step = PLACE_ACTS.garden.findIndex((a) => a.step === name);
+    if (step >= 0) doThere("garden", step, true);
+  };
+  const sowPlot = (index: number) => {
+    const crop = cropById(seedPick);
+    if (!crop) return;
+    if (!spend(crop.seedPrice, `${crop.name}種子`, "後花園", "小團小鼠")) return;
+    setGardenState((g) => ({
+      plots: g.plots.map((p, i) => i === index
+        ? { crop: crop.id, plantedAt: Date.now(), wateredAt: Date.now(), fertilized: false } : p),
+    }));
+    gardenStep("plant");
+    say(pickLine("sow", [
+      `菜畦${index + 1}鬆土播種${crop.name}，澆一點水，慢慢發芽`,
+      `${crop.name}種子播下去啦，${crop.blurb}，等它長大`,
+      `蹲下把${crop.name}種好，土蓋輕輕的，澆水完成`,
+    ]));
+  };
+  const tendPlot = (index: number, kind: "water" | "fertilize") => {
+    if (kind === "fertilize" && !spend(9, "有機肥料", "後花園", "小團小鼠")) return;
+    setGardenState((g) => ({
+      plots: g.plots.map((p, i) => i === index
+        ? { ...p, ...(kind === "water" ? { wateredAt: Date.now() } : { fertilized: true }) } : p),
+    }));
+    gardenStep("water");
+    const crop = cropById(gardenState.plots[index]?.crop ?? "");
+    say(kind === "water"
+      ? pickLine("water-plot", [
+        `提著澆水壺給${crop?.name ?? "菜"}澆水，土濕潤潤的`,
+        `一畦一畦澆水，${crop?.name ?? "菜"}喝飽啦，長得快`,
+        `澆水完成，水珠在葉子上亮晶晶`,
+      ])
+      : pickLine("fertilize-plot", [
+        `撒一點有機肥，${crop?.name ?? "菜"}會長得更壯`,
+        `施肥完成，過幾天就開花結果啦`,
+        `肥料拌進土裡，營養跟上`,
+      ]));
+  };
+  const harvestPlot = (index: number) => {
+    const plot = gardenState.plots[index];
+    const crop = plot?.crop ? cropById(plot.crop) : undefined;
+    if (!plot || !crop || plotStage(plot) < 5) { say("還沒成熟呢，再等等，澆水施肥能快一點"); return; }
+    setGardenState((g) => ({ plots: g.plots.map((p, i) => i === index ? emptyPlot() : p) }));
+    setBasket((b) => ({
+      items: [{ id: `${Date.now()}`, crop: crop.id, name: crop.name, kind: crop.kind, at: Date.now() }, ...b.items].slice(0, 40),
+    }));
+    gardenStep("harvest");
+    bump({ mood: 12 });
+    say(pickLine("harvest", [
+      `親手摘下${crop.name}放進籃子，${crop.blurb}，菜畦空出來可以再種`,
+      `收穫${crop.name}啦！自己種的摘下來最有成就感，提回廚房`,
+      `蹲下摘${crop.name}，一顆顆放好進籃子，新鮮水靈`,
+    ]));
+  };
+  const useBasketItem = (item: BasketItem) => {
+    setBasket((b) => ({ items: b.items.filter((x) => x.id !== item.id) }));
+    if (item.kind === "fruit") {
+      bump({ hunger: 14, mood: 10 });
+      say(pickLine("eat-fruit", [
+        `${item.name}洗一洗直接吃，甜到心裡，自己種的就是不一樣`,
+        `摘下來的新鮮${item.name}，兩個人分著吃，汁水好多`,
+        `${item.name}入口清甜，libie 在旁邊聞了聞`,
+      ]));
+    } else if (item.kind === "flower") {
+      bump({ mood: 14 });
+      say(pickLine("vase-flower", [
+        `${item.name}剪下來插花瓶，放在餐桌上，家裡香香的`,
+        `${item.name}插瓶啦，小鼠看了好開心`,
+        `花瓶換上自家種的${item.name}，客廳都亮起來了`,
+      ]));
+    } else {
+      setFridgeStock((st) => ({ ...st, ingredient: st.ingredient + 2, fruit: st.fruit + (item.kind === "egg" ? 0 : 1) }));
+      bump({ mood: 8 });
+      say(item.kind === "egg"
+        ? pickLine("cook-egg", ["自家雞蛋放進冰箱，明天煎荷包蛋", "雞蛋收好啦，做蛋糕或者炒飯都香"])
+        : pickLine("cook-veg", [
+          `${item.name}提回廚房放冰箱，今晚就炒來吃`,
+          `自家種的${item.name}進廚房啦，做菜肯定香`,
+          `${item.name}洗乾淨備好，晚餐加一道自家菜`,
+        ]));
+    }
+  };
+  const sellBasketItem = (item: BasketItem) => {
+    const customer = CUSTOMERS[Math.floor(Math.random() * CUSTOMERS.length)]!;
+    const value = sellValue(item);
+    const haggled = Math.random() < 0.55;
+    const finalPrice = haggled ? Math.max(3, Math.round(value * 0.92)) : value;
+    gardenStep("sell");
+    showSpeech(customer.name, pickLine("customer-hello", customer.lines), 1.05, "#7a6a4a", "happy", 0.98);
+    window.setTimeout(() => {
+      if (haggled) showSpeech(customer.name, pickLine("haggle", HAGGLE_LINES), 1.05, "#7a6a4a", "happy", 0.98);
+    }, 2600);
+    window.setTimeout(() => {
+      setBasket((b) => ({ items: b.items.filter((x) => x.id !== item.id) }));
+      const balance = earn(finalPrice, `賣${item.name}`, "後花園小攤", "小團小鼠");
+      showSpeech("小鼠", pickLine("sell-done", SELL_LINES), 1.25, "#c9859b", "happy", 1.0);
+      say(`${customer.name}買了${item.name}（新鮮度 ${freshness(item)}%），${haggled ? "討價還價後" : ""}賣了 $${finalPrice}，錢進錢包，餘額 ${moneyText(balance)}，流水看得到`);
+      bump({ mood: 10 });
+    }, haggled ? 5200 : 2800);
+  };
+  const buyChicken = (kind: "chick" | "hen") => {
+    const price = kind === "chick" ? 45 : 85;
+    if (!spend(price, kind === "chick" ? "買小雞" : "買母雞", "後花園雞舍", "小團小鼠")) return;
+    setChickens((c) => ({ ...c, count: Math.min(6, c.count + 1), fedAt: Date.now(), eggAt: c.eggAt || Date.now() }));
+    gardenStep("chickens");
+    unlockAudio();
+    playCluck();
+    say(kind === "chick"
+      ? pickLine("buy-chick", ["小雞買回來啦，毛茸茸跟著母雞跑，libie 好奇地看著不嚇它", "小雞入住雞舍，啾啾叫，餵食餵水照顧好"])
+      : pickLine("buy-hen", ["母雞買回來啦，在園子走動啄食咯咯叫，明天去雞窩撿蛋", "母雞安家雞舍，餵飽了就下蛋，雞蛋做菜賣錢都可以"]));
+  };
+  const feedChickens = () => {
+    if (chickens.count === 0) { say("還沒有雞，先買小雞或母雞回來養"); return; }
+    if (!spend(12, "雞飼料", "後花園雞舍", "小團小鼠")) return;
+    setChickens((c) => ({ ...c, fedAt: Date.now() }));
+    gardenStep("chickens");
+    unlockAudio();
+    playCluck();
+    say(pickLine("feed-chickens", [
+      "撒飼料餵雞，母雞圍過來啄食咯咯叫，再添滿水碗",
+      "餵食餵水完成，雞吃得香，下蛋也勤快",
+      "雞飼料倒進食槽，libie 在旁邊看，不嚇雞",
+    ]));
+  };
+  const collectEggs = () => {
+    const ready = eggsReady(chickens);
+    if (ready <= 0) { say(chickens.count === 0 ? "還沒有雞，先買母雞回來養" : "雞窩還沒有蛋，餵飽母雞等等再來撿"); return; }
+    setChickens((c) => ({ ...c, eggs: 0, eggAt: Date.now() }));
+    setBasket((b) => ({
+      items: [
+        ...Array.from({ length: ready }, (_, i) => ({
+          id: `${Date.now()}-egg-${i}`, crop: "egg", name: "雞蛋", kind: "egg" as const, at: Date.now(),
+        })),
+        ...b.items,
+      ].slice(0, 40),
+    }));
+    gardenStep("chickens");
+    unlockAudio();
+    playCluck();
+    say(pickLine("collect-eggs", [
+      `去雞窩撿了 ${ready} 個雞蛋，輕輕放進籃子，做菜吃或賣錢都可以`,
+      `撿蛋啦，${ready} 個還溫溫的，母雞咯咯叫像在邀功`,
+      `雞窩裡 ${ready} 個雞蛋收好啦，自家雞下的最香`,
+    ]));
+  };
   const claimWage = () => {
     if (!isWorkday) return say("週末休息，不用上班，沒有工資");
     if (wageClaimed) return say("今日工資已經到帳啦");
@@ -1660,6 +2473,19 @@ export function App() {
     },
     play: { main: { kind: "couple", label: "公園電影院打卡", place: "公園" } },
     pool: { main: { kind: "beach", label: "游泳池打卡", place: "游泳池" } },
+    mountain: { main: { kind: "couple", label: "山裡露營地打卡", place: "山裡露營地" } },
+    onsen: { main: { kind: "couple", label: "溫泉旅館打卡", place: "溫泉旅館" } },
+    oldtown: { main: { kind: "couple", label: "水鄉古鎮打卡", place: "水鄉古鎮" } },
+    city: { main: { kind: "couple", label: "市中心廣場打卡", place: "市中心" } },
+    farm: { main: { kind: "couple", label: "鄉村農場打卡", place: "鄉村農場" } },
+    island: { main: { kind: "couple", label: "小島碼頭打卡", place: "小島" } },
+    carshop: { main: { kind: "couple", label: "車行看車打卡", place: "車行" } },
+    garden: { main: { kind: "garden", label: "後花園打卡", place: "後花園" } },
+    babyshop: {
+      main: { kind: "couple", label: "母嬰店打卡", place: "母嬰店" },
+      maternity: { kind: "couple", label: "試穿孕婦裝打卡", place: "母嬰店" },
+      baby: { kind: "couple", label: "挑嬰兒用品打卡", place: "母嬰店" },
+    },
   };
   /* Check-in photos are manual: tap 拍照打卡, they raise a phone and pose,
      shutter + flash, and only then the photo lands in the album. */
@@ -1684,8 +2510,9 @@ export function App() {
       say(`咔嚓！拍照打卡完成，照片已存入${NAME[controlWho]}手機相冊：${spot.place} · ${spot.label}`);
     }, 1500);
   };
-  const goOut = (place: PlaceId) => {
-    if (place === "travel" && money < 120) return say(`旅費要 $120，錢包只剩 $${money}`);
+  const goOut = (place: PlaceId, dest?: Destination) => {
+    const destination = dest ?? destinationById(place);
+    if (destination && money < destination.fee) return say(`去${destination.label}旅費要 $${destination.fee}，錢包只剩 $${money}`);
     begin({ kind: "outing", place, step: 0 });
     // At the clinic the view is on 小鼠, who works there; 小團 helps her.
     requestFollow(place === "clinic" ? "shu" : undefined);
@@ -1699,6 +2526,8 @@ export function App() {
       say("到衣服店啦：今日新款上架，休閒T恤、牛仔、正裝、晚裝，買完存衣櫃");
     } else if (place === "jewelry") {
       say("到首飾店啦：今日新款上架，項鏈、耳環、戒指、手錶，買完存衣櫃配衣服");
+    } else if (place === "babyshop") {
+      say("到母嬰店啦：孕婦裝、嬰兒衣服、奶瓶奶粉、尿布、嬰兒車、嬰兒床、玩具，今日新款上架，買完帶回家");
     } else if (place === "estate") {
       say("到地產商啦：看房源、預約進樣板房參觀，喜歡就簽約買房");
     } else if (place === "hospital") {
@@ -1717,26 +2546,40 @@ export function App() {
     } else if (place === "gym") {
       bump({ energy: -14, mood: 12, hunger: -10 });
       say("健身房：先跑步機熱身");
-    } else if (place === "travel") {
-      setMoney(Math.max(0, money - 120));
-      recordLedger(-120, "去海邊旅遊旅費", "海邊", "小團小鼠", Math.max(0, money - 120));
+    } else if (destination) {
+      const visit = travelVisit.visit?.dest === destination.id ? travelVisit.visit : rollVisit(destination);
+      if (travelVisit.visit?.dest !== destination.id) setTravelVisit({ visit });
+      setMoney(Math.max(0, money - destination.fee));
+      recordLedger(-destination.fee, `去${destination.label}旅遊旅費`, destination.place, "小團小鼠", Math.max(0, money - destination.fee));
       bump({ mood: 30, energy: -8 });
-      say("去海邊旅遊，看燈塔、打卡拍照");
+      say(`${pickLine(`arrive-${destination.id}`, destination.arrive)}。今天天氣：${visit.weather}，還遇到了${visit.person}`);
+      window.setTimeout(() => showSpeech(visit.person, visit.personLine, 1.02, "#7a6a4a", "happy", 0.98), 2400);
+    } else if (place === "carshop") {
+      say(activeVehicle
+        ? `到車行啦：${vehicleName(activeVehicle)}車牌 ${activeVehicle.plate}，${energyLabel(activeVehicle)} ${Math.round(activeVehicle.energy)}%，清潔 ${Math.round(activeVehicle.clean)}%，可以加油充電洗車，也可以再看新車`
+        : "到車行啦：轎車、SUV、掀背車、小電車、電瓶車都有，挑一輛買回家停家門口");
+    } else if (place === "garden") {
+      const ready = gardenState.plots.filter((p) => plotStage(p) >= 5).length;
+      say(`到後花園啦：菜畦、花圃、雞舍${ready > 0 ? `，有 ${ready} 畦成熟可以親手摘` : ""}${chickens.count > 0 ? `，${chickens.count} 隻雞在園子走動` : ""}，libie 在花邊玩`);
+      if (chickens.count > 0) { unlockAudio(); playCluck(); }
     } else {
       bump({ mood: 24 });
       say("去玩：公園電影院放鬆");
     }
-    /* An influencer gets recognised out and about: strangers say hello
-       and ask for a photo together, wherever they go. */
-    for (const who of ["tuan", "shu"] as const) {
-      if (isInfluencer(who)) {
-        savePhoto(who, "couple", `路人求合照：${NAME[who]}`, OUTINGS.find((o) => o.id === place)?.label ?? "外面");
-        say(`路人認出${NAME[who]}是網紅（粉絲 ${formatCount(followerCount(who))}），跑來打招呼求合照，合照已存入${NAME[who]}相冊`);
-        break;
+    /* Fans only in public places — never at home, and never where the
+       two of them work （診所 / IT公司 / 中醫院 / 醫院）. The fan walks
+       over in 3D, chats, signs, selfies, then posts @ them on 小紅書. */
+    const FAN_PUBLIC: PlaceId[] = ["market", "clothing", "jewelry", "babyshop", "pool", "gym", "travel", "play", "estate", "mountain", "onsen", "oldtown", "city", "farm", "island", "carshop"];
+    if (FAN_PUBLIC.includes(place)) {
+      for (const who of ["tuan", "shu"] as const) {
+        if (isInfluencer(who)) {
+          say(`${NAME[who]}是網紅（粉絲 ${formatCount(followerCount(who))}），在外面可能被粉絲認出來打招呼`);
+          break;
+        }
       }
     }
     if (place === "market" || place === "gym") openPanel(place);
-    else if (place === "estate" || place === "hospital" || place === "clothing" || place === "jewelry" || place === "tcm") openPanel("outing");
+    else if (place === "estate" || place === "hospital" || place === "clothing" || place === "jewelry" || place === "tcm" || place === "babyshop" || place === "carshop" || place === "garden" || isDestination(place)) openPanel("outing");
     else closePanel();
   };
   /** On a working day each of them is somewhere else, so there is no one thing to name. */
@@ -1808,6 +2651,25 @@ export function App() {
   };
   const goHome = () => {
     closePanel();
+    if (arrival === "vehicle" && activeVehicle) {
+      const model = vehicleModel(activeVehicle.modelId)!;
+      unlockAudio();
+      playDrive(model.kind);
+      say(pickLine("drive-home", [
+        `${driveVerb(activeVehicle)}回家，停在家門口車位，下車進屋`,
+        `開車回家啦，${model.name}停好，安全到家`,
+        `坐穩回家，到了停好車，libie 在門口等`,
+      ]));
+      window.setTimeout(() => {
+        try {
+          window.dispatchEvent(new CustomEvent("drive-arrive", {
+            detail: { shape: model.shape, color: activeVehicle.color, baby: pregnancy.stage === "born", at: [4.6, 14.6] },
+          }));
+        } catch { /* ignore */ }
+      }, 350);
+    } else if (arrival === "bus") {
+      say(pickLine("bus-home", ["坐巴士回家，靠窗看夕陽", "巴士到站，下車走幾步就到家"]));
+    }
     // During working hours home means a break: the timetable would send them straight back.
     if (workday) return goActivity("sofa", "今天先回家，窩在沙發休息");
     begin(null);
@@ -1824,7 +2686,39 @@ export function App() {
       recordLedger(-65, "超市買菜結帳", "超市", "小團小鼠", Math.max(0, money - 65));
     }
     if (step === MARKET_HOME) setFridgeStock({ leftover: 2, fruit: 4, yogurt: 3, drink: 5, ingredient: 4 });
-    say(MARKET_STEPS[step]!.say);
+    const byCar = arrival === "vehicle" && activeVehicle && vehicleKind(activeVehicle) !== "ebike";
+    if (step === MARKET_HOME - 1 && byCar) {
+      say(pickLine("trunk-load", [
+        "結帳完推購物車到車邊，打開後備箱，菜一袋袋放進車裡，關好後備箱",
+        "推車到停車位，後備箱打開，蔬菜水果肉類一袋袋碼好",
+        "買好的東西放進後備箱，推車還回去，上車回家",
+      ]));
+      window.setTimeout(() => {
+        try { window.dispatchEvent(new CustomEvent("trunk-open", { detail: true })); } catch { /* ignore */ }
+      }, 600);
+      window.setTimeout(() => {
+        try { window.dispatchEvent(new CustomEvent("trunk-open", { detail: false })); } catch { /* ignore */ }
+      }, 4200);
+    } else if (step === MARKET_HOME && byCar) {
+      say(pickLine("trunk-home", [
+        "開車到家，打開後備箱把菜拿出來，搬進廚房放冰箱和櫃子",
+        "停好車開後備箱，一袋袋提進廚房，食材歸位冰箱補滿",
+        "後備箱的菜搬進屋啦，冰箱櫃子都放好，今晚做大餐",
+      ]));
+      window.setTimeout(() => {
+        try { window.dispatchEvent(new CustomEvent("trunk-open", { detail: true })); } catch { /* ignore */ }
+      }, 800);
+      window.setTimeout(() => {
+        try { window.dispatchEvent(new CustomEvent("trunk-open", { detail: false })); } catch { /* ignore */ }
+      }, 4600);
+    } else if (step === MARKET_HOME && arrival !== "vehicle") {
+      say(pickLine("carry-home", [
+        "手提袋子走回家，食材放進冰箱補貨完成",
+        "提著購物袋回家，菜放冰箱、乾貨放櫃子",
+      ]));
+    } else {
+      say(MARKET_STEPS[step]!.say);
+    }
   };
   const gymUse = (step: number) => {
     closePanel();
@@ -2701,7 +3595,7 @@ export function App() {
                         {owned && <span className="ml-1.5 rounded-full bg-sage-soft px-2 py-0.5 text-[12px] font-bold text-sage-deep">{current ? "現在住所" : "已買"}</span>}
                       </span>
                       <span className="block text-[13px] text-dim">
-                        {listing.development} · {listing.type} · {listing.place} · {listing.layout} · {listing.area}㎡ · 售價 {moneyText(listing.price)}
+                        {listing.development} · {listing.type} · {listing.style} · {listing.place} · {listing.layout} · {listing.area}㎡ · 售價 {moneyText(listing.price)}
                       </span>
                       <span className="block text-[13px] text-dim">{listing.features}</span>
                       <span className="mt-1.5 flex gap-1.5">
@@ -2741,12 +3635,19 @@ export function App() {
         )}
     </>
   );
-  const hospitalSection = () => (
+  const hospitalSection = () => {
+    const months = babyAgeNow(pregnancy);
+    const stage = babyStage(months);
+    return (
     <>
       {out && doing?.kind === "outing" && doing.place === "hospital" && (
         <Section title="醫院婦產科">
           {pregnancy.stage === "none" && (
-            <p className="mb-2 text-sm text-dim">候診區有其他懷孕的媽媽和家人。先驗孕看看是不是懷孕啦。</p>
+            <p className="mb-2 text-sm text-dim">
+              候診區有其他懷孕的媽媽和家人。驗孕隨機成功或沒成功：兩條線開心抱抱，一條線小團會安慰小鼠，可以再試。
+              {pregnancy.lastTest === "negative" && `上次驗孕一條線沒懷上（已驗 ${pregnancy.testAttempts} 次），肚子沒有變化，慢慢來。`}
+              {pregnancy.lastTest === "positive" && "上次驗孕兩條線成功啦。"}
+            </p>
           )}
           {pregnancy.stage === "pregnant" && (
             <>
@@ -2760,34 +3661,450 @@ export function App() {
                 aria-label={`懷孕進度 ${pregnancy.weeks} 週`} aria-valuenow={pregnancy.weeks} aria-valuemin={0} aria-valuemax={40}>
                 <div className="h-full rounded-full bg-[#e8a0a8]" style={{ width: `${Math.min(100, pregnancy.weeks / 40 * 100)}%` }} />
               </div>
-              <p className="mb-2 text-[13px] text-dim">肚子慢慢變大 · {weekNote(pregnancy.weeks)}</p>
+              <p className="mb-2 text-[13px] text-dim">{bellyStageLabel(pregnancy.weeks)} · {weekNote(pregnancy.weeks)}。衣服跟著肚子，生產後肚子恢復。</p>
             </>
           )}
           {pregnancy.stage === "born" && (
             <p className="mb-2 text-sm">
-              寶寶出生啦：<span className="font-bold">{genderLabel(pregnancy.gender)}</span>，
+              寶寶 <span className="font-bold">{babyAgeLabel(months)}</span> · {stage.label}：{genderLabel(pregnancy.gender)}，
               性格「{personalityById(pregnancy.personality).label}」——{personalityById(pregnancy.personality).desc}。
-              {personalityById(pregnancy.personality).lines[0]}
+              {stage.line}。照顧方式：{stage.care}。小鼠小團保持現在的樣子，只有寶寶長大，兩邊同步同一個年齡。
+              {babyItems.ids.length > 0 && `家裡有母嬰店買的：${babyItems.ids.map((id) => babyItemById(id)?.name).filter(Boolean).join("、")}。`}
             </p>
           )}
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" aria-label="驗孕看兩條線" onClick={pregnancyTest}
-              className="min-h-11 rounded-full bg-[#e8a0a8] px-3 text-sm font-bold text-white">驗孕（兩條線）</button>
-            <button type="button" aria-label="B超檢查看寶寶揭曉性別" onClick={doUltrasound}
-              className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">B超看寶寶</button>
+            <button type="button" aria-label="驗孕隨機結果" disabled={testWaiting} onClick={pregnancyTest}
+              className="min-h-11 rounded-full bg-[#e8a0a8] px-3 text-sm font-bold text-white disabled:opacity-60">
+              {testWaiting ? "等驗孕結果…" : "驗孕（隨機）"}</button>
+            <button type="button" aria-label="B超醫生說結果" onClick={doUltrasound}
+              className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">B超醫生說結果</button>
             <button type="button" aria-label="產檢推進週數" onClick={doCheckup}
               className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">產檢（週數+8）</button>
-            <button type="button" aria-label="上課學照顧寶寶" onClick={doParentClass}
-              className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">上課學照顧寶寶</button>
+            <button type="button" aria-label="上課老師講課學照顧寶寶" onClick={doParentClass}
+              className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">上課老師講課</button>
             <button type="button" aria-label="去產房生產" onClick={doDelivery}
               className="min-h-11 rounded-full bg-[#a03a4a] px-3 text-sm font-bold text-white">產房生產</button>
-            <button type="button" aria-label="去嬰兒房看寶寶" onClick={() => hospitalStep("nursery")}
-              className="min-h-11 rounded-full bg-tile px-3 text-sm font-semibold">嬰兒房看寶寶</button>
+            {pregnancy.stage === "born" ? (
+              <button type="button" aria-label={`照顧寶寶，${stage.care}`} onClick={careBaby}
+                className="min-h-11 rounded-full bg-[#e8a0a8] px-3 text-sm font-bold text-white">照顧寶寶（長大一個月）</button>
+            ) : (
+              <button type="button" aria-label="去嬰兒房看寶寶" onClick={() => hospitalStep("nursery")}
+                className="min-h-11 rounded-full bg-tile px-3 text-sm font-semibold">嬰兒房看寶寶</button>
+            )}
           </div>
         </Section>
       )}
     </>
+    );
+  };
+  const babyshopSection = () => {
+    const daily = dailyBabyNewArrivals();
+    return (
+    <>
+      {out && doing?.kind === "outing" && doing.place === "babyshop" && (
+        <Section title="母嬰店貨架">
+          <p className="mb-2 text-sm text-dim">
+            今日新款（{daily.dateLabel}上新，每天不同）排最前。孕婦裝試穿買完進衣櫃；嬰兒用品拿貨結帳扣錢包，帶回家寶寶能用。錢包 ${money}
+          </p>
+          <h3 className="mb-1.5 text-sm font-bold">孕婦裝（小鼠穿，肚子大也舒服）</h3>
+          <div className="mb-3 grid grid-cols-2 gap-2">
+            {[...daily.maternity, ...MATERNITY_SHOP].map((item) => {
+              const owned = ownedItems.ids.includes(item.id);
+              const isNew = item.id.startsWith("daily-");
+              return (
+                <div key={item.id} className="rounded-2xl bg-tile px-3 py-2.5">
+                  <span aria-hidden="true" className="mb-1 block h-8 rounded-lg" style={{ background: item.color }} />
+                  {isNew && <span className="mb-1 inline-block rounded-full bg-coral-soft px-2 py-0.5 text-[12px] font-bold text-coral">今日新款</span>}
+                  <span className="block text-sm font-semibold">{item.name}</span>
+                  <span className="block text-[13px] text-dim">{item.category} · {owned ? "已在衣櫃" : `$${item.price}`}</span>
+                  <span className="mt-1.5 flex gap-1.5">
+                    <button type="button" aria-label={`試穿${item.name}`} onClick={() => tryItem(item)}
+                      className="min-h-11 flex-1 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">試穿</button>
+                    <button type="button" disabled={owned} aria-label={owned ? `${item.name}已在衣櫃` : `買${item.name}，${item.price} 元`}
+                      onClick={() => buyItem(item)}
+                      className="min-h-11 flex-1 rounded-full bg-sage px-2 text-sm font-semibold text-white disabled:opacity-50">
+                      {owned ? "已買" : "買"}</button>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          <h3 className="mb-1.5 text-sm font-bold">嬰兒用品（帶回家寶寶用）</h3>
+          <div className="grid grid-cols-2 gap-2">
+            {[...daily.baby, ...BABY_SHOP].map((item) => {
+              const owned = babyItems.ids.includes(item.id);
+              const isNew = item.id.startsWith("daily-");
+              return (
+                <div key={item.id} className="rounded-2xl bg-tile px-3 py-2.5">
+                  <span aria-hidden="true" className="mb-1 block h-8 rounded-lg" style={{ background: item.color }} />
+                  {isNew && <span className="mb-1 inline-block rounded-full bg-coral-soft px-2 py-0.5 text-[12px] font-bold text-coral">今日新款</span>}
+                  <span className="block text-sm font-semibold">{item.name}</span>
+                  <span className="block text-[13px] text-dim">{item.category} · {owned ? "已帶回家" : `$${item.price}`} · {item.use}</span>
+                  <button type="button" disabled={owned}
+                    aria-label={owned ? `${item.name}已帶回家` : `拿貨結帳${item.name}，${item.price} 元`}
+                    onClick={() => buyBabyItem(item)}
+                    className="mt-1.5 min-h-11 w-full rounded-full bg-sage px-2 text-sm font-semibold text-white disabled:opacity-50">
+                    {owned ? "已在家裡" : "拿貨結帳帶回家"}</button>
+                </div>
+              );
+            })}
+          </div>
+        </Section>
+      )}
+    </>
+    );
+  };
+  /* Map: tap a pin, then choose how to get there. */
+  const MAP_PINS: { place: PlaceId | "home"; label: string; x: number; y: number; color: string }[] = [
+    { place: "home", label: "家", x: 50, y: 52, color: "#b34f38" },
+    { place: "garden", label: "後花園", x: 50, y: 38, color: "#61805a" },
+    { place: "clinic", label: "診所", x: 30, y: 34, color: "#33707f" },
+    { place: "it", label: "公司", x: 70, y: 30, color: "#5b7fa6" },
+    { place: "market", label: "超市", x: 24, y: 56, color: "#94661a" },
+    { place: "hospital", label: "醫院", x: 76, y: 52, color: "#b04468" },
+    { place: "tcm", label: "中醫院", x: 38, y: 20, color: "#41603b" },
+    { place: "babyshop", label: "母嬰店", x: 62, y: 68, color: "#d27f86" },
+    { place: "clothing", label: "衣服店", x: 16, y: 38, color: "#a06225" },
+    { place: "jewelry", label: "首飾店", x: 84, y: 38, color: "#8a6d3b" },
+    { place: "carshop", label: "車行", x: 84, y: 68, color: "#2c4a6e" },
+    { place: "estate", label: "地產商", x: 16, y: 72, color: "#6b5a92" },
+    { place: "play", label: "公園", x: 34, y: 72, color: "#5c9463" },
+    { place: "pool", label: "游泳池", x: 66, y: 84, color: "#3fa7c9" },
+    { place: "gym", label: "健身房", x: 48, y: 86, color: "#ad4b34" },
+    { place: "travel", label: "海邊", x: 88, y: 88, color: "#33707f" },
+  ];
+  const mapSection = () => (
+    <Section title="地圖 · 點地點出發">
+      <div className="relative overflow-hidden rounded-3xl" style={{ background: "#e9f2df", aspectRatio: "4 / 3.1" }}>
+        <svg viewBox="0 0 400 310" className="absolute inset-0 h-full w-full" aria-hidden="true">
+          <path d="M0 210 Q110 180 200 205 T400 190 V310 H0Z" fill="#bfe0ea" />
+          <path d="M0 226 Q110 198 200 222 T400 208" stroke="#eaf7fc" strokeWidth="5" fill="none" />
+          <ellipse cx="70" cy="70" rx="58" ry="40" fill="#cfe3c2" />
+          <ellipse cx="330" cy="60" rx="64" ry="42" fill="#cfe3c2" />
+          <ellipse cx="200" cy="272" rx="90" ry="34" fill="#f2ddae" />
+          <g stroke="#ffffff" strokeWidth="13" strokeLinecap="round">
+            <path d="M200 310 V20" /><path d="M10 160 H390" /><path d="M60 310 L200 160 L340 20" />
+            <path d="M340 310 L200 160 L60 20" />
+          </g>
+          <g stroke="#e8dcc4" strokeWidth="2.4" strokeDasharray="9 8">
+            <path d="M200 310 V20" /><path d="M10 160 H390" />
+          </g>
+          <circle cx="200" cy="160" r="17" fill="#fdf6ec" stroke="#e3cda8" strokeWidth="3" />
+        </svg>
+        {MAP_PINS.map((pin) => (
+          <button key={pin.label} type="button"
+            aria-label={`地圖去${pin.label}`}
+            onClick={() => {
+              if (pin.place === "home") { setPendingDest(null); goHome(); }
+              else setPendingDest(pin.place);
+            }}
+            className="absolute flex min-h-11 -translate-x-1/2 -translate-y-1/2 flex-col items-center"
+            style={{ left: `${pin.x}%`, top: `${pin.y}%` }}>
+            <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-full text-[13px] font-bold text-white shadow"
+              style={{ background: pin.color }}>
+              {pin.label.slice(0, 1)}
+            </span>
+            <span className="mt-0.5 rounded-full bg-white/90 px-1.5 text-[11px] font-semibold text-ink">{pin.label}</span>
+          </button>
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="旅遊目的地">
+        {DESTINATIONS.map((dest) => (
+          <button key={dest.id} type="button" aria-label={`旅遊去${dest.label}，旅費 ${dest.fee} 元`}
+            onClick={() => setPendingDest(dest.id)}
+            className="min-h-11 rounded-full bg-tile px-3.5 text-sm font-semibold">
+            {dest.label} ${dest.fee}
+          </button>
+        ))}
+      </div>
+      {pendingDest && (() => {
+        const dest = destinationById(pendingDest);
+        const name = dest ? `${dest.label}（${dest.place}）` : OUTINGS.find((o) => o.id === pendingDest)?.label ?? "外面";
+        const v = activeVehicle;
+        const babyBorn = pregnancy.stage === "born";
+        const ebikeBlocked = !!v && vehicleKind(v) === "ebike" && babyBorn;
+        return (
+          <div className="mt-2 rounded-2xl bg-sage-soft px-3 py-2.5">
+            <p className="mb-1.5 text-sm font-semibold">
+              去{name}{dest ? ` · 旅費 $${dest.fee} · ${dest.blurb}` : ""}，選交通方式：
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" aria-label={`走路去${name}`}
+                onClick={() => dest ? goTravel(dest, "walk") : depart(pendingDest, "walk")}
+                className="min-h-11 rounded-full bg-white px-3.5 text-sm font-semibold">走路</button>
+              <button type="button" aria-label={`坐車去${name}，車費 6 元`}
+                onClick={() => dest ? goTravel(dest, "bus") : depart(pendingDest, "bus")}
+                className="min-h-11 rounded-full bg-white px-3.5 text-sm font-semibold">坐車 $6</button>
+              {v ? (
+                <button type="button" disabled={ebikeBlocked}
+                  aria-label={ebikeBlocked ? "電瓶車不載寶寶" : `${driveVerb(v)}去${name}`}
+                  onClick={() => dest ? goTravel(dest, "vehicle") : depart(pendingDest, "vehicle")}
+                  className="min-h-11 rounded-full bg-sage px-3.5 text-sm font-bold text-white disabled:opacity-50">
+                  {driveVerb(v)}（{vehicleName(v)}）
+                </button>
+              ) : (
+                <button type="button" aria-label="先去車行買車"
+                  onClick={() => { setPendingDest(null); goOut("carshop"); }}
+                  className="min-h-11 rounded-full bg-tile px-3.5 text-sm font-semibold">開車（先去車行買車）</button>
+              )}
+              <button type="button" aria-label="取消出發" onClick={() => setPendingDest(null)}
+                className="min-h-11 rounded-full bg-white/70 px-3.5 text-sm">取消</button>
+            </div>
+            {ebikeBlocked && <p className="mt-1 text-[13px] text-coral">電瓶車不載寶寶，寶寶要坐汽車或小電車的兒童座椅。</p>}
+            {v && <p className="mt-1 text-[13px] text-dim">{vehicleName(v)} {energyLabel(v)} {Math.round(v.energy)}% · 清潔 {Math.round(v.clean)}% · 停在家門口</p>}
+          </div>
+        );
+      })()}
+    </Section>
   );
+  const travelSection = () => {
+    if (!out || doing?.kind !== "outing" || !isDestination(doing.place)) return null;
+    const dest = destinationById(doing.place)!;
+    const visit = travelVisit.visit?.dest === dest.id ? travelVisit.visit : null;
+    const activities = visit
+      ? dest.activities.filter((a) => visit.activityIds.includes(a.id))
+      : dest.activities;
+    const foods = visit ? dest.foods.filter((f) => visit.foodIds.includes(f.id)) : dest.foods;
+    const souvenirsHere = visit ? dest.souvenirs.filter((x) => visit.souvenirIds.includes(x.id)) : dest.souvenirs;
+    return (
+      <Section title={`${dest.place} · 今天的旅行`}>
+        <p className="mb-2 text-sm text-dim">
+          {visit ? `今天天氣：${visit.weather}。遇到${visit.person}。` : ""}{dest.blurb}。每次來天氣、活動、遇到的人和攤位都不同。錢包 ${money}
+        </p>
+        <h3 className="mb-1.5 text-sm font-bold">今天可以玩</h3>
+        <div className="mb-3 grid grid-cols-2 gap-2">
+          {activities.map((activity) => (
+            <button key={activity.id} type="button" aria-label={activity.label}
+              onClick={() => travelAct(dest, activity.id)}
+              className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">
+              {activity.label}
+            </button>
+          ))}
+          <button type="button" aria-label="拍照打卡" onClick={manualCheckin}
+            className="min-h-11 rounded-full bg-[#e8a0a8] px-3 text-sm font-bold text-white">拍照打卡</button>
+        </div>
+        <h3 className="mb-1.5 text-sm font-bold">小吃攤 · 今天賣</h3>
+        <div className="mb-3 grid grid-cols-2 gap-2">
+          {foods.map((food) => (
+            <button key={food.id} type="button" aria-label={`買${food.name}，${food.price} 元`}
+              onClick={() => buyTravelFood(dest, food.id)}
+              className="rounded-2xl bg-tile px-3 py-2.5 text-left">
+              <span aria-hidden="true" className="mb-1 block h-6 rounded-lg" style={{ background: food.color }} />
+              <span className="block text-sm font-semibold">{food.name} ${food.price}</span>
+              <span className="block text-[13px] text-dim">{food.note}</span>
+            </button>
+          ))}
+        </div>
+        <h3 className="mb-1.5 text-sm font-bold">紀念品 · 帶回家</h3>
+        <div className="grid grid-cols-2 gap-2">
+          {souvenirsHere.map((item) => {
+            const special = visit?.specialId === item.id;
+            const price = special ? Math.round(item.price * 0.7) : item.price;
+            return (
+              <div key={item.id} className="rounded-2xl bg-tile px-3 py-2.5">
+                <span aria-hidden="true" className="mb-1 block h-6 rounded-lg" style={{ background: item.color }} />
+                {special && <span className="mb-1 inline-block rounded-full bg-coral-soft px-2 py-0.5 text-[12px] font-bold text-coral">今日特價</span>}
+                <span className="block text-sm font-semibold">{item.name} ${price}{special ? `（原 $${item.price}）` : ""}</span>
+                <span className="block text-[13px] text-dim">{item.note}</span>
+                <button type="button" aria-label={`買紀念品${item.name}，${price} 元`}
+                  onClick={() => buySouvenir(dest, item.id)}
+                  className="mt-1.5 min-h-11 w-full rounded-full bg-sage px-2 text-sm font-semibold text-white">
+                  買回家
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        {souvenirs.items.length > 0 && (
+          <p className="mt-2 text-[13px] text-dim">
+            紀念品收藏（{souvenirs.items.length}）：{souvenirs.items.slice(0, 8).map((x) => `${x.name}（${x.from}）`).join("、")}
+          </p>
+        )}
+      </Section>
+    );
+  };
+  const carshopSection = () => {
+    if (!out || doing?.kind !== "outing" || doing.place !== "carshop") return null;
+    return (
+      <Section title="車行 · 看車買車">
+        <p className="mb-2 text-sm text-dim">
+          選顏色買車，結帳扣錢包，車停在家門口車位；出門地圖選開車、開小電車或騎電瓶車。
+          寶寶坐汽車和小電車的兒童座椅，電瓶車不載寶寶。錢包 {moneyText(money)}
+        </p>
+        <div className="grid gap-2">
+          {VEHICLE_MODELS.map((model) => {
+            const color = carColors[model.id] ?? model.colors[0]!;
+            const owned = garage.owned.filter((v) => v.modelId === model.id);
+            return (
+              <div key={model.id} className="rounded-2xl bg-tile px-3 py-2.5">
+                <div className="flex items-center gap-3">
+                  <span aria-hidden="true" className="flex h-12 w-20 shrink-0 items-end justify-center rounded-xl" style={{ background: color }}>
+                    <span className="mb-1 flex gap-4">
+                      <span className="h-3.5 w-3.5 rounded-full bg-[#26262c]" />
+                      <span className="h-3.5 w-3.5 rounded-full bg-[#26262c]" />
+                    </span>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold">
+                      {model.name} · {moneyText(model.price)}
+                      {owned.length > 0 && <span className="ml-1.5 rounded-full bg-sage-soft px-2 py-0.5 text-[12px] font-bold text-sage-deep">已有 {owned.length} 輛</span>}
+                    </span>
+                    <span className="block text-[13px] text-dim">{model.blurb} · {model.seats} 座</span>
+                  </div>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label={`${model.name}顏色`}>
+                  {model.colors.map((c) => (
+                    <button key={c} type="button" aria-label={`${model.name}選這個顏色`} aria-pressed={color === c}
+                      onClick={() => setCarColors((all) => ({ ...all, [model.id]: c }))}
+                      className={`h-11 w-11 rounded-full border-2 ${color === c ? "border-sage-deep" : "border-white"}`}
+                      style={{ background: c }} />
+                  ))}
+                  <button type="button" aria-label={`買${model.name}，${model.price} 元`}
+                    onClick={() => buyVehicle(model.id)}
+                    className="min-h-11 flex-1 rounded-full bg-sage px-3 text-sm font-bold text-white">
+                    買{model.name} {moneyText(model.price)}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {garage.owned.length > 0 && (
+          <>
+            <h3 className="mb-1.5 mt-3 text-sm font-bold">我們的車（停在家門口）</h3>
+            <div className="grid gap-2">
+              {garage.owned.map((v) => {
+                const model = vehicleModel(v.modelId)!;
+                const active = activeVehicle?.uid === v.uid;
+                return (
+                  <div key={v.uid} className="rounded-2xl bg-tile px-3 py-2.5">
+                    <span className="block text-sm font-semibold">
+                      <span aria-hidden="true" className="mr-1.5 inline-block h-3.5 w-3.5 rounded-full align-middle" style={{ background: v.color }} />
+                      {model.name} · 車牌 {v.plate}{active ? " · 現在開這輛" : ""}
+                    </span>
+                    <span className="block text-[13px] text-dim">
+                      {energyLabel(v)} {Math.round(v.energy)}% · 清潔 {Math.round(v.clean)}%
+                      {v.energy < 25 ? ` · ${energyLabel(v)}低，快${model.kind === "car" ? "加油" : "充電"}` : ""}
+                      {v.clean < 45 ? " · 有點髒，該洗車啦" : ""}
+                    </span>
+                    <span className="mt-1.5 flex gap-1.5">
+                      {!active && (
+                        <button type="button" aria-label={`改開${model.name}`}
+                          onClick={() => { setGarage((g) => ({ ...g, activeUid: v.uid })); say(`改開${model.name}啦，停在家門口`); }}
+                          className="min-h-11 flex-1 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">開這輛</button>
+                      )}
+                      <button type="button" aria-label={`${model.kind === "car" ? "加油" : "充電"}${model.name}`}
+                        onClick={() => { setGarage((g) => ({ ...g, activeUid: v.uid })); window.setTimeout(() => serviceVehicle("energy"), 0); }}
+                        className="min-h-11 flex-1 rounded-full bg-white px-2 text-sm font-semibold">
+                        {model.kind === "car" ? "加油 $38" : "充電 $22"}
+                      </button>
+                      <button type="button" aria-label={`洗車${model.name}`}
+                        onClick={() => { setGarage((g) => ({ ...g, activeUid: v.uid })); window.setTimeout(() => serviceVehicle("wash"), 0); }}
+                        className="min-h-11 flex-1 rounded-full bg-white px-2 text-sm font-semibold">洗車 $18</button>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </Section>
+    );
+  };
+  const gardenSection = () => {
+    if (!out || doing?.kind !== "outing" || doing.place !== "garden") return null;
+    const eggs = eggsReady(chickens);
+    return (
+      <Section title="後花園 · 種植收穫養雞">
+        <p className="mb-2 text-sm text-dim">
+          菜畦種菜種花，澆水施肥隨天數長大，成熟了親手摘進籃子：做菜吃、果子直接吃、花插瓶，或擺攤賣錢。
+          libie 在花園玩，不嚇雞。錢包 {moneyText(money)}
+        </p>
+        <div className="mb-2 flex flex-wrap gap-1.5" role="group" aria-label="選種子">
+          {CROPS.map((crop) => (
+            <button key={crop.id} type="button" aria-label={`選${crop.name}種子，${crop.seedPrice} 元`} aria-pressed={seedPick === crop.id}
+              onClick={() => setSeedPick(crop.id)}
+              className={`min-h-11 rounded-full px-3 text-sm font-semibold ${seedPick === crop.id ? "bg-sage text-white" : "bg-tile"}`}>
+              {crop.name} ${crop.seedPrice}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          {gardenState.plots.map((plot, i) => {
+            const crop = plot.crop ? cropById(plot.crop) : undefined;
+            const stage = plotStage(plot);
+            return (
+              <div key={i} className="rounded-2xl bg-tile px-3 py-2.5">
+                <span aria-hidden="true" className="mb-1 block h-7 rounded-lg"
+                  style={{ background: crop ? `linear-gradient(90deg, ${crop.leaf}, ${stage >= 4 ? crop.fruit : crop.leaf})` : "#b9a888" }} />
+                <span className="block text-sm font-semibold">菜畦{i + 1} · {crop ? crop.name : "空地"}</span>
+                <span className="block text-[13px] text-dim">{STAGE_LABEL[stage]} · {stageHint(plot)}</span>
+                <span className="mt-1.5 flex gap-1.5">
+                  {!crop ? (
+                    <button type="button" aria-label={`菜畦${i + 1}鬆土播種${cropById(seedPick)?.name ?? ""}`}
+                      onClick={() => sowPlot(i)}
+                      className="min-h-11 flex-1 rounded-full bg-sage px-2 text-sm font-bold text-white">
+                      種{cropById(seedPick)?.name}
+                    </button>
+                  ) : stage >= 5 ? (
+                    <button type="button" aria-label={`親手摘菜畦${i + 1}的${crop.name}`}
+                      onClick={() => harvestPlot(i)}
+                      className="min-h-11 flex-1 rounded-full bg-[#c94f72] px-2 text-sm font-bold text-white">
+                      親手摘{crop.name}
+                    </button>
+                  ) : (
+                    <>
+                      <button type="button" aria-label={`給菜畦${i + 1}澆水`} onClick={() => tendPlot(i, "water")}
+                        className="min-h-11 flex-1 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">澆水</button>
+                      <button type="button" aria-label={`給菜畦${i + 1}施肥，9 元`} onClick={() => tendPlot(i, "fertilize")}
+                        className="min-h-11 flex-1 rounded-full bg-white px-2 text-sm font-semibold">施肥 $9</button>
+                    </>
+                  )}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        <h3 className="mb-1.5 mt-3 text-sm font-bold">雞舍（{chickens.count} 隻雞{eggs > 0 ? ` · 雞窩有 ${eggs} 個蛋` : ""}）</h3>
+        <div className="flex flex-wrap gap-1.5">
+          <button type="button" aria-label="買小雞，45 元" onClick={() => buyChicken("chick")}
+            className="min-h-11 rounded-full bg-tile px-3.5 text-sm font-semibold">買小雞 $45</button>
+          <button type="button" aria-label="買母雞，85 元" onClick={() => buyChicken("hen")}
+            className="min-h-11 rounded-full bg-tile px-3.5 text-sm font-semibold">買母雞 $85</button>
+          <button type="button" aria-label="餵雞餵水，12 元" onClick={feedChickens}
+            className="min-h-11 rounded-full bg-sage-soft px-3.5 text-sm font-semibold text-sage-deep">餵食餵水 $12</button>
+          <button type="button" aria-label="去雞窩撿蛋" onClick={collectEggs}
+            className="min-h-11 rounded-full bg-[#e8a541] px-3.5 text-sm font-bold text-white">撿蛋{eggs > 0 ? `（${eggs}）` : ""}</button>
+        </div>
+        <h3 className="mb-1.5 mt-3 text-sm font-bold">籃子（{basket.items.length}）· 自己摘的</h3>
+        {basket.items.length === 0 ? (
+          <p className="text-[13px] text-dim">籃子空空的，種點東西，成熟了親手摘，或者去雞窩撿蛋。</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            {basket.items.map((item) => (
+              <div key={item.id} className="rounded-2xl bg-tile px-3 py-2.5">
+                <span className="block text-sm font-semibold">{item.name}</span>
+                <span className="block text-[13px] text-dim">
+                  新鮮度 {freshness(item)}% · 能賣 ${sellValue(item)}
+                </span>
+                <span className="mt-1.5 flex gap-1.5">
+                  <button type="button"
+                    aria-label={item.kind === "fruit" ? `吃${item.name}` : item.kind === "flower" ? `${item.name}插花瓶` : `${item.name}拿回廚房`}
+                    onClick={() => useBasketItem(item)}
+                    className="min-h-11 flex-1 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">
+                    {item.kind === "fruit" ? "直接吃" : item.kind === "flower" ? "插花瓶" : "回廚房"}
+                  </button>
+                  <button type="button" aria-label={`擺攤賣${item.name}`}
+                    onClick={() => sellBasketItem(item)}
+                    className="min-h-11 flex-1 rounded-full bg-sage px-2 text-sm font-bold text-white">賣</button>
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Section>
+    );
+  };
   type Act = { label: string; sub?: string; on?: boolean; run: () => void };
   const ACT = {
     tv: { label: "電視", run: () => openPanel("tv") },
@@ -2960,7 +4277,7 @@ export function App() {
           aside: place === "clinic" ? <Segments label="種類" options={[["care", "看病"], ["break", "歇會"]] as const} value={clinicPart} onChange={setClinicPart} /> : undefined,
           body: (
             <Picks>
-              {PLACE_ACTS[place].flatMap((act, i) => (act.step === "entry" || ((place === "market" || place === "gym") && act.step === "main") || act.step === "回家補貨"
+              {PLACE_ACTS[place].flatMap((act, i) => (act.step === "entry" || ["testHappy", "testSad", "ultrasoundResult", "classPractice"].includes(act.step) || ((place === "market" || place === "gym") && act.step === "main") || act.step === "回家補貨"
                 || (place === "clinic" && CLINIC_BREAK.has(act.step) !== (clinicPart === "break")) ? [] : [
                 <Pick key={act.step} icon={PLACE_ICON[act.label] ?? "star"} label={SHORT[act.label] ?? act.label.slice(0, 5)} aria={act.label} tint={place === "clinic" ? "body" : place === "market" ? "food" : "home"}
                   on={doing?.kind === "outing" && (place === "market" ? MARKET_STEPS[doing.step]?.label === act.step : place === "gym" ? (GYM_STEPS[doing.step]?.label ?? PLACE_ACTS.gym[doing.step]?.step) === act.step : doing.step === i)}
@@ -3007,14 +4324,17 @@ export function App() {
 
     outing: () => ({
       title: "去哪裡",
-      note: `錢包 ${moneyText(money)} · 去旅遊要 $120`,
+      note: `錢包 ${moneyText(money)} · 點地圖選地點和交通方式，旅遊有海邊山裡溫泉古鎮城市農場島嶼`,
       tall: out,
       body: (
         <>
           <Picks>
             {OUTINGS.map((o) => (
-              <Pick key={o.id} icon={PLACE_ICON[o.label] ?? "door"} label={o.label} sub={o.id === "travel" ? "$120" : undefined} tint={PLACE_TINT[o.id]}
-                on={out && doing?.kind === "outing" && doing.place === o.id} onClick={() => goOut(o.id)} />
+              <Pick key={o.id} icon={PLACE_ICON[o.label] ?? "door"} label={o.label}
+                sub={o.id === "travel" ? "選目的地" : o.id === "carshop" ? (activeVehicle ? vehicleName(activeVehicle) : "買車") : o.id === "garden" ? "種菜養雞" : undefined}
+                tint={PLACE_TINT[o.id]}
+                on={out && doing?.kind === "outing" && doing.place === o.id}
+                onClick={() => o.id === "travel" ? setTravelPicker((v) => !v) : goOut(o.id)} />
             ))}
           </Picks>
           <div className="mt-2 grid gap-1.5">
@@ -3036,10 +4356,30 @@ export function App() {
               </div>
             </div>
           )}
+          {mapSection()}
+          {travelPicker && (
+            <Section title="去旅遊 · 選目的地（每次天氣活動都不同）">
+              <div className="grid grid-cols-2 gap-2">
+                {DESTINATIONS.map((dest) => (
+                  <button key={dest.id} type="button" aria-label={`去${dest.label}旅遊，旅費 ${dest.fee} 元`}
+                    onClick={() => setPendingDest(dest.id)}
+                    className="rounded-2xl bg-tile px-3 py-2.5 text-left">
+                    <span className="block text-sm font-semibold">{dest.label} · 旅費 ${dest.fee}</span>
+                    <span className="block text-[13px] text-dim">{dest.blurb}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-[13px] text-dim">選好目的地在地圖下方選走路、坐車或開車；拍照打卡、買紀念品帶回家。</p>
+            </Section>
+          )}
+          {travelSection()}
+          {carshopSection()}
+          {gardenSection()}
           {shopSection()}
           {suppliesSection()}
           {estateSection()}
           {hospitalSection()}
+          {babyshopSection()}
           {out && doing?.kind === "outing" && doing.place === "tcm" && tcmSection()}
         </>
       ),
@@ -3074,6 +4414,13 @@ export function App() {
               <Tile label="看家裡" onClick={() => openPanel("rooms")} />
             </Grid>
             <p className="mt-2 text-[13px] text-dim">現在住所：{residenceName}{residence.owned.length > 0 ? `（名下 ${residence.owned.length} 間房，去地產商切換住所）` : ""}</p>
+            <p className="mt-1 text-[13px] text-dim">
+              {activeVehicle
+                ? `座駕：${vehicleName(activeVehicle)} 車牌 ${activeVehicle.plate} · ${energyLabel(activeVehicle)} ${Math.round(activeVehicle.energy)}% · 清潔 ${Math.round(activeVehicle.clean)}%，停在家門口`
+                : "還沒有車，去車行買轎車、SUV、小電車或電瓶車"}
+              {souvenirs.items.length > 0 ? ` · 紀念品收藏 ${souvenirs.items.length} 件` : ""}
+              {` · 後花園 ${gardenState.plots.filter((p) => p.crop).length}/6 畦種著，籃子 ${basket.items.length} 件，雞 ${chickens.count} 隻`}
+            </p>
           </div>
         </>
       ),
@@ -4304,7 +5651,7 @@ export function App() {
         onHouse={seeHouse}
       />
       <VersionBadge />
-      {dirtyCount > 16 && panel !== "laundry" && (
+      {dirtyCount >= 10 && panel !== "laundry" && (
         <button type="button" aria-label={`髒衣籃 ${dirtyCount} 件，堆滿了，打開洗衣機`}
           onClick={() => openPanel("laundry")}
           className="glass home-notice absolute left-3 z-20 flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-[14px] font-bold text-coral">
@@ -4317,6 +5664,12 @@ export function App() {
           className="glass absolute home-libie right-3 z-20 flex min-h-11 items-center gap-1.5 rounded-full px-4 text-[14px] font-bold text-ink">
           拍照打卡
         </button>
+      )}
+      {speechLine && (
+        <p key={speechLine.id} role="status"
+          className="libie-bubble glass pointer-events-none absolute home-libie left-1/2 z-20 w-max max-w-[86vw] -translate-x-1/2 rounded-2xl px-3.5 py-2 text-center text-[14px] font-semibold text-ink">
+          <span style={{ color: speechLine.color }}>{speechLine.speaker}：</span>{speechLine.text}
+        </p>
       )}
       {fanLine && (
         <p key={fanLine.id} role="status"

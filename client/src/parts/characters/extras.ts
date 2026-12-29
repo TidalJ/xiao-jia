@@ -1,7 +1,7 @@
 /* Background people for the outing places and the park, on the same skeleton, poses and actions as 小團 and 小鼠.
    buildExtra("doctor", { seed: 3 }) always gives the same doctor; seeds next to each other never look alike. */
 import * as THREE from "three";
-import { handParts } from "./body";
+import { bellyGeometry, handParts } from "./body";
 import { headSdf, onFace, skull, type Face } from "./head";
 import { cuffs, shoeSkin, armSkin, bare, band, calfSkin, collar, cord, ctx, drape, front, lift, neckRing, onTop, reach, sewn, shirt, tone, trousers, twin, type Ctx, type Dressed, type Top, type Wear } from "./outfits";
 import { buildPerson, type Person } from "./people";
@@ -11,7 +11,7 @@ import type { PersonCharacter, PoseOptions, PersonPose, WorldAnchor } from "./ty
 
 export const EXTRA_KINDS = ["officeColleague", "receptionist", "doctor", "nurse", "patient", "policeOfficer", "paramedic", "cashier", "shopper", "lifeguard", "swimmer", "yogaTeacher", "gymMember", "beachVisitor", "child"] as const;
 export type ExtraKind = (typeof EXTRA_KINDS)[number];
-export interface ExtraOptions { /** same seed, same person */ seed?: number; /** tuan = broader, shu = slimmer */ build?: "tuan" | "shu"; skin?: string; hair?: string; phase?: number }
+export interface ExtraOptions { /** same seed, same person */ seed?: number; /** tuan = broader, shu = slimmer */ build?: "tuan" | "shu"; skin?: string; hair?: string; phase?: number; /** a pregnant mother: the bump is part of her silhouette, in her top's colour */ pregnant?: boolean }
 
 /* any wording the places may use */
 const ALIAS: [RegExp, ExtraKind][] = [
@@ -359,6 +359,24 @@ let count = 0;
 export function buildExtra(name: ExtraKind | (string & {}), o: ExtraOptions = {}): PersonCharacter {
   const kind = extraKind(name), seed = o.seed ?? count++, p = person(kind, seed, o), face = lightFace(p.look); if (kind === "child") { face.group.scale.setScalar(1.12); face.group.position.y = 0.018; }
   const who = buildPerson(p.build, { clothes: (_w: Wear): Dressed => ({ parts: p.clothes, hat: false }), head: () => p.head.map(copy), face, noTag: true, pick: `extra:${kind}`, phase: o.phase ?? ((seed * 0.77) % 5) + 0.4, weight: p.build === "tuan" ? 70 - ((seed * 3) % 7) : 54 - ((seed * 3) % 6) });
+  if (o.pregnant) {
+    /* The bump is not a ball held in front: a tall ellipsoid whose centre
+       sits inside the torso, so only its front cap shows and the waist,
+       back and chest lines run into it without a seam. Its colour is the
+       mother's own top (the patient palette, picked by the same seed),
+       so the cloth reads as stretched over the belly. She is seated
+       (waiting room / classroom), hips on the seat, waist above it. */
+    const belly = new THREE.Mesh(
+      bellyGeometry(),
+      new THREE.MeshStandardMaterial({ color: pick(["#b9d3e4", "#c5dcc6", "#d9cbe6"], seed), roughness: 0.9 }),
+    );
+    // centre in the lower abdomen, below the navel; the egg shape
+    // tapers up into the chest with no seam (see bellyGeometry)
+    belly.scale.set(0.124, 0.142, 0.166);
+    belly.position.set(0, 0.595, 0.014);
+    belly.rotation.x = 0.05;
+    who.root.add(belly);
+  }
   // heights differ a little; children are clearly smaller. Everything given in world units is converted here.
   const size = sizeOf(kind, seed); who.root.scale.setScalar(size); if (size !== 1) scaled(who, size);
   return who;

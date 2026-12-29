@@ -16,6 +16,9 @@ export interface PhoneEvent {
   kind: "ringing" | "talking" | "ended" | "voice-play" | "voice-send" | "photo";
   name: string;
   video?: boolean;
+  /** Who dialled and who is being called, so labels never swap them. */
+  caller?: string;
+  callee?: string;
 }
 export type PhoneEventHandler = (event: PhoneEvent) => void;
 
@@ -229,9 +232,12 @@ function MessageList({ contact, msgs, owner, face = false, onPhoneEvent }: { con
 function CallOverlay({ contact, owner, video, onClose, onPhoneEvent }: {
   contact: Contact; owner: PhoneOwner; video: boolean; onClose: () => void; onPhoneEvent?: PhoneEventHandler;
 }) {
-  // State machine: ringing (incoming, no talking yet) -> talking only after
-  // answering; reject or 20s without answering -> missed call.
+  // Direction: the owner of this phone dialled. This phone shows
+  // 「正在呼叫對方」; the callee's phone (the small card) shows
+  // 「{caller}給你打電話，接不接」. Answering there starts talking;
+  // rejecting or 20s unanswered is a missed call on the CALLEE's phone.
   const [phase, setPhase] = useState<"ringing" | "talking" | "missed">("ringing");
+  const calleeOwner: PhoneOwner | null = contact.id === "partner-tuan" ? "tuan" : contact.id === "partner-shu" ? "shu" : null;
   const [secs, setSecs] = useState(0);
   const [muted, setMuted] = useState(false);
   const [speaker, setSpeaker] = useState(true);
@@ -250,20 +256,20 @@ function CallOverlay({ contact, owner, video, onClose, onPhoneEvent }: {
   const lineIndex = connected ? Math.floor(secs / 4) % script.length : -1;
   const current = connected ? script[lineIndex]! : null;
   const line = phase === "missed"
-    ? `未接來電：${contact.name}的${video ? "視頻" : "語音"}通話沒有接聽`
-    : current ? `${current.who}：${current.text}` : `微信來電：${contact.name}正在呼叫${me}……`;
+    ? `${contact.name}沒有接聽，未接來電記在${contact.name}的手機上`
+    : current ? `${current.who}：${current.text}` : `${me}正在呼叫${contact.name}，等${contact.name}接聽……`;
   const mm = String(Math.floor(secs / 60)).padStart(2, "0");
   const ss = String(secs % 60).padStart(2, "0");
 
   useEffect(() => {
     unlockAudio();
     stopSpeech(); // nothing talks before the call is answered
-    onPhoneEvent?.({ kind: "ringing", name: contact.name, video });
+    onPhoneEvent?.({ kind: "ringing", name: contact.name, video, caller: me, callee: contact.name });
     const stopRing = startRingtone();
     ringStopRef.current = stopRing;
     const timeout = window.setTimeout(() => {
       stopRing();
-      setPhase((p) => { if (p === "ringing") void api.recordMissedCall({ contact: contact.name, kind: video ? "video" : "voice", owner }).catch(() => {}); return p === "ringing" ? "missed" : p; });
+      setPhase((p) => { if (p === "ringing") void api.recordMissedCall({ contact: me, kind: video ? "video" : "voice", owner: calleeOwner ?? owner }).catch(() => {}); return p === "ringing" ? "missed" : p; });
       onPhoneEvent?.({ kind: "ended", name: contact.name, video });
     }, 20_000);
     return () => { stopRing(); window.clearTimeout(timeout); };
@@ -293,7 +299,7 @@ function CallOverlay({ contact, owner, video, onClose, onPhoneEvent }: {
   const reject = () => {
     ringStopRef.current?.();
     playHangupBeep();
-    void api.recordMissedCall({ contact: contact.name, kind: video ? "video" : "voice", owner }).catch(() => {});
+    void api.recordMissedCall({ contact: me, kind: video ? "video" : "voice", owner: calleeOwner ?? owner }).catch(() => {});
     setPhase("missed");
     onPhoneEvent?.({ kind: "ended", name: contact.name, video });
   };
@@ -313,8 +319,8 @@ function CallOverlay({ contact, owner, video, onClose, onPhoneEvent }: {
         </span>
         <p className="text-[20px] font-bold">{contact.name}</p>
         <p role="status" className="text-[14px] opacity-90">
-          {phase === "ringing" ? `微信${video ? "視頻" : "語音"}來電，${me}的手機響鈴中…`
-            : phase === "missed" ? `未接來電（記在${me}的手機上）`
+          {phase === "ringing" ? `正在呼叫${contact.name}（微信${video ? "視頻" : "語音"}）…`
+            : phase === "missed" ? `${contact.name}未接聽 · 未接來電記在${contact.name}手機`
             : `通話中 ${mm}:${ss}`}
         </p>
         {phase === "ringing" && (
@@ -344,25 +350,35 @@ function CallOverlay({ contact, owner, video, onClose, onPhoneEvent }: {
         </div>
       )}
       {phase === "ringing" ? (
-        <div className="mt-auto flex items-end gap-12 pb-1">
-          <div className="flex flex-col items-center gap-1.5">
-            <button type="button" aria-label="拒絕接聽" onClick={reject}
-              className="flex h-16 w-16 items-center justify-center rounded-full bg-[#d5553f]">
-              <span className="rotate-[135deg]"><Icon name="phoneCall" size={28} /></span>
-            </button>
-            <span className="text-[13px]">拒絕</span>
+        <div className="mt-auto flex w-full flex-col items-center gap-3 pb-1">
+          {/* the callee's phone: only there does it say 接不接 */}
+          <div className="w-full max-w-[320px] rounded-[16px] bg-white/12 px-4 py-3 text-center" role="status"
+            aria-label={`${contact.name}的手機來電`}>
+            <p className="text-[13px] opacity-80">{contact.name}的手機響鈴中</p>
+            <p className="text-[16px] font-bold">{me}給你打電話，接不接？</p>
+            <div className="mt-2 flex justify-center gap-8">
+              <div className="flex flex-col items-center gap-1">
+                <button type="button" aria-label={`${contact.name}拒絕接聽`} onClick={reject}
+                  className="flex h-14 w-14 items-center justify-center rounded-full bg-[#d5553f]">
+                  <span className="rotate-[135deg]"><Icon name="phoneCall" size={24} /></span>
+                </button>
+                <span className="text-[12px]">拒絕</span>
+              </div>
+              <div className="flex flex-col items-center gap-1">
+                <button type="button" aria-label={`${contact.name}接聽電話`} onClick={answer}
+                  className="flex h-14 w-14 items-center justify-center rounded-full bg-sage">
+                  <span className="phone-ringing"><Icon name="phoneCall" size={24} /></span>
+                </button>
+                <span className="text-[12px]">接聽</span>
+              </div>
+            </div>
           </div>
-          <div className="flex flex-col items-center gap-1.5">
-            <button type="button" aria-label="接聽電話" onClick={answer}
-              className="flex h-16 w-16 items-center justify-center rounded-full bg-sage">
-              <span className="phone-ringing"><Icon name="phoneCall" size={28} /></span>
-            </button>
-            <span className="text-[13px]">接聽</span>
-          </div>
+          <button type="button" aria-label={`取消呼叫${contact.name}`} onClick={reject}
+            className="press rounded-full bg-white/20 px-6 py-2.5 text-[14px] font-semibold">取消呼叫</button>
         </div>
       ) : phase === "missed" ? (
         <div className="mt-auto flex items-end gap-8 pb-1">
-          <button type="button" aria-label="回撥電話" onClick={() => { ringStopRef.current = startRingtone(); setPhase("ringing"); setSecs(0); onPhoneEvent?.({ kind: "ringing", name: contact.name, video }); }}
+          <button type="button" aria-label={`再次呼叫${contact.name}`} onClick={() => { ringStopRef.current = startRingtone(); setPhase("ringing"); setSecs(0); onPhoneEvent?.({ kind: "ringing", name: contact.name, video, caller: me, callee: contact.name }); }}
             className="press h-12 rounded-full bg-sage px-7 text-[16px] font-bold">回撥</button>
           <button type="button" aria-label="關閉未接來電" onClick={onClose}
             className="press h-12 rounded-full bg-white/20 px-7 text-[16px] font-bold">關閉</button>

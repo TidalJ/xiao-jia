@@ -47,6 +47,24 @@ export const homeState = sqliteTable("home_state", {
   tvChannel: integer("tv_channel").notNull().default(0),
   tvDate: text("tv_date").notNull().default(""),
   tvSeconds: integer("tv_seconds").notNull().default(0),
+  /* 小鼠's pregnancy and the baby, shared so both phones see the same
+     test result, the same belly and the same baby at the same age.
+     preg_updated_at (epoch ms) decides whose write is newer. */
+  pregStage: text("preg_stage").notNull().default("none"),
+  pregWeeks: integer("preg_weeks").notNull().default(0),
+  pregGender: text("preg_gender").notNull().default("girl"),
+  pregGenderRevealed: integer("preg_gender_revealed").notNull().default(0),
+  pregPersonality: text("preg_personality").notNull().default(""),
+  pregCheckups: integer("preg_checkups").notNull().default(0),
+  pregUltrasoundDone: integer("preg_ultrasound_done").notNull().default(0),
+  pregClassDone: integer("preg_class_done").notNull().default(0),
+  pregBornAt: integer("preg_born_at").notNull().default(0),
+  pregTestAttempts: integer("preg_test_attempts").notNull().default(0),
+  pregLastTest: text("preg_last_test").notNull().default(""),
+  pregLastTestAt: integer("preg_last_test_at").notNull().default(0),
+  babyAgeMonths: real("baby_age_months").notNull().default(0),
+  babyAgeAt: integer("baby_age_at").notNull().default(0),
+  pregUpdatedAt: integer("preg_updated_at").notNull().default(0),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
