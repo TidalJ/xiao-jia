@@ -211,7 +211,7 @@ export function buildGarden(): GardenPlace {
         { at: [-0.16 + (i % 3) * 0.16, 0.55, -0.1 + Math.floor(i / 3) * 0.18], scale: [0.85, 1.1, 0.85], shadow: false });
   };
   const tick = (t: number) => {
-    hens.forEach((hen, i) => {
+    hens.forEach((hen) => {
       if (!hen.visible) return;
       const ph = hen.userData.phase as number;
       const cx = 6.7 + Math.sin(t * 0.14 + ph) * 1.9;
