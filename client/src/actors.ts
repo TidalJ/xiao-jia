@@ -11,6 +11,8 @@ import { buildVehicle, childSeat, type CarShape } from "./parts/car/carModel";
 import { vehicleModel, type Garage } from "./vehicles";
 import { bellyGeometry } from "./parts/characters/body";
 import { buildExtra } from "./parts/characters/extras";
+import { buildBaby, type BabyFigure } from "./parts/characters/baby";
+import { yuesaoById } from "./yuesao";
 import { isInfluencer } from "./xhs";
 import { babyStage, bellyScale, getPregnancyVisual, personalityById } from "./pregnancy";
 import { effectsLayer, type Effect, type EffectPool } from "./parts/effects/effects";
@@ -1739,8 +1741,18 @@ export class Actors {
   /** The baby in its crib (home, or the hospital nursery), behaving by personality. */
   readonly baby: THREE.Group;
   private readonly crib: THREE.Group;
-  private readonly babyBody: THREE.Group;
-  private readonly babyBlanket: THREE.MeshStandardMaterial;
+  private readonly babyFigure: BabyFigure;
+  /** The baby in 小鼠's arms (discharge day, held properly). */
+  private readonly heldBaby: BabyFigure;
+  /** The 月嫂: interviewing in the living room, or hired and looking
+      after 小鼠 and the baby around the home. */
+  readonly yuesao = new THREE.Group();
+  private yuesaoChar: PersonCharacter | null = null;
+  private yuesaoId = "";
+  private yuesaoMover: Mover | null = null;
+  private yuesaoTask = 0;
+  private yuesaoTaskT = 0;
+  private yuesaoCheckT = 0;
   /** The growing child: sits, crawls, stands, toddles, then walks and
       talks. Height, clothes and hair change with age; the parents do not. */
   private readonly child: THREE.Group;
@@ -1759,6 +1771,7 @@ export class Actors {
   private readonly babyBottle: THREE.Group;
   private readonly stroller: THREE.Group;
   private babyT = 0;
+  private babyMoodUntil = 0;
   private photoPoseUntil = 0;
   /** Their vehicle: parked at the front door at home, parked by the
       entrance while they are out, and driven in with both of them
@@ -1812,19 +1825,18 @@ export class Actors {
       leg.position.set(lx, 0.12, lz);
       this.crib.add(leg);
     }
-    this.babyBody = new THREE.Group();
-    this.babyBody.position.y = 0.66;
-    this.babyBlanket = new THREE.MeshStandardMaterial({ color: "#e8a0a8", roughness: 0.95 });
-    const blanket = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.17, 0.64), this.babyBlanket);
-    blanket.position.set(0, 0.08, 0.06);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 16, 12),
-      new THREE.MeshStandardMaterial({ color: "#ffd9b8", roughness: 0.8 }));
-    head.position.set(0, 0.17, -0.33);
-    const hat = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 10), this.babyBlanket);
-    hat.position.set(0, 0.22, -0.35);
-    hat.scale.set(1, 0.72, 1);
-    this.babyBody.add(blanket, head, hat);
-    this.crib.add(this.babyBody);
+    // the newborn: cute face, waving arms, kicking legs, breathing,
+    // sleeping / awake / crying by personality and its own clock
+    this.babyFigure = buildBaby({ blanket: "#e8a0a8", seed: 7 });
+    this.babyFigure.group.position.set(0, 0.64, 0.02);
+    this.crib.add(this.babyFigure.group);
+    // the same baby held in 小鼠's arms, head supported, close to her chest
+    this.heldBaby = buildBaby({ blanket: "#e8a0a8", seed: 7 });
+    this.heldBaby.group.scale.setScalar(0.78);
+    this.heldBaby.group.position.set(0.02, 0.9, 0.24);
+    this.heldBaby.group.rotation.set(-0.15, Math.PI / 2, 0.42);
+    this.heldBaby.group.visible = false;
+    this.shu.char.root.add(this.heldBaby.group);
     /* The growing child, built once at unit height and scaled/posed by
        age: round head, chubby body in clothes that change colour by
        stage, arms and legs that crawl, toddle and then walk. */
@@ -1854,9 +1866,26 @@ export class Actors {
       eye.position.set(sd * 0.055, 0.01, 0.145);
       const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), cheekMat);
       cheek.position.set(sd * 0.095, -0.045, 0.12); cheek.scale.set(1, 0.7, 0.5);
-      this.childHead.add(eye, cheek);
+      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.006, 6, 6),
+        new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.3 }));
+      glint.position.set(sd * 0.05, 0.02, 0.158);
+      const brow = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.0035, 6, 12, Math.PI * 0.8),
+        new THREE.MeshStandardMaterial({ color: "#4a3220", roughness: 0.9 }));
+      brow.position.set(sd * 0.055, 0.045, 0.145); brow.rotation.z = Math.PI * 0.1;
+      this.childHead.add(eye, cheek, glint, brow);
+      for (let l = 0; l < 3; l++) {
+        const lash = new THREE.Mesh(new THREE.CylinderGeometry(0.0025, 0.0014, 0.02, 5), eyeMat);
+        lash.position.set(sd * (0.068 + l * 0.005), 0.022 - l * 0.006, 0.148);
+        lash.rotation.z = sd * (0.9 - l * 0.35);
+        this.childHead.add(lash);
+      }
     }
-    this.childHead.add(childFace, this.childHair, this.childHat);
+    const childMouth = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0045, 6, 14, Math.PI),
+      new THREE.MeshStandardMaterial({ color: "#c96a72", roughness: 0.7 }));
+    childMouth.position.set(0, -0.045, 0.148); childMouth.rotation.z = Math.PI;
+    const childNose = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 8), skinMat);
+    childNose.position.set(0, -0.015, 0.155);
+    this.childHead.add(childFace, this.childHair, this.childHat, childMouth, childNose);
     this.childBody.add(this.childHead);
     const limb = (mat: THREE.MeshStandardMaterial, r: number, len: number) => {
       const g = new THREE.Group();
@@ -1924,7 +1953,12 @@ export class Actors {
         const d = (e as CustomEvent).detail as { shape: CarShape; color: string; baby: boolean; at: [number, number] };
         this.startDrive(d.shape, d.color, d.baby, d.at);
       });
-      window.addEventListener("trunk-open", (e) => {
+      window.addEventListener("baby-mood", (e) => {
+      const mood = (e as CustomEvent<string>).detail as "sleep" | "awake" | "cry";
+      this.babyFigure.setMood(mood); this.heldBaby.setMood(mood);
+      this.babyMoodUntil = performance.now() + 9000;
+    });
+    window.addEventListener("trunk-open", (e) => {
         const open = (e as CustomEvent).detail as boolean;
         const trunk = this.vehicleMesh?.getObjectByName("mv-trunk");
         if (trunk) trunk.rotation.x = open ? -0.95 : 0;
@@ -2244,6 +2278,82 @@ export class Actors {
     }
     this.updatePregnancy(dt);
     this.updateVehicle(dt);
+    this.updateYuesao(dt);
+  }
+
+  /** The 月嫂 at home: a candidate standing in the living room for
+      her interview, or the hired 月嫂 moving between the kitchen
+      (月子餐）, the crib (holding / soothing / nappies) and 小鼠.
+      State comes from localStorage, written by the interview panel. */
+  private updateYuesao(dt: number): void {
+    this.yuesaoCheckT -= dt;
+    if (this.yuesaoCheckT <= 0) {
+      this.yuesaoCheckT = 0.6;
+      let want = "";
+      try {
+        const st = JSON.parse(localStorage.getItem("home-yuesao") ?? "{}") as { hiredId?: string; interviewId?: string };
+        want = st.interviewId || st.hiredId || "";
+      } catch { want = ""; }
+      const atHome = this.people.some((p) => p.area === "home");
+      if (!atHome) want = "";
+      if (want !== this.yuesaoId) {
+        this.yuesaoId = want;
+        if (this.yuesaoChar) { this.yuesao.remove(this.yuesaoChar.root); this.yuesaoChar = null; }
+        const cand = yuesaoById(want);
+        if (cand) {
+          this.yuesaoChar = buildExtra("nurse", { seed: cand.seed, build: "shu" });
+          this.yuesaoChar.nameTag.visible = false;
+          this.yuesaoChar.setExpression("smile");
+          this.yuesaoChar.root.position.set(0.8, 0, -1.2); // living room
+          this.yuesaoChar.root.rotation.y = Math.PI;
+          this.yuesao.add(this.yuesaoChar.root);
+          this.yuesaoMover = new Mover(this.yuesaoChar.root.position, this.world.area("home").nav);
+          this.yuesaoTask = 0; this.yuesaoTaskT = 0;
+        }
+      }
+    }
+    const char = this.yuesaoChar;
+    if (!char || !this.yuesaoMover) return;
+    let hired = false;
+    try {
+      const st = JSON.parse(localStorage.getItem("home-yuesao") ?? "{}") as { hiredId?: string; interviewId?: string };
+      hired = !st.interviewId && st.hiredId === this.yuesaoId;
+    } catch { hired = false; }
+    if (!hired) { // interview: stand facing the couple, answer questions
+      char.setPose("stand");
+      char.setAction("talk");
+      char.root.rotation.y = Math.PI + Math.sin(this.clock * 0.6) * 0.15;
+      char.update(dt, 0, char.root.rotation.y);
+      return;
+    }
+    /* Hired: a round of care — cook 月子餐 in the kitchen, hold and
+       soothe the baby by the crib, change nappies, bring food to 小鼠. */
+    const tasks: { at: Point; facing: number; action: PersonAction; secs: number }[] = [
+      { at: [0.2, 5.2], facing: 0, action: "stir", secs: 14 },        // kitchen: 月子餐
+      { at: [-13.2, -1.6], facing: -Math.PI / 2, action: "holdBaby", secs: 14 }, // by the crib
+      { at: [-13.2, -2.7], facing: -Math.PI / 2, action: "press", secs: 10 },    // nappy change
+      { at: [1.6, -1.4], facing: Math.PI, action: "serve", secs: 10 },           // bring food out
+    ];
+    const task = tasks[this.yuesaoTask % tasks.length]!;
+    this.yuesaoTaskT += dt;
+    if (!this.yuesaoMover.moving && Math.hypot(char.root.position.x - task.at[0], char.root.position.z - task.at[1]) > 0.35) {
+      const nav = this.world.area("home").nav;
+      const from: Point = [char.root.position.x, char.root.position.z];
+      const path = this.world.route(nav, from, nav.nearestOpen(task.at) ?? task.at) ?? [task.at];
+      this.yuesaoMover.start(path, 1.25);
+    }
+    if (this.yuesaoMover.moving) {
+      char.setPose("stand");
+      char.setAction(null);
+      this.yuesaoMover.step(dt, []);
+      char.root.rotation.y = this.yuesaoMover.heading;
+    } else {
+      char.setPose("stand");
+      char.setAction(task.action);
+      char.root.rotation.y = task.facing;
+      if (this.yuesaoTaskT > task.secs) { this.yuesaoTask += 1; this.yuesaoTaskT = 0; }
+    }
+    char.update(dt, this.yuesaoMover.moving ? this.yuesaoMover.speed : 0, char.root.rotation.y);
   }
 
   /** Where the vehicle parks: home front door, or the place entrance. */
@@ -2412,29 +2522,35 @@ export class Actors {
     const months = v.babyMonths;
     const stage = babyStage(months);
     const girl = v.gender === "girl";
-    this.babyBlanket.color.set(girl ? "#e8a0a8" : "#a9cbd9");
+    this.babyFigure.setBlanket(girl ? "#e8a0a8" : "#a9cbd9");
+    this.heldBaby.setBlanket(girl ? "#e8a0a8" : "#a9cbd9");
     const atHospital = this.people.some((p) => p.area === "hospital");
-    if (atHospital) this.baby.position.set(1300 + 8.7, 0.18, -4.25);
-    else this.baby.position.set(-14.2, 0, -2.1);
+    const hourNow = new Date().getHours();
+    const dayHome = hourNow >= 7 && hourNow < 22;
+    // at home the baby is where the family is: living room by day, crib at night — never vanished
+    if (atHospital) { this.baby.position.set(1300 + 8.7, 0.18, -4.25); this.baby.rotation.y = 0; }
+    else if (dayHome) { this.baby.position.set(3.4, 0, -3.1); this.baby.rotation.y = 0.5; }
+    else { this.baby.position.set(-14.2, 0, -2.1); this.baby.rotation.y = 0; }
     this.babyT += dt;
     const pers = personalityById(v.personality);
     const t = this.babyT;
-    const calm = 1 - pers.sleep * 0.75;
     // 母嬰店 things at home are actually there and used
     const items = v.babyItems;
     this.babyToy.visible = items.some((id) => id.includes("toy") || id.includes("ball") || id.includes("teddy") || id.includes("blocks"));
     this.babyBottle.visible = items.some((id) => id.includes("bottle"));
     this.stroller.visible = items.some((id) => id.includes("stroller"));
+    // held in arms on discharge day (App sets the flag), not in the crib
+    let held = false;
+    try { held = localStorage.getItem("home-held-baby") === "1"; } catch { held = false; }
+    this.heldBaby.group.visible = held && months < 6;
+    if (this.heldBaby.group.visible) this.heldBaby.tick(t);
     if (months < 3) {
       // Newborn in the crib, kicking / crying / laughing by personality.
       this.crib.visible = true;
       this.child.visible = false;
-      const kick = Math.sin(t * (2 + pers.kick * 5)) * 0.14 * pers.kick;
-      const cryShake = pers.cry > 0.5 && Math.sin(t * 0.7) > 0.55 ? Math.sin(t * 26) * 0.02 : 0;
-      const laughBob = pers.laugh > 0.7 && Math.sin(t * 0.9 + 2) > 0.4 ? Math.abs(Math.sin(t * 7)) * 0.045 : 0;
-      this.babyBody.rotation.z = kick * calm + cryShake;
-      this.babyBody.rotation.x = Math.sin(t * (1.5 + pers.kick * 3)) * 0.07 * pers.kick * calm;
-      this.babyBody.position.y = 0.66 + laughBob + Math.sin(t * 2.2) * 0.008 * calm;
+      this.babyFigure.group.visible = !this.heldBaby.group.visible;
+      if (performance.now() > this.babyMoodUntil) this.babyFigure.setMood(pers.sleep > 0.7 ? "sleep" : pers.cry > 0.6 && Math.sin(t * 0.35) > 0.45 ? "cry" : null);
+      this.babyFigure.tick(t * (0.8 + pers.kick * 0.5));
       return;
     }
     /* Sitting and older: the child figure, sized by age, in clothes

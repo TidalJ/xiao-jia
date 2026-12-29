@@ -382,6 +382,10 @@ export function createTaps(view: TapView): Taps {
         const h = caster.intersectObjects(p.char.pickTargets, false)[0];
         if (h) alive(h.distance, 0.27, p.pos, { kind: "person", who: p.who });
       }
+      if (actors.baby.visible && (view.area === "home" || view.area === "hospital")) {
+        const h = caster.intersectObject(actors.baby, true)[0];
+        if (h) alive(h.distance, 0.3, actors.baby.position, { kind: "baby" });
+      }
       if (view.area === "home") {
         const h = caster.intersectObjects(actors.cat.char.pickTargets, false)[0];
         const before = who as Found | null;
@@ -496,6 +500,10 @@ export function createTaps(view: TapView): Taps {
           p.char.headTop(v).y += 0.08;
           return spot();
         }
+        case "baby":
+          if (!actors || !actors.baby.visible) return null;
+          v.copy(actors.baby.position); v.y += 0.95;
+          return spot();
         case "cat":
           if (!actors || area !== "home") return null;
           actors.cat.char.headTop(v).y += 0.08;
