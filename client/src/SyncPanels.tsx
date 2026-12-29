@@ -564,17 +564,23 @@ function priceLabel(cents: number, currency: string): string {
   return `${symbol}${(cents / 100).toFixed(2)}`;
 }
 
-/** Steam's official capsule art for a game, built from its appId. */
+/** Steam's official capsule art for a game, built from its appId.
+    Newer games keep art under a hashed folder, so this built address
+    is only a fallback — the server row carries the real one. */
 function capsuleUrl(appId: number): string {
   return `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/capsule_616x353.jpg`;
 }
+function headerUrl(appId: number): string {
+  return `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`;
+}
 
 /* Unreleased titles never belong on the deals board, whatever a stale
-   server row says: ACE COMBAT 8 (2288340) is not out yet. */
-const UNRELEASED_APP_IDS = new Set([2288340]);
+   server row says: ACE COMBAT 8 (2288340) and Forza Horizon 6
+   (2483190, pre-purchase discount only) are not out yet. */
+const UNRELEASED_APP_IDS = new Set([2288340, 2483190]);
 /* Unreleased yearly titles (EA Sports FC 27 and friends) also stay off
    the board even when a stale row carries no known appId yet. */
-const UNRELEASED_NAME = /\bFC\s*27\b|FC27|ACE COMBAT 8/i;
+const UNRELEASED_NAME = /\bFC\s*27\b|FC27|ACE COMBAT 8|Forza Horizon 6/i;
 
 type Deal = SyncData["deals"][number];
 
@@ -582,7 +588,12 @@ type Deal = SyncData["deals"][number];
     game, and if the capsule cannot load the placeholder shows instead
     of a blank box. */
 function GameCover({ deal }: { deal: Deal }) {
-  const [failed, setFailed] = useState(false);
+  const sources = [...new Set(
+    [deal.image, deal.imageUrl, capsuleUrl(deal.appId), headerUrl(deal.appId)]
+      .filter((src): src is string => !!src),
+  )];
+  const [sourceIndex, setSourceIndex] = useState(0);
+  const src = sources[sourceIndex];
   return (
     <span className="relative block aspect-[460/215] w-full overflow-hidden">
       <span
@@ -609,15 +620,18 @@ function GameCover({ deal }: { deal: Deal }) {
           {`Steam 封面佔位 · -${deal.discountPercent}%`}
         </span>
       </span>
-      {!failed && (
+      {src && (
         <img
-          src={deal.image ?? (deal.imageUrl || capsuleUrl(deal.appId))}
+          key={src}
+          src={src}
           alt={deal.name}
           className="absolute inset-0 h-full w-full object-cover"
           loading="lazy"
           referrerPolicy="no-referrer"
-          onError={() => setFailed(true)}
-          onLoad={(e) => { if (e.currentTarget.naturalWidth < 10) setFailed(true); }}
+          onError={() => setSourceIndex((index) => index + 1)}
+          onLoad={(e) => {
+            if (e.currentTarget.naturalWidth < 10) setSourceIndex((index) => index + 1);
+          }}
         />
       )}
     </span>
@@ -706,7 +720,7 @@ export function GameDealsPanel({
                     citation_id: `steam-${deal.appId}`,
                     url: deal.storeUrl,
                     name: deal.name,
-                    image_url: capsuleUrl(deal.appId),
+                    image_url: deal.imageUrl || capsuleUrl(deal.appId),
                     retailer_name: "Steam",
                     price: priceLabel(deal.originalPriceCents, deal.currency),
                     sale_price: priceLabel(deal.finalPriceCents, deal.currency),

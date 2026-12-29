@@ -5,16 +5,16 @@
      497  bunfig.toml
      361  client/build.mjs
     4399  client/index.html
-  345403  client/src/App.tsx
-   88531  client/src/HomeUI.tsx
+  345992  client/src/App.tsx
+   88615  client/src/HomeUI.tsx
    73364  client/src/House3D.tsx
-   31284  client/src/SyncPanels.tsx
+   31899  client/src/SyncPanels.tsx
    50999  client/src/WeChat.tsx
   139920  client/src/actors.ts
      935  client/src/api.ts
     7715  client/src/babyshop.ts
     6269  client/src/buttonIcons.ts
-   28711  client/src/camera.ts
+   28777  client/src/camera.ts
    11120  client/src/capture.ts
    19663  client/src/catActor.ts
    20556  client/src/clearing.ts
@@ -292,7 +292,7 @@
      649  fixtures/game-deals.example.json
      628  fixtures/weekly-recipes.example.json
     1213  package.json
-   62311  server/src/actions.ts
+   66963  server/src/actions.ts
     6691  server/src/schema.ts
      343  server/tsconfig.json
      362  space.json

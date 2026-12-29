@@ -868,12 +868,12 @@ export const Actions = {
         originalPriceCents: row.originalPriceCents,
         finalPriceCents: row.finalPriceCents,
         currency: row.currency,
-        // Capsule art is not stored, served or linked: a cover with a gun
-        // pointed at the viewer (Red Dead Redemption II) was rejected by
-        // the image content check. Old rows may still carry its URL, so
-        // never hand it out again.
+        // No capsule art is stored as a blob (a stored cover once
+        // blocked sharing the home); imageUrl is Steam's own capsule
+        // address from the store API, which the client renders with a
+        // constructed-address fallback for older rows.
         image: null,
-        imageUrl: "",
+        imageUrl: row.imageUrl,
         storeUrl: row.storeUrl,
         discountExpiration: row.discountExpiration,
         coop: row.coop === 1,
@@ -1282,26 +1282,98 @@ export const Actions = {
             expirationById.set(item.id, item.discount_expiration * 1000);
           }
         }
-        try {
-          const search = await fetch(
-            "https://store.steampowered.com/search/results/?query&start=0&count=30&specials=1&cc=au&l=zh-tw&infinite=1&category3=9",
-            { headers: { accept: "application/json", "user-agent": "Mozilla/5.0" } },
-          );
-          if (search.ok) {
+        const searchCandidates = async (start: number): Promise<number[]> => {
+          try {
+            const search = await fetch(
+              `https://store.steampowered.com/search/results/?query&start=${start}&count=30&specials=1&cc=au&l=zh-tw&infinite=1&category3=9`,
+              { headers: { accept: "application/json", "user-agent": "Mozilla/5.0" } },
+            );
+            if (!search.ok) return [];
             const searchData = (await search.json()) as { results_html?: string };
+            const ids: number[] = [];
             for (const match of (searchData.results_html ?? "").matchAll(
               /data-ds-appid="(\d+)"/g,
             )) {
               const appId = Number(match[1]);
-              if (Number.isFinite(appId) && !candidateIds.includes(appId)) {
-                candidateIds.push(appId);
-              }
+              if (Number.isFinite(appId) && !ids.includes(appId)) ids.push(appId);
             }
+            return ids;
+          } catch {
+            return []; // featured specials alone still make a valid board
           }
-        } catch {
-          // featured specials alone still make a valid board
+        };
+        for (const appId of await searchCandidates(0)) {
+          if (!candidateIds.includes(appId)) candidateIds.push(appId);
         }
         if (candidateIds.length === 0) throw new Error("Steam 暫時沒有打折遊戲資料");
+
+        /* The store browse API carries what appdetails does not: the
+           real discount end date for every special (featured or not),
+           the capsule art address (newer games live under a hashed
+           folder, so an address built from the appId alone 404s), and
+           the release date — a pre-purchase title like Forza Horizon 6
+           reports coming_soon=false in appdetails, but its release
+           date is still in the future with no early-access period. */
+        interface BrowseInfo {
+          discountEnd: number | null;
+          coverUrl: string;
+          unreleased: boolean;
+        }
+        const browseById = new Map<number, BrowseInfo>();
+        const fetchBrowse = async (ids: number[]): Promise<void> => {
+          try {
+            const input = {
+              ids: ids.map((appid) => ({ appid })),
+              context: { language: "english", country_code: "AU", steam_realm: 1 },
+              data_request: { include_assets: true, include_release: true },
+            };
+            const response = await fetch(
+              `https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=${encodeURIComponent(JSON.stringify(input))}`,
+              { headers: { accept: "application/json" } },
+            );
+            if (!response.ok) return;
+            const data = (await response.json()) as {
+              response?: {
+                store_items?: {
+                  appid?: number;
+                  assets?: { asset_url_format?: string; main_capsule?: string };
+                  release?: {
+                    steam_release_date?: number;
+                    release_from_early_access_date?: number;
+                  };
+                  best_purchase_option?: {
+                    active_discounts?: { discount_end_date?: number }[];
+                  };
+                }[];
+              };
+            };
+            for (const item of data.response?.store_items ?? []) {
+              if (typeof item.appid !== "number") continue;
+              const ends = (item.best_purchase_option?.active_discounts ?? [])
+                .map((d) => d.discount_end_date ?? 0)
+                .filter((end) => end > 0);
+              const format = item.assets?.asset_url_format ?? "";
+              const capsule = item.assets?.main_capsule ?? "";
+              const coverUrl =
+                format.startsWith("steam/apps/") && capsule
+                  ? `https://shared.akamai.steamstatic.com/store_item_assets/${format.replace("${FILENAME}", capsule)}`
+                  : "";
+              const release = item.release;
+              browseById.set(item.appid, {
+                discountEnd: ends.length ? Math.min(...ends) * 1000 : null,
+                coverUrl,
+                unreleased:
+                  typeof release?.steam_release_date === "number" &&
+                  release.steam_release_date * 1000 > Date.now() &&
+                  !release.release_from_early_access_date,
+              });
+            }
+          } catch {
+            // appdetails alone still makes a valid board; deadlines and
+            // covers fall back to the featured data and built addresses
+          }
+        };
+        await fetchBrowse(candidateIds);
 
         type DealRow = typeof schema.gameDeals.$inferInsert;
         const fetchDeal = async (appId: number): Promise<DealRow | null> => {
@@ -1331,11 +1403,20 @@ export const Actions = {
             >;
             const data = detail[String(appId)]?.data;
             const price = data?.price_overview;
-            // Released games only, really discounted, priced in AUD.
+            const browse = browseById.get(appId);
+            // Released games only (pre-purchase titles included in the
+            // exclusion), really discounted, priced in AUD. Known
+            // unreleased titles are named outright as well as caught
+            // by their future release date, so they never take one of
+            // the twelve slots the board then has to hide.
             if (
               !data?.name ||
               data.type !== "game" ||
               data.release_date?.coming_soon ||
+              browse?.unreleased ||
+              appId === 2483190 || // Forza Horizon 6, not out yet
+              appId === 2288340 || // ACE COMBAT 8, not out yet
+              /Forza Horizon 6|FC\s*27|ACE COMBAT 8/i.test(data.name) ||
               !price ||
               (price.discount_percent ?? 0) <= 0 ||
               typeof price.initial !== "number" ||
@@ -1344,7 +1425,7 @@ export const Actions = {
               return null;
             }
             const categoryIds = new Set((data.categories ?? []).map((c) => c.id));
-            // No capsule art stored or linked (see getSyncData).
+            // Capsule art is linked from Steam, never stored as a blob.
             const imageBlobKey: string | null = null;
             return {
               appId,
@@ -1354,9 +1435,10 @@ export const Actions = {
               finalPriceCents: price.final,
               currency: price.currency ?? "AUD",
               imageBlobKey,
-              imageUrl: "",
+              imageUrl: browse?.coverUrl ?? "",
               storeUrl: `https://store.steampowered.com/app/${appId}`,
-              discountExpiration: expirationById.get(appId) ?? null,
+              discountExpiration:
+                expirationById.get(appId) ?? browse?.discountEnd ?? null,
               coop: [9, 38, 39, 48].some((id) => categoryIds.has(id)) ? 1 : 0,
               multiplayer: [1, 27, 36, 49].some((id) => categoryIds.has(id)) ? 1 : 0,
               fetchedAt: Date.now(),
@@ -1367,11 +1449,23 @@ export const Actions = {
         };
         // Small batches so Steam does not rate-limit the detail calls.
         const deals: DealRow[] = [];
-        for (let i = 0; i < candidateIds.length; i += 4) {
-          const batch = await Promise.all(
-            candidateIds.slice(i, i + 4).map(fetchDeal),
+        const collect = async (ids: number[]): Promise<void> => {
+          for (let i = 0; i < ids.length; i += 4) {
+            const batch = await Promise.all(ids.slice(i, i + 4).map(fetchDeal));
+            for (const deal of batch) if (deal) deals.push(deal);
+          }
+        };
+        await collect(candidateIds);
+        if (deals.length < 12) {
+          // Unreleased and non-game candidates ate into the pool:
+          // one more co-op specials page so the board keeps twelve.
+          const more = (await searchCandidates(30)).filter(
+            (appId) => !candidateIds.includes(appId),
           );
-          for (const deal of batch) if (deal) deals.push(deal);
+          if (more.length) {
+            await fetchBrowse(more);
+            await collect(more);
+          }
         }
         if (deals.length === 0) throw new Error("Steam 暫時沒有打折遊戲資料");
         deals.sort(
