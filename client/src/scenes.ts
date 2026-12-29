@@ -1,4 +1,5 @@
 import type { DrinkVariant, Effects, PersonAction } from "./parts/characters/types";
+import { LASTS, type Over } from "./once";
 import { PLACE_ACTS } from "./placeActs";
 import type { Point, RoomId } from "./plan";
 import {
@@ -158,8 +159,6 @@ export type SoloId =
 export const SOLO: Record<SoloId, {
   label: string;
   say: string;
-  /** Ends by itself this many seconds after the tap; the way there is part of it. */
-  ends?: number;
 }> = {
   sofa: { label: "窩沙發", say: "窩到大沙發上" },
   phone: { label: "刷手機", say: "靠在沙發上刷手機" },
@@ -167,17 +166,41 @@ export const SOLO: Record<SoloId, {
   eat: { label: "吃飯", say: "去餐桌吃飯" },
   sleep: { label: "去睡覺", say: "先去大床躺好" },
   book: { label: "窩著看書", say: "窩進圓沙發看書" },
-  groom: { label: "刷牙", say: "去洗手台刷牙", ends: 50 },
-  toilet: { label: "上廁所", say: "去上廁所", ends: 50 },
-  shower: { label: "淋浴", say: "去沖個澡", ends: 60 },
+  groom: { label: "刷牙", say: "去洗手台刷牙" },
+  toilet: { label: "上廁所", say: "去上廁所" },
+  shower: { label: "淋浴", say: "去沖個澡" },
   spa: { label: "泡 SPA", say: "一個人泡 SPA" },
   cat: { label: "擼 libie", say: "走到 libie 身邊摸摸牠" },
   dumbbell: { label: "舉啞鈴", say: "去舉啞鈴" },
   hoop: { label: "搖呼啦圈", say: "去搖呼啦圈" },
-  scale: { label: "站體重秤", say: "站上體重秤", ends: 45 },
+  scale: { label: "站體重秤", say: "站上體重秤" },
   work: { label: "用電腦", say: "去客房書桌用電腦" },
   balcony: { label: "喝飲品", say: "去陽台坐著喝飲品" },
 };
+
+/** How long somebody alone is at it, from when they are there; null: until somebody ends it. */
+export const soloLasts = (id: SoloId): number | null => { const n = LASTS[id]; return typeof n === "number" ? n : null; };
+
+/** Said when it is over. */
+export const DONE_LINE: Partial<Record<string, string>> = {
+  eat: "吃飽啦，放下筷子歇一會", spa: "泡好了，全身暖暖的", balcony: "吹夠風了，杯子放下", phone: "手機放下，讓眼睛休息一下",
+  workout: "練完了，出了一身汗", cat: "libie 舒服得瞇起眼睛", wellness: "養生茶喝完了", roundSofa: "坐夠了，起來走走",
+};
+
+/* Work goes from one thing to the next different one, with a pause in between; by the names of the acts out there. */
+export const WORK_DAY = {
+  tuan: ["main", "coffee", "main", "meeting", "main", "water", "main", "snacks"],
+  shu: ["main", "desk", "main", "wash", "main", "rest", "main", "read"],
+} as const satisfies Record<Who, readonly string[]>;
+export const workOf = (who: Who, n: number): string => `${who === "tuan" ? "it" : "clinic"}/${WORK_DAY[who][n % WORK_DAY[who].length]!}`;
+
+/** Which act of which place each of them is at while they are out: the name the places use for the news that it is over. */
+export function actsOut(place: PlaceId, step: number, jobs: Record<Who, number>): Record<Who, string> {
+  if (step === 0 && (place === "it" || place === "clinic")) return { tuan: workOf("tuan", jobs.tuan), shu: workOf("shu", jobs.shu) };
+  const name = place === "market" ? MARKET_STEPS[step]?.label : place === "gym" ? GYM_STEPS[step]?.label : undefined;
+  const key = `${place}/${name ?? (PLACE_ACTS[place][step] ?? PLACE_ACTS[place][0]!).step}`;
+  return { tuan: key, shu: key };
+}
 
 /* ---------------- the situation ---------------- */
 
@@ -191,8 +214,14 @@ export interface Situation {
   catCare: CatCare | null;
   walk: { tuan?: Point | SpotId; shu?: Point | SpotId };
   hour: number;
-  /** Counts minutes. People at rest do something else every minute. */
+  /** Counts half minutes since they began with this. The list of what they do while resting is gone through once; then it is quiet. */
   beat: number;
+  /** What they were doing together is done: they are still there, with nothing in hand. */
+  finished?: boolean;
+  /** At work: the how manieth thing of the day each of them is at. */
+  jobs?: Record<Who, number>;
+  /** Outside: what each of them has done to its end (once.ts). */
+  over?: Over;
   /** The TV plays. */
   tv: boolean;
   /** A game is on the computer. */
@@ -235,6 +264,13 @@ const pair = (place: HomePlace, [tuan, shu]: readonly [Act, Act], more: More = {
   tuan: at(place, "tuan", tuan, more), shu: at(place, "shu", shu, shuMore),
 });
 const turn = <T,>(list: readonly T[], beat: number): T => list[((beat % list.length) + list.length) % list.length]!;
+
+/** The list once, and quiet afterwards: a word now and then, not the same round again. */
+const CALM: readonly [Act, Act] = [null, null];
+const CHAT: readonly [Act, Act] = ["talk", "talk"];
+const pass = (list: Pairs, beat: number): readonly [Act, Act] => (beat < list.length ? turn(list, beat) : (beat - list.length) % 5 === 4 ? CHAT : CALM);
+/** The same for one alone. */
+const alonePass = (list: readonly Act[], beat: number): Act => (beat < list.length ? turn(list, beat) : (beat - list.length) % 5 === 4 ? "stretch" : null);
 
 const NEST: CatScene = { spot: "nest.cat", pose: "curl", action: null };
 const ON_SOFA: CatScene = { spot: "sofa.cat", pose: "side", action: null };
@@ -308,6 +344,13 @@ const REST: Record<RestId, Pairs> = {
 
 /* ---------------- the shared activities ---------------- */
 
+/** One of them at work, at one thing of the day. */
+function atWork(who: Who, n: number): ActorScene {
+  const [place, name] = workOf(who, n).split("/") as [PlaceId, string];
+  const act = (PLACE_ACTS[place].find((a) => a.step === name) ?? PLACE_ACTS[place][0]!)[who];
+  return { spot: `${place}/${name}.${who}`, ...act, action: act.action ?? null };
+}
+
 function activityLane(s: Situation): Lane {
   const { beat, hour } = s;
   const cup = cups(hour);
@@ -316,11 +359,11 @@ function activityLane(s: Situation): Lane {
     const home = { cat: shu === "sofa" ? ON_SOFA : NEST, things: { desk: tuan === "desk", tv: shu === "sofa" && s.tv } };
     return {
       tuan: tuan === "office"
-        ? { spot: "it/main.tuan", action: "type" }
+        ? atWork("tuan", s.jobs?.tuan ?? 0)
         : at("desk", "tuan", turn<Act>(["type", "type", "drink", "writeNote", "stretch"], beat), { drink: "coffee", ...first(brew("coffee")) }),
       shu: shu === "clinic"
-        ? { spot: "clinic/main.shu", action: null }
-        : at("sofa", "shu", turn<Act>(s.tv ? ["remote", "drink", "phone"] : ["read", "drink", "read", "phone"], beat),
+        ? atWork("shu", s.jobs?.shu ?? 0)
+        : at("sofa", "shu", alonePass(s.tv ? ["remote", "drink", "phone"] : ["read", "drink", "read", "phone"], beat),
           { drink: "latte", ...first(brew("latte"), s.tv ? REMOTE : BOOK) }),
       ...home,
     };
@@ -366,19 +409,19 @@ function activityLane(s: Situation): Lane {
       return { ...sofaPair(s.tv, beat, cup.tuan), cat: ON_SOFA, things: { tv: s.tv } };
     case "balcony": // he brings his cup from the kitchen; she waters the plants and takes tea from the pot out there
       return {
-        ...pair("balcony", turn(REST.balcony, beat), { drink: cup.tuan, ...first(brew(cup.tuan)) },
+        ...pair("balcony", pass(REST.balcony, beat), { drink: cup.tuan, ...first(brew(cup.tuan)) },
           { drink: "tea", ...first({ spot: "item:planter-2.use", action: "waterPlant", seconds: 3.4 }, TEA_POT) }),
         cat: { spot: "balcony.cat", pose: "sit", action: "watch" },
       };
     case "spa":
       return {
-        ...pair("spa", turn(REST.spa, beat), { effects: { headTowel: true }, ...first(TOWEL.tuan) }, { effects: { headTowel: true }, ...first(TOWEL.shu) }),
+        ...pair("spa", pass(REST.spa, beat), { effects: { headTowel: true }, ...first(TOWEL.tuan) }, { effects: { headTowel: true }, ...first(TOWEL.shu) }),
         cat: NEST, things: { spa: true },
       };
     case "cat":
-      return catLane(turn(["pet", "brush", "brush", "wand", "wand", "pet"] as const, beat)); // two minutes each, so that things are not fetched all the time
+      return catLane(turn(["pet", "brush", "wand"] as const, Math.min(beat, 2))); // one after the other, each once
     case "phone":
-      return { ...pair("sofa", turn(REST.phone, beat), first(take("item:side-table.use", "phone", 0.8)), first(take("item:coffee-table.serve-back", "phone", 0.8))), cat: ON_SOFA };
+      return { ...pair("sofa", pass(REST.phone, beat), first(take("item:side-table.use", "phone", 0.8)), first(take("item:coffee-table.serve-back", "phone", 0.8))), cat: ON_SOFA };
     case "workout": {
       const cat: CatScene = { spot: "nest.cat", pose: "loaf", action: null };
       if (s.fitness === "scale") return { ...pair("scale", ["scale", turn<Act>(["cheer", "writeNote", "talk"], beat)]), cat };
@@ -387,7 +430,7 @@ function activityLane(s: Situation): Lane {
       return { ...pair(s.fitness, [s.fitness, s.fitness], { ...more, ...first(get.tuan) }, { ...more, ...first(get.shu) }), cat };
     }
     case "wellness": // he makes the tea, she sets out the cups
-      return { ...pair("sofa", turn(REST.tea, beat), { drink: "wellness", ...first(brew("wellness")) }, { drink: "wellness", ...first(TRAY_CUP) }), cat: ON_SOFA };
+      return { ...pair("sofa", pass(REST.tea, beat), { drink: "wellness", ...first(brew("wellness")) }, { drink: "wellness", ...first(TRAY_CUP) }), cat: ON_SOFA };
     default: // an activity this version does not know yet: at home on the sofa rather than an empty page
       return { ...sofaPair(false, beat, cup.tuan), cat: ON_SOFA };
   }
@@ -395,7 +438,7 @@ function activityLane(s: Situation): Lane {
 
 /** An evening on the sofa: he brings his cup, she the remote or a book. */
 function sofaPair(tv: boolean, beat: number, drink: DrinkVariant): Pick<Lane, "tuan" | "shu"> {
-  return pair("sofa", turn(tv ? REST.sofaTv : REST.sofa, beat), { drink, ...first(brew(drink)) }, first(tv ? REMOTE : BOOK));
+  return pair("sofa", pass(tv ? REST.sofaTv : REST.sofa, beat), { drink, ...first(brew(drink)) }, first(tv ? REMOTE : BOOK));
 }
 
 /** Both beside libie, wherever she is just now; what they do waits until they have reached her. */
@@ -498,8 +541,8 @@ function doingLane(doing: Doing, s: Situation): Lane {
     case "roundSofa":
       return {
         ...(doing.mode === "book"
-          ? pair("roundSofa", turn(REST.chairBook, beat), first(NIGHT_BOOK.tuan), first(NIGHT_BOOK.shu))
-          : pair("roundSofa", turn(REST.chair, beat))),
+          ? pair("roundSofa", pass(REST.chairBook, beat), first(NIGHT_BOOK.tuan), first(NIGHT_BOOK.shu))
+          : pair("roundSofa", pass(REST.chair, beat))),
         cat: doing.cat ? { spot: "roundSofa.cat", pose: "loaf", action: null } : NEST,
         things: { roundSofa: doing.fast ? "fast" : "slow" },
       };
@@ -583,7 +626,7 @@ function doingLane(doing: Doing, s: Situation): Lane {
     case "drink": {
       const variant = s.drink?.variant;
       if (s.drink?.ready) { // the cup in the hand, turned to each other
-        const [tuan, shu] = turn(REST.sip, beat);
+        const [tuan, shu] = pass(REST.sip, beat);
         const his = variant === "milktea" || variant === "pearl" ? "use-kettle" : MACHINE[variant ?? "tea"]; // room for both at the cart
         return {
           tuan: { spot: "item:drinks-cart.sip-left", action: tuan, drink: variant, ...first(take(`item:drinks-cart.${his}`, "cup", 0.9)) },
@@ -612,7 +655,7 @@ function doingLane(doing: Doing, s: Situation): Lane {
       return { ...bed, tuan: { ...bed.tuan, first: undefined }, shu: { ...bed.shu, first: undefined } };
     }
     case "outing":
-      return outingLane(doing.place, doing.step, beat);
+      return outingLane(doing.place, doing.step, beat, s.jobs ?? { tuan: 0, shu: 0 });
   }
 }
 
@@ -625,7 +668,7 @@ function placeLane(place: PlaceId, name: string, more: More = {}): Lane {
     cat: NEST,
   };
 }
-function outingLane(place: PlaceId, step: number, beat: number): Lane {
+function outingLane(place: PlaceId, step: number, beat: number, jobs: Record<Who, number>): Lane {
   if (place === "market") {
     // she fills the fridge, he the cabinet next to it, with the shopping bag in his hand
     if (step >= MARKET_HOME) return { tuan: { spot: "item:kitchen-run.doors2-use", action: "openDoor", ...first(take("item:island.use-tuan", "bag")) }, shu: { spot: "fridge.tuan", action: "openDoor" } };
@@ -634,11 +677,7 @@ function outingLane(place: PlaceId, step: number, beat: number): Lane {
   if (place === "gym") return placeLane(place, (GYM_STEPS[step] ?? GYM_STEPS[0]!).label, { intensity: 1.1, effects: { sweat: step !== 1 } });
   if (step === 0 && (place === "it" || place === "clinic")) {
     // one working day: he is at the office, she is at the clinic
-    return {
-      tuan: { spot: "it/main.tuan", action: turn<Act>(["type", "type", "talk", "drink"], beat), drink: "coffee" },
-      shu: { spot: "clinic/main.shu", action: turn<Act>(["type", "type", "phone", "read"], beat) },
-      cat: NEST,
-    };
+    return { tuan: atWork("tuan", jobs.tuan), shu: atWork("shu", jobs.shu), cat: NEST };
   }
   if (step === 0 && (place === "pool" || place === "travel" || place === "play")) {
     // resting together at the main spot, a new pair of actions every beat
@@ -647,7 +686,7 @@ function outingLane(place: PlaceId, step: number, beat: number): Lane {
     const lane = placeLane(place, "main", place === "play" ? {} : SWIM);
     return { ...lane, tuan: { ...lane.tuan, action: tuan }, shu: { ...lane.shu, action: shu } };
   }
-  return placeLane(place, (PLACE_ACTS[place][step] ?? PLACE_ACTS[place][0]!).step, step === 0 ? SWIM : {});
+  return placeLane(place, (PLACE_ACTS[place][step] ?? PLACE_ACTS[place][0]!).step); // into a shop or a hospital they go in their own clothes
 }
 
 /** What one person does while the other goes on with something else. */
@@ -655,7 +694,7 @@ function soloLane(id: SoloId, who: Who, s: Situation): { actor: ActorScene; cat?
   const more: More = { intensity: power(s.intensity) };
   switch (id) {
     case "sofa": return {
-      actor: at("sofa", who, turn<Act>(s.tv ? ["remote", "drink", "stretch"] : ["read", "drink", "read", "stretch"], s.beat), { drink: "tea", ...first(brew("tea"), s.tv ? REMOTE : BOOK) }),
+      actor: at("sofa", who, alonePass(s.tv ? ["remote", "drink", "stretch"] : ["read", "drink", "read", "stretch"], s.beat), { drink: "tea", ...first(brew("tea"), s.tv ? REMOTE : BOOK) }),
       things: { tv: s.tv },
     };
     case "phone": return { actor: at("sofa", who, "phone", first(take("item:side-table.use", "phone", 0.8))) };
@@ -692,13 +731,26 @@ const NEEDS_COMPANY: readonly Act[] = ["talk", "cheer", "wave"];
 const alone = (a: ActorScene): Act =>
   a.drink ? "drink" : a.spot.startsWith("toilet.") ? "phone" : /^(stove|sink|laundry|microwave)\./.test(a.spot) ? "wipe" : "stretch";
 
+/** Done with it: still there, the hands empty, what belonged to it off. */
+function atRest(a: ActorScene): ActorScene {
+  if (a.spot.includes("/")) return a; // the places outside see to that themselves
+  const { zzz, swim, towel, headTowel, cupMarks, shaMarks } = a.effects ?? {};
+  return { spot: a.spot, pose: a.pose, action: null, effects: a.effects && { zzz, swim, towel, headTowel, cupMarks, shaMarks } };
+}
+
+/** Done outside: the place empties the hands; here they get up from their knees. */
+export const upAgain = (a: ActorScene, who: Who, over: Over): ActorScene =>
+  a.pose === "crouch" && a.spot === `${over[who]}.${who}` ? { ...a, pose: "stand" } : a;
+
 export function sceneFor(s: Situation): Scene3D {
   /* Everyone starts from what they do together. Whoever does something on
      their own leaves it, and the other one stays exactly as they were. */
   const base = s.doing ? doingLane(s.doing, s) : activityLane(s);
   const shared = s.catCare ? catLane(s.catCare, base) : base;
-  const actors: Record<Who, ActorScene> = { tuan: shared.tuan, shu: shared.shu };
+  const rests = s.finished === true && !s.catCare;
+  const actors: Record<Who, ActorScene> = rests ? { tuan: atRest(shared.tuan), shu: atRest(shared.shu) } : { tuan: shared.tuan, shu: shared.shu };
   let cat = shared.cat ?? NEST;
+  if (rests && cat.action) cat = { ...cat, action: null };
   const things: HomeThings = { ...QUIET_HOME };
   if (!s.solo.tuan || !s.solo.shu) Object.assign(things, shared.things);
   for (const who of ["tuan", "shu"] as const) {
@@ -721,6 +773,7 @@ export function sceneFor(s: Situation): Scene3D {
       actors[who] = { ...actors[who], action: alone(actors[who]) };
     }
   }
+  if (s.over) for (const who of ["tuan", "shu"] as const) actors[who] = upAgain(actors[who], who, s.over);
   // Two people never get the same place.
   if (actors.tuan.spot === actors.shu.spot && !actors.tuan.spot.startsWith("item:")) {
     const place = actors.tuan.spot.replace(/\.\w+$/, "");

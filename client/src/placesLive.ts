@@ -1,6 +1,7 @@
 import { beachLife } from "./placesBeach";
 import { clinicLife, type ClinicRaw } from "./placesClinic";
 import { gymLife } from "./placesGym";
+import { lasting, plain } from "./once";
 import { marketLife } from "./placesMarket";
 import { officeLife } from "./placesOffice";
 import { parkLife } from "./placesPark";
@@ -11,7 +12,8 @@ import { LISTINGS, getSelectedListing } from "./estate";
 import type { buildHospital } from "./parts/hospital/place";
 import { getPregnancyVisual } from "./pregnancy";
 import type { buildPlace as buildTcm } from "./parts/tcm/place";
-import { visitors, type Extra, type RawPlace } from "./placesTypes";
+import { PLACE_ACTS } from "./placeActs";
+import { visitors, type Extra, type RawPlace, type RoundsView, type Script } from "./placesTypes";
 import { destinationById } from "./travel";
 import { emptyPlot, getGardenVisual, plotStage, seededChickens, seededPlots, type Chickens, type Plot } from "./garden";
 import type { buildGarden } from "./parts/garden/place";
@@ -200,5 +202,24 @@ function newPlaceExtras(id: PlaceId, raw: RawPlace, ox: number, oz: number): Ext
 }
 
 export function extras(id: PlaceId, raw: RawPlace, ox: number, oz: number): Extra {
-  return LIFE[id]?.(raw, ox, oz) ?? newPlaceExtras(id, raw, ox, oz);
+  const life = LIFE[id]?.(raw, ox, oz) ?? newPlaceExtras(id, raw, ox, oz);
+  let rounds: RoundsView | null = null;
+  // every act of every place is a script with an end, also where nobody wrote one
+  const scripts: Record<string, Script> = {};
+  for (const act of PLACE_ACTS[id]) {
+    for (const who of ["tuan", "shu"] as const) {
+      const key = `${act.step}.${who}`;
+      const alone = () => !rounds?.here(who === "tuan" ? "shu" : "tuan");
+      scripts[key] = life.scripts?.[key] ? lasting(`${id}/${act.step}`, life.scripts[key]) : plain(`${id}/${act.step}`, act[who], alone);
+    }
+  }
+  return {
+    ...life, scripts,
+    meet(r) {
+      rounds = r;
+      r.place = id;
+      r.onRest = life.rest;
+      life.meet?.(r);
+    },
+  };
 }

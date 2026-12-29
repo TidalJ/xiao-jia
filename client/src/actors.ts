@@ -367,6 +367,7 @@ const VISIT_PLACE: Record<string, PersonAction> = { fridge: "openDoor", wardrobe
 /** How long an act of a visit goes on (seconds); the others last until they are sent elsewhere. */
 const VISIT_FOR: Partial<Record<PersonAction, number>> = {
   press: 1.6, openDoor: 4.6, pushDoor: 1.7, slideDoor: 1.75, openWindow: 2.1, waterPlant: 5.2, washHands: 6, pickUp: 1.2, mirror: 9, wipe: 5, feedCat: 4, scoopLitter: 7,
+  read: 60, phone: 45, drink: 40, yoga: 50, talk: 12, wave: 4, petCat: 20,
 };
 /** Nobody does these in the air: at home the thing itself has to be within reach. */
 const TOUCHES = new Set<PersonAction>([
@@ -772,6 +773,8 @@ export class PersonActor {
     this.act(null, 0.25);
     this.effects(null);
     this.faced = false;
+    if (this.layT > 0) this.letGo = true;
+    this.layT = 0;
     if (this.letGo) {
       this.letGo = false;
       this.hold(null);
@@ -795,6 +798,8 @@ export class PersonActor {
     this.phase = "leaving"; // the way is looked up on the next step
   }
 
+  /** Seconds until what is in the hand lies on the table: they are done with it. */
+  private layT = 0;
   /** Still the same spot, but something else to do there. */
   private adjust(g: Goal, sofa: number): void {
     const was = this.at!;
@@ -807,6 +812,7 @@ export class PersonActor {
     }
     this.at = g;
     if (g.sig === was.sig && g.seconds === was.seconds) return; // only turned
+    if (was.action && !g.action && this.carried) this.layT = 0.9; // done: what is in the hand is put down
     this.effects(g.effects);
     this.t = 0;
     this.worked = false;
@@ -965,6 +971,7 @@ export class PersonActor {
       return ctx.call.phase === "photo" || ctx.call.video ? "callVideo" : this.who === "shu" || ctx.call.phase === "talking" ? "callEar" : "callRing";
     }
     if (!this.faced) return null;
+    if (this.layT > 0) return "putDown";
     if (this.watching(ctx)) {
       // the couple's bodies join in: hug and cover eyes at horror, tissue and leaning at the sad parts, laughing together
       const mood = ctx.tvMood;
@@ -1119,6 +1126,7 @@ export class PersonActor {
       if (!this.faced) return;
     }
     if (!this.char.busy) this.t += dt;
+    if (this.layT > 0 && (this.layT -= dt) <= 0) this.hold(null);
     if (this.queue.length) this.errand();
     if (g.opening && !this.worked && this.acting === g.action && this.t > 0.1 && (this.char.touching || this.t > (CONTACT[g.action!] ?? 0.5) + 0.35)) {
       // the hand is on it: now it moves

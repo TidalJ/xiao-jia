@@ -1,13 +1,13 @@
 # Every file in one line
 
-All under `client/src/`. The second half of this page is written by `node tools/xj.mjs guide --write` from the first comment of each file; the first half is by hand.
+All under `client/src/`. The second half is written by `node tools/xj.mjs guide --write` from the first comment of each file.
 
 ## The app
 | File | What it does |
 |---|---|
 | `main.tsx` | start; loads `perf.ts` first |
-| `App.tsx` | the whole state of the game, the timetable, all sheets and their pages, `RUN`, `goOut`, `doThere`, money, cooking steps. Long: search, don't read |
-| `HomeUI.tsx` | the parts of the interface: top bar, bottom bar, sheets, buttons, bubble, rows; `HOME_VERSION` |
+| `App.tsx` | the state of the game, the timetable, all sheets and their pages, `RUN`, `goOut`, `doThere`, money, cooking steps. |
+| `HomeUI.tsx` | the parts of the interface: bars, sheets, buttons, bubble, rows; `HOME_VERSION` |
 | `theme.css` | colours, letters and spacing of the interface |
 | `buttonIcons.ts` | which icon belongs to which label |
 | `interact.ts` | what a tap on a thing offers; deeds, visits, the 做事 sheet |
@@ -25,7 +25,7 @@ All under `client/src/`. The second half of this page is written by `node tools/
 | `SyncPanels.tsx` | calendar, recipes, game deals: what comes from the server |
 | `photos.tsx` | albums and photos drawn in code |
 | `xhs.ts` | the 小紅書 account |
-| `wardrobe.ts` | clothes and jewellery: owned, in the shops, today's new piece, how a combination looks |
+| `wardrobe.ts` | clothes and jewellery: owned, in the shops, how a combination looks |
 | `wallet.ts` | income and expenses |
 | `estate.ts` | houses for sale |
 | `vehicles.ts` | cars and e-bikes of the 車行 |
@@ -37,13 +37,15 @@ All under `client/src/`. The second half of this page is written by `node tools/
 | `tcm.ts` | patients of 中醫院 and how their treatment goes on |
 | `pregnancy.ts` | the pregnancy story |
 | `tv.ts` | channels and their pictures |
-| `screens.ts` | what computers, scales, menus and labels in the home show |
+| `screens.ts` | what computers, scales, menus and labels show |
 
 ## Who is where and does what
 | File | What it does |
 |---|---|
 | `sceneTypes.ts` | names shared by all: places, spots, what a scene is |
 | `scenes.ts` | situation → scene: who is at which spot, what is fetched; timetable, cooking, care, solo acts |
+| `once.ts` | how long each thing lasts, who is done with what |
+| `app/useOnce.ts`, `app/useOnceFlow.ts` | what `App.tsx` does when something is over |
 | `actors.ts` | the two persons and the cat in 3D: spots → numbers, walking, doors, arriving, acting |
 | `catActor.ts` | libie by herself |
 | `mover.ts` | one body on its way: speed, turning, making room for others |
@@ -77,7 +79,7 @@ All under `client/src/`. The second half of this page is written by `node tools/
 | `furnishMerge.ts` | joins a room into few meshes |
 | `furnishMoves.ts` | made by a program: what moves in each piece. Not by hand |
 | `homeState.ts` | opens, lights, runs, fills and empties the things in the home |
-| `towelStand.ts` | one small piece; a good example |
+| `towelStand.ts` | a small piece, a good example |
 
 ## The places outside
 | File | What it does |
@@ -86,7 +88,7 @@ All under `client/src/`. The second half of this page is written by `node tools/
 | `places.ts` | builds a place, where it lies, first view, its people; keeps a few in memory |
 | `placesTypes.ts` | the types: place, script, stop, deed |
 | `placesRounds.ts` | plays a script |
-| `placesLive.ts` | which file gives life to which place; the five newer places |
+| `placesLive.ts` | which file gives life to which place; the newer places |
 | `placesKit.ts` | small helpers for scripts and machines |
 | `placesPeople.ts` | staff and guests: full or light, what they do |
 | `placesJoin.ts` | joins a place into few meshes |
@@ -291,7 +293,7 @@ All under `client/src/`. The second half of this page is written by `node tools/
 - `merge.ts`: Fewer, lighter meshes for a finished place
 - `nature.ts`: Plants of the park
 - `place.ts`: The park, laid out
-- `round.ts`: Going down the slide, again and again
+- `round.ts`: Going down the slide, once each
 - `screen.ts`: The open-air cinema
 - `seats.ts`: Places to sit in the park
 - `seesaw.ts`: The seesaw

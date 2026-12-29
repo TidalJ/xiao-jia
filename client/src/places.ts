@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { measurePieces } from "./clearing";
 import { NavGrid } from "./nav";
+import { isOver } from "./once";
 import { ROWS, type Ref } from "./placeActs";
 import { buildClinicPlace } from "./placesClinic";
 import { cutWide, joinStill } from "./placesJoin";
@@ -82,6 +83,8 @@ export interface PlaceBuild {
   now(who: "tuan" | "shu", step: string): Now | null;
   /** The single thing somebody is busy with inside that step, null = on the way or nothing scripted. */
   doing(who: "tuan" | "shu"): { step: string; id: string; t: number } | null;
+  /** They have done to its end what they came for and only stand or sit there now. */
+  done(who: "tuan" | "shu"): boolean;
   /** The best first view on somebody at a spot ("跑步機.tuan"), where the usual one from the front is not good enough. */
   view(key: string): PlaceView | null;
   taps: PlaceTap[];
@@ -445,6 +448,7 @@ function* construct(id: PlaceId): Generator<"long" | void, PlaceBuild> {
     drive: (who, step, there = false) => extra.drive?.(who, step) ?? rounds.drive(who, step, there),
     now: (who, step) => rounds.now(who, step),
     doing: (who) => rounds.doing(who),
+    done: (who) => isOver(id, who),
     taps: [
       ...(extra.taps ?? []).map(({ label, step, box: [x, y, z, a, b, c] }) => ({
         label, step, box: new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(ox + x, y, oz + z), new THREE.Vector3(a, b, c)),

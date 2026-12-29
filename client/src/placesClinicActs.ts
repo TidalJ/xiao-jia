@@ -19,6 +19,8 @@ export interface ClinicActs {
   scripts: Record<string, Script>;
   meet(r: RoundsView): void;
   begin(step: string | null): void;
+  /** They have done the step to its end. */
+  rest(step: string): void;
   /** Every frame, before the script of the clinic. */
   /** Is the blanket of bed B drawn over whoever lies there? */
   covered(): boolean;
@@ -188,6 +190,7 @@ export function clinicActs(raw: ClinicRaw, ox: number, oz: number): ClinicActs {
       { id: "reading", action: "takePulse", seconds: 4.6, hand: [1.2, 0.78, -7.52], look: [1.4, 0.94, -6.98] },
       { id: "bp-note", action: "writeNote", seconds: 3.4, look: [1.4, 0.94, -6.98], facing: 1.3 },
       { id: "bp-tell", action: "talk", seconds: 3, look: "mate" },
+      { id: "cuff-off", action: "bandage", seconds: 3.2, hand: [1.22, 0.78, -7.5], look: [1.22, 0.78, -7.5] },
     ] }],
   };
 
@@ -441,8 +444,14 @@ export function clinicActs(raw: ClinicRaw, ox: number, oz: number): ClinicActs {
   const NOW: [CastNow, CastNow] = [{}, {}];
   const sip = { until: -1 };
   let before = 0;
+  /** The doctor comes round the desk once he sits there, and goes back to work when it is over. */
+  let examining = false;
+  const calm = () => {
+    if (examining) p.stage("doctor", null);
+    examining = false;
+  };
   return {
-    scripts,
+    scripts, rest: calm,
     meet(r) { rounds = r; },
     begin(next) {
       if (next === step) return;
@@ -450,8 +459,7 @@ export function clinicActs(raw: ClinicRaw, ox: number, oz: number): ClinicActs {
       step = next;
       // whoever they came for is made first
       p.first(next === "consult" ? ["doctor"] : next === "desk" || next === "entry" ? ["receptionist"] : ["patient-e", "patient-b"]);
-      if (next === "consult") p.stage("doctor", exam, EXAM_LOOP, true);
-      else if (was === "consult") p.stage("doctor", null);
+      if (was === "consult") calm();
       const need = next !== null && NEEDS_BED.has(next);
       if (need && at.b !== "bench" && at.b !== "toBench") send("bench");
       if (!need && next !== null && at.b !== "bed" && at.b !== "toBed") send("bed");
@@ -473,6 +481,11 @@ export function clinicActs(raw: ClinicRaw, ox: number, oz: number): ClinicActs {
       const s = rounds.doing("shu");
       const m = rounds.doing("tuan");
       const q = p.cues;
+
+      if (step === "consult" && !examining && m?.step === "consult") {
+        examining = true;
+        p.stage("doctor", exam, EXAM_LOOP, true);
+      }
 
       // the one in bed A turns the head to whoever stands there and gives the hand
       const a = s?.id.startsWith("a-") ? s : m?.id.startsWith("a-") ? m : null;

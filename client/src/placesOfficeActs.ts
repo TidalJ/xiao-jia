@@ -267,10 +267,7 @@ export function officeActs(p: OfficePlace, ox: number, oz: number): OfficeActs {
       // one more for himself: a cup from the warmer on top
       stop([-5.33, -5.13], PI, deed("c-cup", "pickUp", 1.3, { hand: WARM }), deed("c-set", "putDown", 1.2, { hand: CUP, carry: "cup" }), ...brew()),
       stop(HIS, E, ...enjoy),
-      stop(AT_MACHINE, PI, deed("c-set", "putDown", 1.2, { hand: CUP, carry: "cup" }), ...brew()),
-      stop(HIS, E, ...enjoy),
     ],
-    loop: 4,
   };
   const COUNTER: P3 = [-4.42, 0.8, -5.24];
   const coffeeShu: Script = {
