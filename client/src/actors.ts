@@ -972,7 +972,14 @@ export class PersonActor {
       if (mood === "excited") return "cheer";
     }
     let a = g.action;
-    if (!a || (g.walk && this.t > (VISIT_FOR[a] ?? Infinity))) return this.chatT > 0 && this.company(others, 3) ? "talk" : null;
+    if (!a || (g.walk && this.t > (VISIT_FOR[a] ?? Infinity))) {
+      if (this.chatT > 0 && this.company(others, 3)) return "talk";
+      // late pregnancy, hands free: cradle the bump / support the waist
+      const v = getPregnancyVisual();
+      if (this.who === "shu" && v.stage === "pregnant" && bellyScale(v.weeks) > 0.55
+        && (g.pose === "stand" || g.pose === "sit")) return "cradleBelly";
+      return null;
+    }
     if (g.carry && TAKES.has(a) && this.t >= g.seconds) a = "pickUp";
     // the feather is still being fetched: a hand on her until then
     if (a === "cheer" && g.needs === "cat" && !(ctx.cat?.playful ?? false)) a = "petCat";
@@ -2382,17 +2389,20 @@ export class Actors {
          whatever cloth is over her waist, stretched. */
       if (this.bellyMat.color.getHexString() !== this.shu.bellyColor.slice(1))
         this.bellyMat.color.set(this.shu.bellyColor);
-      const rx = 0.102 + k * 0.026, ry = 0.105 + k * 0.042, rz = 0.092 + k * 0.084;
+      // late pregnancy is unmistakable: at 38 weeks (k~0.94) the bump
+      // stands well proud of the waist, big and round, still centred
+      // in the lower abdomen with the egg taper running into the chest
+      const rx = 0.102 + k * 0.052, ry = 0.108 + k * 0.06, rz = 0.095 + k * 0.108;
       this.belly.scale.set(rx, ry, rz);
-      const sway = walking ? Math.sin(this.bellyT * 5.2) * 0.008 * k : 0; // a gentle pregnant waddle
-      const bob = walking ? Math.abs(Math.sin(this.bellyT * 5.2)) * 0.006 * k : 0;
+      const sway = walking ? Math.sin(this.bellyT * 5.2) * 0.013 * k : 0; // a gentle pregnant waddle, more late on
+      const bob = walking ? Math.abs(Math.sin(this.bellyT * 5.2)) * 0.009 * k : 0;
       // centre heights follow the waist: standing 0.685, seated hips on
       // the seat with the waist above it, lying on the bed's surface
       const surface = this.shu.at?.spot.y ?? 0.465;
       // the centre stays in the lower abdomen, below the navel, in
       // every pose and at every size: the chest is never pushed up
-      const y = lying ? surface + 0.11 : sitting ? 0.595 : low ? 0.45 : 0.64;
-      const z = lying ? -0.07 : sitting ? 0.012 + k * 0.01 : low ? 0.04 : 0.008 + k * 0.012;
+      const y = lying ? surface + 0.11 : sitting ? 0.59 - k * 0.01 : low ? 0.45 : 0.64 - k * 0.018;
+      const z = lying ? -0.07 : sitting ? 0.014 + k * 0.028 : low ? 0.04 : 0.01 + k * 0.032;
       this.belly.position.set(sway, y + bob, z);
       this.belly.rotation.set(lying ? -1.3 : pose === "lounge" ? -0.18 : sitting ? 0.05 : low ? 0.25 : -0.03 * k, 0, sway * 1.6);
     }

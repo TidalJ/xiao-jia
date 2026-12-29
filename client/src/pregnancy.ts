@@ -86,9 +86,9 @@ export const personalityById = (id: string): Personality =>
     After delivery the stage leaves "pregnant" and the belly is gone. */
 export const bellyScale = (weeks: number): number => {
   if (weeks <= 0) return 0;
-  if (weeks < 12) return 0.04 + (weeks / 12) * 0.11; // 孕早期：不明顯
-  if (weeks < 28) return 0.15 + ((weeks - 12) / 16) * 0.42; // 孕中期：隆起
-  return Math.min(1, 0.57 + ((weeks - 28) / 12) * 0.43); // 孕晚期：明顯大肚子
+  if (weeks < 12) return 0.05 + (weeks / 12) * 0.13; // 孕早期：小隆起
+  if (weeks < 28) return 0.18 + ((weeks - 12) / 16) * 0.47; // 孕中期：明顯隆起
+  return Math.min(1, 0.65 + ((weeks - 28) / 12) * 0.35); // 孕晚期：大而圓，38週一眼看得出
 };
 export const bellyStageLabel = (weeks: number): string =>
   weeks < 12 ? "孕早期，肚子還不明顯"

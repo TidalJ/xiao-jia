@@ -37,7 +37,7 @@ export function bend(A: HandAsk, y: number, z: number, seated: boolean, k = 1) {
 /** a flat palm on a face in front, fingers up */
 const palmOn = (A: HandAsk, s: number, x: number, y: number, z: number, curl = 0.06) => A.hand(s, ROOT, s * x, y, z, -0.14, 0.96, 0.12, 0, 0, 1, 0.75, -0.75, -0.25, curl, 0.05, 0.02, -0.062, 0);
 
-export const LATER = new Set<PersonAction>(["pushDoor", "slideDoor", "openWindow", "pickUp", "putDown", "wipe", "waterPlant", "mirror", "writeNote", "callCat", "hug", "holdHands", "highFive", "giveCup", "tuckIn", "checkTemp", "stethoscope", "bandage", "takePulse"]);
+export const LATER = new Set<PersonAction>(["pushDoor", "slideDoor", "openWindow", "pickUp", "putDown", "wipe", "waterPlant", "mirror", "writeNote", "callCat", "hug", "holdHands", "highFive", "giveCup", "cradleBelly", "tuckIn", "checkTemp", "stethoscope", "bandage", "takePulse"]);
 /** seconds of the grasp in pickUp and of letting go in putDown */
 export const GRASP = 0.5, RELEASE = 0.55;
 
@@ -45,6 +45,18 @@ export const GRASP = 0.5, RELEASE = 0.55;
 export function laterAct(M: Doer, a: PersonAction, u: number, t: number, I: number, A: HandAsk, R: Vector3, at: boolean, seated: boolean, seat: number): void {
   const ad = A.add, q = u * I, sd = seated ? seat + 0.085 - 0.585 : 0; // heights without `at` count from the hips
   switch (a) {
+    case "cradleBelly": {
+      // late pregnancy: both hands cradle under the bump, one strokes
+      // it slowly, weight back a little; seated, hands rest on the belly
+      const r = sm(0, 0.5, u), stroke = sin(t * 0.9) * 0.02;
+      ad[6] = -0.06 * r; ad[9] = -0.04 * r; ad[12] = 0.16 * r; A.look = 0.25; A.ey = -0.35; A.smile = 1;
+      for (const s of [1, -1]) {
+        A.w[s > 0 ? 0 : 1] = min(1, r * 3);
+        A.hand(s, ROOT, 0.085, 0.56 + sd + (s > 0 ? stroke : -stroke * 0.6), 0.26,
+          -0.55, -0.25, 0.8, -0.75, 0.45, -0.3, 0.75, -0.55, -0.35, 0.28, 0.1);
+      }
+      break;
+    }
     case "pushDoor": {
       // look at it, palm flat on the leaf, the weight goes in, arm follows the door, down again
       const x = at ? clamp(R.x, -0.26, 0.12) : -0.07, y = at ? clamp(R.y, 0.62, 1.02) : 0.86, z = at ? R.z : 0.36, r = sm(0, 0.4, q), p = sm(0.44, 1.0, q), e = 1 - sm(1.15, 1.6, q);
