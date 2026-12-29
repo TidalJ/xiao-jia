@@ -60,8 +60,8 @@ const BED = { w: 2.3, foot: 1.04, top: 0.45, r: 0.09, drop: 0.13, head: -0.36, X
 const Xc = BED.w / 2 - BED.r, Zc = BED.foot - BED.r, ARC = (PI / 2) * BED.r;
 /** rise over a sleeper at x = X, as a function of the place on the made bed */
 const mound = (X: number, x: number, z: number): number => {
-  const s = Math.abs(x - X) / 0.31, legs = 1 - 0.4 * smooth(z, BED.hips + 0.02, BED.hips + 0.32) + 0.34 * Math.exp(-Math.pow((z - BED.hips - 0.55) / 0.13, 2)), end = 1 - smooth(z, BED.hips + 0.66, BED.hips + 0.88);
-  return 0.31 * (0.76 * Math.exp(-Math.pow(s, 2.7)) + 0.24 * Math.exp(-s * s * 0.32)) * legs * end * (1 - 0.14 * (1 - smooth(z, BED.head, BED.head + 0.14)));
+  const s = Math.abs(x - X) / 0.37, legs = 1 - 0.22 * smooth(z, BED.hips + 0.02, BED.hips + 0.32) + 0.42 * Math.exp(-Math.pow((z - BED.hips - 0.55) / 0.16, 2)), end = 1 - smooth(z, BED.hips + 0.66, BED.hips + 0.88);
+  return 0.4 * (0.76 * Math.exp(-Math.pow(s, 2.7)) + 0.24 * Math.exp(-s * s * 0.32)) * legs * end * (1 - 0.14 * (1 - smooth(z, BED.head, BED.head + 0.14)));
 };
 interface ClothOpts {
   /** rows from head to foot: [z on the flat cloth, height above the mattress, take part in quilting 0..1] */ rows: [number, number, number?][];
