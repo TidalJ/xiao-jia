@@ -149,6 +149,7 @@ export interface WindowOpts {
   /** size of the hole in the wall, arch included */ w?: number; h?: number; /** bottom of the hole above the floor */ y?: number; /** wall thickness */ t?: number;
   /** height of the curved part at the top; w / 2 makes a half circle */ arch?: number; style?: "arch" | "square";
   frame?: "oak" | "cream"; sill?: "plant" | "none"; /** pot colour */ pot?: ColorName;
+  /** two leaves that can turn, as groups "mv-win-left" and "mv-win-right" with the hinge at their origin; they open outwards (-Z) */ leaves?: boolean;
 }
 const openingOf = ({ w = 1.2, h = 0.9, y = 0.75, arch = 0.18, style = "arch" }: WindowOpts): Opening => ({ w, h, y, arch: style === "arch" ? arch : 0, style });
 
@@ -174,6 +175,28 @@ function sillPlant(pot: ColorName): THREE.Group {
   return g;
 }
 
+/** The part of a mesh on one side of x = 0 (side 1: x > 0), with new edges where triangles cross it. */
+function halfOf(g: THREE.BufferGeometry, side: 1 | -1): THREE.BufferGeometry {
+  const src = g.index ? g.toNonIndexed() : g, p = src.getAttribute("position"), n = src.getAttribute("normal"), pos: number[] = [], nor: number[] = [];
+  type V = [number, number, number, number, number, number];
+  const at = (i: number): V => [p.getX(i), p.getY(i), p.getZ(i), n.getX(i), n.getY(i), n.getZ(i)];
+  for (let i = 0; i < p.count; i += 3) {
+    const t = [at(i), at(i + 1), at(i + 2)], keep: V[] = [];
+    t.forEach((a, k) => {
+      const b = t[(k + 1) % 3]!, da = a[0] * side, db = b[0] * side;
+      if (da >= 0) keep.push(a);
+      if ((da > 0 && db < 0) || (da < 0 && db > 0)) { const f = da / (da - db); keep.push(a.map((v, j) => v + (b[j]! - v) * f) as V); }
+    });
+    for (let k = 1; k < keep.length - 1; k++) for (const v of [keep[0]!, keep[k]!, keep[k + 1]!]) { pos.push(v[0], v[1], v[2]); nor.push(v[3], v[4], v[5]); }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute("uv", new THREE.Float32BufferAttribute(new Array((pos.length / 3) * 2).fill(0), 2));
+  return out;
+}
+/** How far behind the middle of the wall the hinges sit, and how far in from the edge of the hole. */
+const HINGE = { z: -0.075, in: 0.05 };
+
 export function buildWindow(opts: WindowOpts = {}): Piece {
   const o = openingOf(opts), { t = 0.12, frame = "oak", sill = "plant", pot = "terracotta" } = opts, g = new THREE.Group();
   const wood = mat(frame, "satin"), light = mat("cream", "satin"), D = t / 2 + 0.035, z = -0.012;
@@ -192,6 +215,26 @@ export function buildWindow(opts: WindowOpts = {}): Piece {
   const L = -o.w / 2 + 0.1, lh = cross - low, uh = top - cross, half = o.w / 2 - 0.12;
   const gl = [glint(L + half * 0.3, low + lh * 0.2, lh * 0.62, 0.075), glint(L + half * 0.3 + 0.085, low + lh * 0.2, lh * 0.62, 0.028), glint(half * 0.38, cross + 0.04 + uh * 0.1, uh * 0.55, 0.06), glint(half * 0.38 + 0.07, cross + 0.04 + uh * 0.1, uh * 0.55, 0.024)];
   const night = glazing(g, JSON.stringify([o, z]), z, [{ ring: ringOf(o, -0.08), lamp: [-o.w * 0.2, mix(low, cross, 0.45)], lampA: 0.5 }], gl);
+  if (opts.leaves) {
+    // the sash falls into two leaves that meet in the middle, each with its own upright there
+    const parts: { geo: THREE.BufferGeometry; m: THREE.Matrix4; mat: THREE.Material }[] = [];
+    g.updateMatrixWorld(true);
+    const upright = bar(top - low, 0.036, 0.05, 0.014), gone: THREE.Object3D[] = [];
+    g.traverse((q) => {
+      const mesh = q as THREE.Mesh, m = mesh.material as THREE.Material;
+      if (!mesh.isMesh || !mesh.visible || !(m === light || /^window-/.test(m.name))) return;
+      gone.push(mesh);
+      if (mesh.geometry !== upright) parts.push({ geo: mesh.geometry, m: mesh.matrixWorld, mat: m });
+    });
+    for (const q of gone) q.removeFromParent();
+    for (const side of [-1, 1] as const) {
+      const h = new THREE.Group(), hx = side * (o.w / 2 - HINGE.in);
+      h.name = side < 0 ? "mv-win-left" : "mv-win-right"; h.position.set(hx, 0, HINGE.z); g.add(h);
+      for (const q of parts) put(h, halfOf(q.geo.clone().applyMatrix4(q.m), side), q.mat, { at: [-hx, 0, -HINGE.z] });
+      const y0 = o.y + 0.048, y1 = o.y + o.h - 0.048;
+      put(h, bar(y1 - y0, 0.021, 0.056, 0.008), light, { at: [side * 0.0115 - hx, (y0 + y1) / 2, z - HINGE.z], rot: [0, 0, Math.PI / 2] });
+    }
+  }
   mergeStatic(g);
   const p = piece("window", g, { footprint: [0, 0], height: o.y + o.h + 0.065, anchors: [], mount: "wall" });
   p.userData.extras = { night };
