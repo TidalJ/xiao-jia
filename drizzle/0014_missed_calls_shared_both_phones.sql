@@ -1,0 +1,6 @@
+CREATE TABLE missed_calls (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  contact TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'voice',
+  at INTEGER NOT NULL
+);

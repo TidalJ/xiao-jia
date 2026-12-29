@@ -1,0 +1,7 @@
+{
+  "_note": "假資料示例：只示範 game_deals 表的數據形狀（線上由 server 抓 Steam 澳元特價），不是真實特價。",
+  "deals": [
+    { "appId": 1, "name": "示例遊戲 A", "discountPercent": 50, "originalPriceCents": 2000, "finalPriceCents": 1000, "currency": "AUD", "storeUrl": "https://example.invalid/game-a", "discountExpiration": null, "coop": 1, "multiplayer": 1 },
+    { "appId": 2, "name": "示例遊戲 B", "discountPercent": 25, "originalPriceCents": 4000, "finalPriceCents": 3000, "currency": "AUD", "storeUrl": "https://example.invalid/game-b", "discountExpiration": null, "coop": 0, "multiplayer": 0 }
+  ]
+}

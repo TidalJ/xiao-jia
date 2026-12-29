@@ -1,0 +1,14 @@
+{
+  "_note": "假資料示例：只示範 saveWeeklyRecipes 的數據形狀（dayIndex 0=週一 .. 6=週日），不是真實菜譜。",
+  "status": "ok",
+  "message": "示例同步",
+  "recipes": [
+    { "dayIndex": 0, "dish": "示例菜式一", "detail": "示例食材與做法" },
+    { "dayIndex": 1, "dish": "示例菜式二", "detail": "" },
+    { "dayIndex": 2, "dish": "", "detail": "" },
+    { "dayIndex": 3, "dish": "示例菜式四", "detail": "" },
+    { "dayIndex": 4, "dish": "", "detail": "" },
+    { "dayIndex": 5, "dish": "示例菜式六", "detail": "" },
+    { "dayIndex": 6, "dish": "", "detail": "" }
+  ]
+}
