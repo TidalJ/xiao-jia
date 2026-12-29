@@ -221,7 +221,7 @@ export function buildHospital(): HospitalPlace {
   put(ckDesk, rbox(0.4, 0.03, 0.3, 0.01), mat("porcelain"), { at: [-0.4, 0.8, 0.05] }); // record book
   obstacles.push([0.5, -4.0, 2.35, 1.0]);
   person("doctor", 0.5, -4.68, 0, "talk");
-  chair(0.0, -2.95, PI); chair(1.0, -2.95, PI);
+  chair(0.0, -2.78, PI); chair(1.0, -2.78, PI);
   put(group, rbox(0.45, 0.08, 0.45, 0.02), paint("#dfe9ec"), { at: [1.95, 0.04, -4.35] }); // scale
   put(group, cyl(0.03, 0.03, 1.5, 8), mat("steel", "metal"), { at: [1.95, 0.8, -4.55] });
   sign(group, "量體重", 0.7, [1.95, 1.7, -4.72]);
@@ -295,14 +295,14 @@ export function buildHospital(): HospitalPlace {
   // chair back.
   chair(-2.95, 1.7, 0, "#e8a0a8"); chair(-2.05, 1.7, 0, "#a9cbd9");
   const practiceTable = (cx: number) => {
-    const t = new THREE.Group(); t.position.set(cx, 0, 2.62); group.add(t);
+    const t = new THREE.Group(); t.position.set(cx, 0, 2.92); group.add(t);
     put(t, rbox(1.5, 0.07, 0.6, 0.02), mat("oak", "satin"), { at: [0, 0.7, 0] });
     for (const [lx, lz] of [[-0.68, -0.22], [0.68, -0.22], [-0.68, 0.22], [0.68, 0.22]] as const)
       put(t, cyl(0.028, 0.028, 0.7, 8), mat("walnut", "satin"), { at: [lx, 0.35, lz] });
-    obstacles.push([cx, 2.62, 1.65, 0.75]);
+    obstacles.push([cx, 2.92, 1.65, 0.75]);
   };
   practiceTable(-4.25); practiceTable(-2.5); practiceTable(-0.75);
-  babyDoll(group, [-2.5, 0.76, 2.62], PI / 2, "#f3d48a");
+  babyDoll(group, [-2.5, 0.76, 2.92], PI / 2, "#f3d48a");
   // other parents learning too (a pregnant mother's bump is part of her
   // own body, in her top's colour — see extras.ts)
   const classSeats: [number, number, boolean][] = [
@@ -314,8 +314,8 @@ export function buildHospital(): HospitalPlace {
     // back clear of the backrest, belly clear of the table
     person(pregnant ? "patient" : "shopper", x, z + 0.04, 0, "talk", 0.465, "sit");
   });
-  babyDoll(group, [-4.25, 0.76, 2.62], PI / 2, "#9db59a", 0.9);
-  babyDoll(group, [-0.75, 0.76, 2.62], PI / 2, "#b9a8d0", 0.9);
+  babyDoll(group, [-4.25, 0.76, 2.92], PI / 2, "#9db59a", 0.9);
+  babyDoll(group, [-0.75, 0.76, 2.92], PI / 2, "#b9a8d0", 0.9);
 
   /* ---- washroom: pregnancy test ---- */
   const sink = new THREE.Group(); sink.position.set(1.35, 0, 4.5); group.add(sink);
