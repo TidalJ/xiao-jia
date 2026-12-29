@@ -699,6 +699,7 @@ export function App() {
   const [babySupplies, setBabySupplies] = useKept<{ nappy: number; formula: number; wipes: number; clothes: number }>(
     "home-baby-supplies", { nappy: 12, formula: 8, wipes: 10, clothes: 6 });
   const [driveView, setDriveView] = useState<"follow" | "inside">("follow");
+  const [driving, setDriving] = useState(false);
   const [arrival, setArrival] = useState<"walk" | "vehicle" | "bus">(
     () => (readStored("home-arrival") as "walk" | "vehicle" | "bus" | null) ?? "walk");
   const [pendingDest, setPendingDest] = useState<PlaceId | null>(null);
@@ -1186,6 +1187,13 @@ export function App() {
     });
     const step = PLACE_ACTS.babyshop.findIndex((a) => a.step === "pay");
     if (step >= 0) doThere("babyshop", step, true);
+    if (item.id === "baby-carseat") {
+      say(pickLine("install-carseat", [
+        "兒童安全座椅買好了，抱到車邊裝進後座，安全帶固定好，小小团坐進去系好啦",
+        "粉紅寶寶椅安裝完成，頭枕調好、卡扣扣緊，開車就能看到小小团坐後座",
+      ]));
+      return;
+    }
     say(`${item.name}買好了，裝袋帶回家。${item.use}`);
   };
   /** Estate: book a viewing (walk the show home room by room), buy the
@@ -2330,6 +2338,9 @@ export function App() {
       }));
       setArrival("vehicle");
       store("home-arrival", "vehicle");
+      setDriving(true);
+      window.setTimeout(() => { setDriving(false); setDriveView("follow");
+        try { window.dispatchEvent(new CustomEvent("drive-view", { detail: "follow" })); } catch { /* ignore */ } }, 5200);
       unlockAudio();
       playDrive(model.kind);
       goOut(place, dest);
@@ -2806,6 +2817,9 @@ export function App() {
     closePanel();
     if (arrival === "vehicle" && activeVehicle) {
       const model = vehicleModel(activeVehicle.modelId)!;
+      setDriving(true);
+      window.setTimeout(() => { setDriving(false); setDriveView("follow");
+        try { window.dispatchEvent(new CustomEvent("drive-view", { detail: "follow" })); } catch { /* ignore */ } }, 5200);
       unlockAudio();
       playDrive(model.kind);
       say(pickLine("drive-home", [
@@ -6024,7 +6038,7 @@ export function App() {
           choices={bubble.uses.map((use) => ({ ...faceOf(use), onClick: () => run(use, bubble.target) }))}
         />
       )}
-      {arrival === "vehicle" && (
+      {driving && (
         <div className="absolute right-3 top-36 z-20 flex gap-1.5">
           {(["follow", "inside"] as const).map((v) => (
             <button key={v} type="button" aria-pressed={driveView === v}
