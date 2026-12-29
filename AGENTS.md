@@ -2,14 +2,14 @@
 
 These rules hold for everybody who writes code here: Muse, Claude, any other AI, any person.
 
-A cut-away 3D house for a phone. Two people, 小團 (`tuan`) and 小鼠 (`shu`), and the cat libie live there, walk to things, use them, cook, go out to 21 places. React 19 for the interface, three.js for the picture. About 89,000 lines in `client/src`, most of them shapes in `parts/`, but almost every wish touches two to five known spots. Never read it all.
+A cut-away 3D house for a phone. Two people, 小團 (`tuan`) and 小鼠 (`shu`), and the cat libie live there, walk to things, use them, cook, go out to 21 places. React 19 for the interface, three.js for the picture. About 89,000 lines in `client/src`, most of them shapes in `parts/`, but almost every wish touches two to five known spots.
 
 ## Spend little
 1. Read this page, one recipe, the files it names.
 2. Files over 400 lines: search for the name, read 80 lines around it. Never open `App.tsx` or `parts/` from top to bottom.
 3. One wish, one session. No helpers that each read the code again; two at once: each its own files.
 4. `act` before `look`, one picture, one `check` at the end.
-5. Two failed tries at the same thing: stop, say what you know, ask.
+5. Two failed tries: stop and ask.
 
 ## Never
 1. `server/`, `drizzle/`, `fixtures/`, `package.json`, `client/src/api.ts`: don't edit. Names and arguments of server calls, names and shape of saved keys (`home-…` in localStorage): don't change. A wish that needs new shared data: say so, the host does that part.
@@ -17,12 +17,12 @@ A cut-away 3D house for a phone. Two people, 小團 (`tuan`) and 小鼠 (`shu`),
 3. No new packages in the app. No new people, animals, furniture, cars or buildings modelled in code, and none from model libraries: they are generated as GLB files, see [add-model.md](docs/ai/add-model.md). Only small props (a cup, a sign) may use `parts/shared/kit.ts`.
 4. Words on screen are Traditional Chinese. Code comments are short plain English and say why.
 5. One 小團, one 小鼠, one libie, always. People walk; nobody is put somewhere at once. Every act happens at its real object and has an end.
-6. No copies, no walls of code. Use what exists. One change: under 800 new lines; a new file under 400, a function under 80, a line under 160 letters; names that say what they do. A new feature gets its own file, `App.tsx` only calls it.
+6. No copies, no walls of code. Use what exists. A change may be as big as the wish needs, but a file stays under 400 lines, a function under 80, a line under 160 letters, and names say what they do. New features get their own files, `App.tsx` only calls them.
 7. The phone sets the limits: at home at most about 250 draw calls and 450,000 triangles in one picture; no `new` in code that runs every frame.
 
 How it should feel: [docs/ai/style.md](docs/ai/style.md).
 
-## Commands (Node 20 or newer; Windows, Mac, Linux; nothing else to install)
+## Commands (Node 20 or newer, nothing else to install)
 | | |
 |---|---|
 | `node tools/xj.mjs try` | the app at localhost with made-up data |
@@ -83,7 +83,7 @@ Shared blocks (use them, don't write them again): `parts/shared/kit.ts` for smal
 
 ## Working on it
 - Who does what: Muse generates the models and looks after server and data; Claude (Duet) makes models small, binds and places them, does interaction, logic and this guide.
-- Branches: `main` is what is live, `muse` takes the host's fixes, `duet` takes new features. Hand over by pull request, never push to `main`.
+- Branches: `main` is what is live, `muse` takes the host's fixes, `duet` new features. Take the newest `main` before you start and again before you hand over. Hand over small parts at once, by pull request.
 - Change the general rule, not every single act, and only files the wish needs.
 - Before you hand over: `check` and `rules` are clean, `act` of what you changed has no `FAULT`, one picture looked at.
 - **The guide grows with the code.** Add what would have saved you time, take out what is out of date.
