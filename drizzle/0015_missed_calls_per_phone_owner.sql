@@ -1,0 +1,1 @@
+ALTER TABLE missed_calls ADD COLUMN owner TEXT NOT NULL DEFAULT '';
