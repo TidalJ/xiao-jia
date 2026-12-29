@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte } from "drizzle-orm";
 import * as schema from "./schema";
 
 /* 小團 （小團） is the one collaborator this home is shared with. */
-const PARTNER_MUSE_ID = "REPLACE_WITH_COLLABORATOR_MUSE_ID";
+const CHARLIE_MUSE_ID = "REPLACE_WITH_COLLABORATOR_MUSE_ID";
 
 /**
  * Whose real calendar a caller may write: the owner is 小鼠， 小團 is 小團.
@@ -13,9 +13,9 @@ const PARTNER_MUSE_ID = "REPLACE_WITH_COLLABORATOR_MUSE_ID";
 function viewerPerson(ctx: Ctx): "tuan" | "shu" | null {
   const viewer = ctx.viewer;
   if (!viewer) return null;
-  if (viewer.source === "peer") return viewer.museId === PARTNER_MUSE_ID ? "tuan" : null;
+  if (viewer.source === "peer") return viewer.museId === CHARLIE_MUSE_ID ? "tuan" : null;
   if (viewer.source === "local" && viewer.onBehalfOf) {
-    return viewer.onBehalfOf.museId === PARTNER_MUSE_ID ? "tuan" : null;
+    return viewer.onBehalfOf.museId === CHARLIE_MUSE_ID ? "tuan" : null;
   }
   return viewer.isOwner ? "shu" : null;
 }
@@ -183,9 +183,9 @@ async function recomputeCalendarOverall(
       .from(schema.calendarEvents)
       .where(eq(schema.calendarEvents.person, person));
     /* Count exactly what the fridge calendar shows: the same recent
-       window getSyncData reads, minus the hidden partner-only flight
-       copy. Counting every stored row said 已同步 4 件 while the panel
-       listed 3. */
+       window getSyncData reads, minus 小鼠's hidden copy of 小團的
+       XX0000 flight. Counting every stored row said 已同步 4 件 while
+       the panel listed 3. */
     const since = Date.now() - 36 * 60 * 60 * 1000;
     const visibleCount = eventRows.filter(
       (row) =>
@@ -315,6 +315,24 @@ const vacuumSchema = z.object({
   x: z.number().min(60).max(1180),
   y: z.number().min(90).max(800),
 });
+/** 小鼠's pregnancy and the baby's age, shared by both phones. */
+const pregnancySchema = z.object({
+  stage: z.enum(["none", "pregnant", "born"]),
+  weeks: z.number().int().min(0).max(42),
+  gender: z.enum(["boy", "girl"]),
+  genderRevealed: z.boolean(),
+  personality: z.string().max(40),
+  checkups: z.number().int().min(0).max(99),
+  ultrasoundDone: z.boolean(),
+  classDone: z.boolean(),
+  bornAt: z.number().min(0),
+  testAttempts: z.number().int().min(0).max(9999),
+  lastTest: z.enum(["", "positive", "negative"]),
+  lastTestAt: z.number().min(0),
+  babyAgeMonths: z.number().min(0).max(48),
+  babyAgeAt: z.number().min(0),
+  updatedAt: z.number().min(0),
+});
 
 function calendarSyncMessage(person: "tuan" | "shu", token: string): string {
   if (person === "shu") {
@@ -358,6 +376,7 @@ export const Actions = {
       outfits: z.object({ tuan: z.string(), shu: z.string() }),
       outfitSetAt: z.object({ tuan: z.number(), shu: z.number() }),
       dirtyCount: z.number(),
+      pregnancy: pregnancySchema,
       tv: z.object({
         channel: z.number(), date: z.string(), seconds: z.number(),
         progress: z.array(z.object({ channel: z.number(), date: z.string(), seconds: z.number() })),
@@ -452,6 +471,23 @@ export const Actions = {
         outfits,
         outfitSetAt,
         dirtyCount: row?.dirtyCount ?? 6,
+        pregnancy: {
+          stage: (["pregnant", "born"].includes(row?.pregStage ?? "") ? row!.pregStage : "none") as "none" | "pregnant" | "born",
+          weeks: row?.pregWeeks ?? 0,
+          gender: (row?.pregGender === "boy" ? "boy" : "girl") as "boy" | "girl",
+          genderRevealed: (row?.pregGenderRevealed ?? 0) === 1,
+          personality: row?.pregPersonality ?? "",
+          checkups: row?.pregCheckups ?? 0,
+          ultrasoundDone: (row?.pregUltrasoundDone ?? 0) === 1,
+          classDone: (row?.pregClassDone ?? 0) === 1,
+          bornAt: row?.pregBornAt ?? 0,
+          testAttempts: row?.pregTestAttempts ?? 0,
+          lastTest: (["positive", "negative"].includes(row?.pregLastTest ?? "") ? row!.pregLastTest : "") as "" | "positive" | "negative",
+          lastTestAt: row?.pregLastTestAt ?? 0,
+          babyAgeMonths: row?.babyAgeMonths ?? 0,
+          babyAgeAt: row?.babyAgeAt ?? 0,
+          updatedAt: row?.pregUpdatedAt ?? 0,
+        },
         tv: {
           channel: row?.tvChannel ?? 0, date: row?.tvDate ?? "", seconds: row?.tvSeconds ?? 0,
           progress: await db.select().from(schema.tvProgress),
@@ -477,6 +513,57 @@ export const Actions = {
         });
       ctx.invalidateQueries();
       return { activity: args.activity };
+    },
+  }),
+  setPregnancyState: defineAction({
+    description:
+      "Saves 小鼠's shared pregnancy and baby state (test result, weeks, baby age) so 小團 and 小鼠 see the same belly and the same baby at the same age; a stale write from the other phone never overwrites a newer one.",
+    request: z.object({ pregnancy: pregnancySchema }),
+    response: z.object({ pregnancy: pregnancySchema }),
+    async handler(ctx, args) {
+      requireHousehold(ctx);
+      const db = ctx.db<typeof schema>();
+      const [row] = await db.select().from(schema.homeState).where(eq(schema.homeState.id, 1)).limit(1);
+      const p = args.pregnancy;
+      if ((row?.pregUpdatedAt ?? 0) > p.updatedAt) {
+        // The other phone already wrote something newer; keep it.
+        return {
+          pregnancy: {
+            stage: (["pregnant", "born"].includes(row!.pregStage) ? row!.pregStage : "none") as "none" | "pregnant" | "born",
+            weeks: row!.pregWeeks,
+            gender: (row!.pregGender === "boy" ? "boy" : "girl") as "boy" | "girl",
+            genderRevealed: row!.pregGenderRevealed === 1,
+            personality: row!.pregPersonality,
+            checkups: row!.pregCheckups,
+            ultrasoundDone: row!.pregUltrasoundDone === 1,
+            classDone: row!.pregClassDone === 1,
+            bornAt: row!.pregBornAt,
+            testAttempts: row!.pregTestAttempts,
+            lastTest: (["positive", "negative"].includes(row!.pregLastTest) ? row!.pregLastTest : "") as "" | "positive" | "negative",
+            lastTestAt: row!.pregLastTestAt,
+            babyAgeMonths: row!.babyAgeMonths,
+            babyAgeAt: row!.babyAgeAt,
+            updatedAt: row!.pregUpdatedAt,
+          },
+        };
+      }
+      const values = {
+        pregStage: p.stage, pregWeeks: p.weeks, pregGender: p.gender,
+        pregGenderRevealed: p.genderRevealed ? 1 : 0, pregPersonality: p.personality,
+        pregCheckups: p.checkups, pregUltrasoundDone: p.ultrasoundDone ? 1 : 0,
+        pregClassDone: p.classDone ? 1 : 0, pregBornAt: p.bornAt,
+        pregTestAttempts: p.testAttempts, pregLastTest: p.lastTest, pregLastTestAt: p.lastTestAt,
+        babyAgeMonths: p.babyAgeMonths, babyAgeAt: p.babyAgeAt, pregUpdatedAt: p.updatedAt,
+      };
+      await db
+        .insert(schema.homeState)
+        .values({ id: 1, ...values, updatedAt: new Date() })
+        .onConflictDoUpdate({
+          target: schema.homeState.id,
+          set: { ...values, updatedAt: new Date() },
+        });
+      ctx.invalidateQueries();
+      return { pregnancy: p };
     },
   }),
   setTvState: defineAction({
@@ -522,14 +609,38 @@ export const Actions = {
       return { tv: args };
     },
   }),
+  wechatReply: defineAction({
+    description: "Writes the WeChat reply the other person (小團, 小鼠 or a friend) sends back, answering what was actually typed — questions, plans, feelings — in Traditional Chinese, different every time.",
+    request: z.object({
+      fromName: z.string().trim().min(1).max(20),
+      toName: z.string().trim().min(1).max(20),
+      toRole: z.string().max(60),
+      text: z.string().trim().min(1).max(500),
+      history: z.array(z.object({ who: z.string().max(20), text: z.string().max(300) })).max(10),
+    }),
+    response: z.object({ reply: z.string() }),
+    async handler(ctx, args) {
+      requireHousehold(ctx);
+      const history = args.history.map((m) => `${m.who}：${m.text}`).join("\n");
+      const reply = await ctx.inference.complete(
+        `你是${args.toName}（${args.toRole}），正在微信上和${args.fromName}聊天。你們住在阿德萊德的小家，有一隻英長金漸層貓 libie。\n` +
+        (history ? `最近的聊天記錄：\n${history}\n` : "") +
+        `${args.fromName}剛剛說：「${args.text}」\n` +
+        `請以${args.toName}的身份回覆：認真回答對方問的、約的時間地點要回應並定下來、對方開心就一起開心、傷心就安慰陪伴。` +
+        `像真人微信聊天一樣自然，一到三句，繁體書面中文，不要廣東話，不要加引號或名字前綴，每次說法都不同。`,
+        { schema: z.string(), timeout_secs: 30 },
+      );
+      return { reply: reply.trim().slice(0, 300) };
+    },
+  }),
   recordMissedCall: defineAction({
     description: "Records a missed WeChat call on the phone that missed it (小團 and 小鼠 each have their own phone).",
     request: z.object({ contact: z.string().trim().min(1).max(40), kind: z.enum(["voice", "video"]), owner: z.enum(["tuan", "shu"]) }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
-      /* Each phone's missed calls are that person's only: the owner is
-         derived from the verified viewer, never trusted from args. */
-      if (viewerPerson(ctx) !== args.owner) throw new Error("只能記錄自己手機的未接來電");
+      /* The missed call belongs to the callee's phone (args.owner):
+         whoever dialled, the record lands on the phone that rang. */
+      requireHousehold(ctx);
       const db = ctx.db<typeof schema>();
       await db.insert(schema.missedCalls).values({ contact: args.contact, kind: args.kind, at: Date.now(), owner: args.owner });
       ctx.invalidateQueries();
@@ -775,7 +886,7 @@ export const Actions = {
         : [];
       /* The stored sync message can carry a stale count (it once said
          已同步 4 件 while the panel listed 小鼠's 3, because the hidden
-         partner-only flight copy was counted). Rewrite the count from the rows
+         XX0000 copy was counted). Rewrite the count from the rows
          actually returned here, overall and per source, so the meta
          line and the list can never disagree. */
       const correctedMessage = (key: string, status: string, message: string): string => {
@@ -1326,7 +1437,7 @@ export const Actions = {
 
   refreshAllSync: defineAction({
     description:
-      "Starts a full background sync of the shared boards: 小團的 weekly recipes and the caller's own real calendar, plus her calendar when 小鼠 (the owner) is the caller. 小團 (小團) calling this never starts a read of her calendars.",
+      "Starts a full background sync of the shared boards: 小團的 weekly recipes and the caller's own real calendar, plus 小鼠's calendar when 小鼠 (the owner) is the caller. 小團 (小團) calling this never starts a read of 小鼠's calendars.",
     request: z.object({}),
     response: z.object({ started: z.boolean(), message: z.string() }),
     async handler(ctx) {
