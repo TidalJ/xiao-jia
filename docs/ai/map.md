@@ -131,6 +131,9 @@ All under `client/src/`. The second half is written by `node tools/xj.mjs guide 
 - `baby.ts`: The newborn baby, one model everywhere
 - `body.ts`: The bare body in its resting pose
 - `extras.ts`: Background people for the outing places and the park, on the same skeleton, poses and actions as 小團 and 小鼠
+- `figure.ts`: Generated people
+- `figureFace.ts`: What the painted face of a generated figure can do
+- `figureWear.ts`: The drawn clothes, hats and effects on a generated figure
 - `head.ts`: Heads
 - `idle.ts`: What somebody does with nothing to do, and the small life under anything that takes long
 - `index.ts`: Everything the game needs from the characters

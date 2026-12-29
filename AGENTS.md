@@ -1,8 +1,8 @@
 # 小家 (xiao-jia): read this first
 
-These rules hold for everybody who writes code here: Muse, Claude, any other AI, any person.
+These rules hold for everybody who writes code here, any AI, any person.
 
-A cut-away 3D house for a phone. Two people, 小團 (`tuan`) and 小鼠 (`shu`), and the cat libie live there, walk to things, use them, cook, go out to 22 places. React 19 and three.js. About 94,000 lines in `client/src`, most of them shapes in `parts/`.
+A cut-away 3D house for a phone. Two people, 小團 (`tuan`) and 小鼠 (`shu`), and the cat libie live there, walk to things, use them, cook, go out to 22 places. React 19, three.js. About 94,000 lines, most of them shapes in `parts/`.
 
 ## Spend little
 1. Read this page, one recipe, the files it names.
@@ -26,10 +26,11 @@ How it should feel: [docs/ai/style.md](docs/ai/style.md).
 | | |
 |---|---|
 | `node tools/xj.mjs try` | the app at localhost with made-up data |
-| `node tools/xj.mjs act play/swing` | plays one act without pictures in 10 s: second by second who does what, and `FAULT` lines |
+| `node tools/xj.mjs act play/swing` | plays one act as text in 10 s: who does what when, and `FAULT` lines |
 | `node tools/xj.mjs walk clinic` | there and home on foot: who jumps, who never arrives (`all`, `minds`) |
-| `node tools/xj.mjs map play` | the floor of a place or room as text: what is solid, what is free, all named spots with numbers |
+| `node tools/xj.mjs map play` | the floor of a place or room as text: solid, free, all named spots |
 | `node tools/xj.mjs look "出門>去玩@8" "做事>盪鞦韆@14" --out a.png` | presses buttons, takes a picture (30 s) |
+| `node tools/xj.mjs bind` and `poses` | a generated person onto our bones; all poses |
 | `node tools/xj.mjs check` and `rules` | guide, types, build; copies, shapes written in code, new packages. Red is not merged |
 
 `bun run build` only works at the host.
@@ -68,6 +69,7 @@ Only names travel from App to the 3D home, never coordinates.
 | things in the house that move, light up, run | `homeState.ts` |
 | clothes to own and buy; how they look | `wardrobe.ts`; `parts/characters/outfits.ts` `dress()` |
 | a movement of the body | `parts/characters/acts.ts`, `motion.ts`, list in `types.ts` |
+| the look of 小鼠, 小團 | `models/`, `parts/characters/figure.ts`, command `bind` |
 | cars, bikes; garden; the six trips; baby things; 月嫂; upstairs tenants | `vehicles.ts`; `garden.ts`; `travel.ts`; `babyshop.ts`; `yuesao.ts`; `rental.ts` |
 | camera | `camera.ts` (nothing else moves it), `viewpoint.ts`, `clearing.ts` |
 | money, stats, timetable, phone, TV | `App.tsx`; `WeChat.tsx`, `social.ts`; `tv.ts` |
@@ -75,19 +77,19 @@ Only names travel from App to the 3D home, never coordinates.
 
 Solutions that exist: [design.md](docs/ai/design.md). Every file in one line: [map.md](docs/ai/map.md). What the words mean: [names.md](docs/ai/names.md).
 
-## Recipes: exact files, a worked example, the traps, how to check
+## Recipes: files, a worked example, traps, checks
 - [A new thing to do at a place](docs/ai/add-act-outside.md)
 - [A new thing to do at home, or a new button](docs/ai/add-act-home.md)
 - [A new movement of the body](docs/ai/add-movement.md)
 - [New clothes](docs/ai/add-clothes.md)
 - [A new piece of furniture](docs/ai/add-furniture.md)
 - [A new place](docs/ai/add-place.md)
-- [A generated model: what it must be like, how it is made small](docs/ai/add-model.md)
+- [A generated model](docs/ai/add-model.md)
 
 Shared blocks: `parts/shared/kit.ts` for small shapes, `placesKit.ts` for scripts, `placesJoin.ts` for joining, the parts of `HomeUI.tsx` for the interface.
 
 ## Working on it
-- Who does what: Muse generates the models and looks after server and data; Claude (Duet) makes models small, binds and places them, does interaction, logic and this guide.
+- Who does what: Muse generates and binds the models and looks after server and data; Claude (Duet) does interaction, logic and this guide.
 - Branches: `main` is what is live, `muse` is the host's, `duet` is Duet's; nobody changes the other's. Take the newest `main` before you start and again before you hand over. Hand over small parts, by pull request.
 - Change the general rule, not every single act.
 - Before you hand over: `check` and `rules` clean, `act` without `FAULT`, one picture.

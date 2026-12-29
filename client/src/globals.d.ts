@@ -3,6 +3,11 @@ declare module "*.mp3" {
   const url: string;
   export default url;
 }
+/** generated models as text (base64), see docs/ai/add-model.md */
+declare module "*.glb.txt" {
+  const data: string;
+  export default data;
+}
 
 interface Window {
   museShopping?: {

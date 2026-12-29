@@ -176,16 +176,29 @@ export function mouseEars(skin: Skin, cell = 0.016): Part[] {
 
 /* ---- face: eyes, lids, brows, mouth. Small separate meshes so that it can blink, chew and smile ---- */
 export interface Face {
-  group: THREE.Group;
+  group: THREE.Group; /** where a cup or a spoon goes, around the head joint; default: the drawn mouth */ mouth?: THREE.Vector3;
   /** open 0..1, smile -1..1, mouth 0..1 (open), brow -1..1 (concentrating … raised), look = eye direction */
   set(open: number, smile: number, mouth: number, brow: number, lookX: number, lookY: number): void;
 }
+/** the inside of an open mouth with the tongue: flat on top, round below */
+export function openMouth(): THREE.Group {
+  const hole = new THREE.Group(), well = disc(0.026, 0.024, 0.006, 18, 3), at = well.attributes.position!;
+  for (let i = 0; i < at.count; i++) if (at.getY(i) > 0) at.setY(i, at.getY(i) * 0.42);
+  const tongue = new THREE.Mesh(disc(0.0145, 0.0085, 0.0028), flat("#ee8f86", 0.7));
+  tongue.position.set(0, -0.0125, 0.0036);
+  hole.add(new THREE.Mesh(well, flat("#8c3a35", 0.8)), tongue);
+  return hole;
+}
+const disc = (rx: number, ry: number, rz: number, w = 12, h = 3) => {
+  const e = new THREE.SphereGeometry(1, w, h, 0, Math.PI * 2, 0, Math.PI / 2);
+  e.rotateX(Math.PI / 2); e.scale(rx, ry, rz);
+  return e;
+};
 const flat = (c: string, r = 0.4) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
 export function makeFace(kind: "tuan" | "shu", brows: string, lash = true, skinTone = SKIN): Face {
   const g = new THREE.Group(); g.name = "face";
-  const dark = flat("#33211a", 0.28), iris = flat(kind === "tuan" ? "#8a5a36" : "#9a5f3a", 0.35), white = new THREE.MeshBasicMaterial({ color: "#ffffff" }), browM = flat(brows, 0.8), lip = flat(LIP, 0.7), inside = flat("#8c3a35", 0.8), tongue = flat("#ee8f86", 0.7);
+  const dark = flat("#33211a", 0.28), iris = flat(kind === "tuan" ? "#8a5a36" : "#9a5f3a", 0.35), white = new THREE.MeshBasicMaterial({ color: "#ffffff" }), browM = flat(brows, 0.8), lip = flat(LIP, 0.7);
   void skinTone;
-  const disc = (rx: number, ry: number, rz: number, w = 12, h = 3) => { const e = new THREE.SphereGeometry(1, w, h, 0, Math.PI * 2, 0, Math.PI / 2); e.rotateX(Math.PI / 2); e.scale(rx, ry, rz); return e; };
   const EX = 0.074, EY = -0.012, EW = kind === "tuan" ? 0.0235 : 0.0255, EH = kind === "tuan" ? 0.033 : 0.036;
   const eyes: { open: THREE.Group; pupil: THREE.Group; shut: THREE.Mesh; brow: THREE.Object3D; by: number; base: THREE.Vector3 }[] = [];
   for (const s of [-1, 1]) {
@@ -212,9 +225,7 @@ export function makeFace(kind: "tuan" | "shu", brows: string, lash = true, skinT
   const MY = -0.093, mw = 0.027, smileGeo = (k: number) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3([-1, -0.62, 0, 0.62, 1].map((q) => onFace(q * mw, MY + (q * q - 0.55) * 0.0135 * k, 0.0008).p)), 10, 0.0036, 5);
   const line = new THREE.Mesh(smileGeo(1), lip), base = line.geometry.attributes.position as THREE.BufferAttribute, flatPos = (smileGeo(-0.35).attributes.position as THREE.BufferAttribute).array.slice(), smilePos = base.array.slice();
   g.add(line);
-  const mf = onFace(0, MY - 0.001, -0.0012), hole = new THREE.Group(); hole.position.copy(mf.p); hole.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), mf.n);
-  const well = disc(0.026, 0.024, 0.006, 18, 3), wp = well.attributes.position!; for (let i = 0; i < wp.count; i++) if (wp.getY(i) > 0) wp.setY(i, wp.getY(i) * 0.42); // flat on top, round below
-  hole.add(new THREE.Mesh(well, inside)); const tg = new THREE.Mesh(disc(0.0145, 0.0085, 0.0028), tongue); tg.position.set(0, -0.0125, 0.0036); hole.add(tg); g.add(hole);
+  const mf = onFace(0, MY - 0.001, -0.0012), hole = openMouth(); hole.position.copy(mf.p); hole.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), mf.n); g.add(hole);
   g.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
   let lastSmile = 1;
   const face: Face = {

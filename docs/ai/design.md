@@ -14,7 +14,7 @@ Look here before you invent something. One entry: the problem, how it is solved,
 - **Draw only what is in view, plus a margin.** Of all houses only the one somebody is watched in stands open; the others are closed outsides of one mesh each. The home is neither drawn nor worked out while they are out: `showArea` in `House3D.tsx`.
 
 ## Building
-- **Models come from generator software, code does the rest.** Two days of shapes written in code cost more than everything else together and still looked like blocks. A generated figure of 495,000 triangles and 21 MB looks the same from the front with 20,000 and 0.3 MB: `node tools/xj.mjs model`. *Every person, animal, piece of furniture, car, building.*
+- **Models come from generator software, code does the rest.** A generated person of 200,000 triangles walks, sits and sleeps in our home with 12,000 and 0.4 MB after one command: `node tools/xj.mjs bind`. Never fit a model by hand: improve the general rule in `tools/lib/figure/`, the next figure profits. *Every person, animal, piece of furniture, car, building.*
 - **One kit for small props.** `mat`, `rbox`, `cyl`, `sph`, `put` and the palette `C` in `parts/shared/kit.ts`. *A cup, a sign, a towel.*
 - **Furniture brings its own places.** `anchors` of a `Piece` say where to sit, stand and lie. Move the sofa in `furnishTable.ts` and everybody follows. *Every piece somebody uses.*
 - **Tables in place of special cases.** `PIECES`, `ROWS`, `USED_FOR`, `VISIT`, `BASE_WARDROBE`: a new thing is a new row. *If you are about to write `if (id === …)`, look for the table.*

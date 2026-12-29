@@ -120,6 +120,7 @@ export interface PersonCharacter {
   root: THREE.Group;
   setOutfit(id: OutfitId): void;
   setLook(look: Look | null): void;
+  /** colour of the cloth over the belly while a generated body is worn */ readonly cloth?: string;
   /** weight in kg, as weightOf() in the game returns it. Slims or rounds the body smoothly. */
   setWeight(kg: number): void;
   setPose(pose: PersonPose, o?: PoseOptions): void;

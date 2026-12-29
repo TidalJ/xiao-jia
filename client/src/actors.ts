@@ -3324,8 +3324,8 @@ export class Actors {
          with no seam. Early on it barely passes the cloth; late it
          is a clear round bump, no wider than her hips. The colour is
          whatever cloth is over her waist, stretched. */
-      if (this.bellyMat.color.getHexString() !== this.shu.bellyColor.slice(1))
-        this.bellyMat.color.set(this.shu.bellyColor);
+      const cloth = this.shu.char.cloth ?? this.shu.bellyColor;
+      if (this.bellyMat.color.getHexString() !== cloth.slice(1)) this.bellyMat.color.set(cloth);
       // late pregnancy is unmistakable: at 38 weeks (k~0.94) the bump
       // stands well proud of the waist, big and round, still centred
       // in the lower abdomen with the egg taper running into the chest
@@ -3340,7 +3340,7 @@ export class Actors {
       // every pose and at every size: the chest is never pushed up
       const y = lying ? surface + 0.11 : sitting ? 0.59 - k * 0.01 : low ? 0.45 : 0.64 - k * 0.018;
       const z = lying ? -0.07 : sitting ? 0.014 + k * 0.028 : low ? 0.04 : 0.01 + k * 0.032;
-      this.belly.position.set(sway, y + bob, z);
+      this.belly.position.set(sway, y + bob + (this.shu.char.cloth ? 0.045 : 0), z); // the generated sweater ends higher
       this.belly.rotation.set(lying ? -1.3 : pose === "lounge" ? -0.18 : sitting ? 0.05 : low ? 0.25 : -0.03 * k, 0, sway * 1.6);
     }
     const born = v.stage === "born";

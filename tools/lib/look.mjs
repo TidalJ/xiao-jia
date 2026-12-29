@@ -22,6 +22,7 @@ export async function look(dir, steps, { at, out = path.join(OUT, "look.png"), w
     }
     if (!steps.length) await p.skip(wait);
     if (turn !== undefined) await p.run((y) => __HOME_DEBUG__.look(y), Number(turn));
+    await p.open();
     const cost = await p.picture(out);
     for (const [who, q] of Object.entries(await p.people())) {
       console.log(`  ${who.padEnd(4)} ${q.area}  ${q.spot ?? "-"}${q.goal !== q.spot ? ` -> ${q.goal}` : ""}  ${q.phase}${q.arrived ? " (arrived)" : ""}  pose=${q.pose} action=${q.action ?? "-"}  x=${q.x} z=${q.z}`);

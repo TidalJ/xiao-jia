@@ -26,7 +26,9 @@
 - [ ] `cloth`、`sign`、`lamp`、`textTexture`
 
 ## 第三段：手寫模型換成生成模型 — Muse 生成，Duet 放進來並刪掉舊的
-- [ ] 小鼠、小團、libie（`parts/characters/`，5,702）
+- [x] 小鼠：全身模型綁好放進來（家居服；其他衣服還是手寫的身體配新的頭）
+- [ ] 小團：Muse 生成全身模型，照 `docs/ai/add-model.md` 用 `bind` 一條命令放進來
+- [ ] libie；兩個人的外出服（`parts/characters/`，5,702 行，都換完才刪手寫的）
 - [ ] 家裡的家具（`parts/living-kitchen/`、`parts/master-suite/`、`parts/other-rooms/`、`parts/plants-decor/`，約 12,300）
 - [ ] 外面的地方，去得最多的先換（`parts/clinic/`、`parts/market/`、`parts/office/`……）
 

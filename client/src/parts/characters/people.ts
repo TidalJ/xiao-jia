@@ -1,6 +1,9 @@
 /* 小團 and 小鼠 (and anyone else on the same skeleton): puts head, hair, clothes, face and movement together. */
 import * as THREE from "three";
 import { shapeOf, torsoSdf } from "./body";
+import { figureOf, painted, SEWN, type Figure } from "./figure";
+import { figureFace } from "./figureFace";
+import { ownSkin, roomForHair, wornAt } from "./figureWear";
 import { ears as earSdf, HAIR, hairPart, hairSdf, headPart, headSdf, makeFace, mouseEars, onFace, skull, type Face } from "./head";
 import { defaultSurface, isLying, Motion } from "./motion";
 import { dress, type Dressed, type Feet, type Look, type Wear } from "./outfits";
@@ -18,6 +21,7 @@ export interface PersonOptions {
   /** own face, or null for none (far-away people) */ face?: Face | null;
   noTag?: boolean; /** picked as this name, default = kind */ pick?: string;
   /** seconds of head start so that people do not breathe in step */ phase?: number;
+  /** a generated figure instead of the drawn one; default: ours for our own two, none for everybody else */ figure?: Promise<Figure | null>;
 }
 
 /** one material for all skin and cloth: colour and soft shading sit in the vertices */
@@ -48,7 +52,8 @@ export function nameplate(name: string, kind: PersonKind): THREE.Sprite {
 
 /** sheet mask: a thin white layer over the face with holes for eyes, nose tip and mouth */
 let maskGeo: THREE.BufferGeometry | null = null;
-function faceMask() {
+function faceMask(f: Figure | null) {
+  if (f?.mask) return new THREE.Mesh(f.mask, new THREE.MeshStandardMaterial({ color: "#fbfaf6", roughness: 0.45 }));
   if (!maskGeo) {
     const eye = (s: number): Sdf => egg([s * 0.074, -0.012, 0.17], [0.034, 0.03, 0.07]), mouth: Sdf = egg([0, -0.094, 0.18], [0.036, 0.017, 0.06]);
     const s = cut(0.004, both(0.008, grow(skull, 0.0055), egg([0, -0.045, 0.16], [0.142, 0.138, 0.13]), half([0, 0, 0.055], [0, 0, -1])), eye(1), eye(-1), mouth, egg([0, -0.058, 0.2], [0.012, 0.008, 0.03]));
@@ -59,7 +64,7 @@ function faceMask() {
 
 export class Person implements PersonCharacter {
   root = new THREE.Group(); pickTargets: THREE.Object3D[]; nameTag: THREE.Sprite; motion: Motion;
-  private skin: THREE.SkinnedMesh; private outfit: OutfitId; private look: Look | null = null; private lookSig = ""; private wear: Wear | null = null; private feet: Feet = "shoes"; private keys = new Set<string>(); private pick: THREE.Mesh; private fx: Effects = {}; private bits = new Map<string, THREE.Object3D>(); private ticks = new Map<string, Prop>(); private wearGoal: Wear; private a = new THREE.Vector3(); private b = new THREE.Vector3();
+  private skin: THREE.SkinnedMesh; private outfit: OutfitId; private look: Look | null = null; private lookSig = ""; private wear: Wear | null = null; private feet: Feet = "shoes"; private keys = new Set<string>(); private pick: THREE.Mesh; private fx: Effects = {}; private bits = new Map<string, THREE.Object3D>(); private ticks = new Map<string, Prop>(); private wearGoal: Wear; private a = new THREE.Vector3(); private b = new THREE.Vector3(); private figure: Figure | null = null; private sewn = new Map<Wear, Figure>(); cloth?: string; private gone = false;
   constructor(public kind: PersonKind, private o: PersonOptions = {}) {
     const rig = makeRig(DIMS[kind]); this.root.name = o.pick ?? kind; this.outfit = o.outfit ?? "home"; this.wearGoal = this.outfit;
     this.skin = new THREE.SkinnedMesh(new THREE.BufferGeometry(), bodyMat); this.skin.castShadow = this.skin.receiveShadow = true; this.skin.frustumCulled = false; this.skin.name = "body";
@@ -70,16 +75,35 @@ export class Person implements PersonCharacter {
     this.pick = new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.8, 3, 8), new THREE.MeshBasicMaterial({ visible: false })); this.pick.userData.character = o.pick ?? kind; this.pick.name = "pick"; this.root.add(this.pick); this.pickTargets = [this.pick];
     this.nameTag = o.noTag ? new THREE.Sprite() : nameplate(o.name ?? (kind === "tuan" ? "小團" : "小鼠"), kind); this.nameTag.visible = !o.noTag; this.root.add(this.nameTag);
     this.put(this.outfit); this.motion.update(0, 0, 0);
+    const own = !o.clothes && !o.head && o.face === undefined;
+    void (o.figure ?? (own ? figureOf(kind) : Promise.resolve(null))).then((f) => f && !this.gone && this.become(f, face));
+  }
+  /** the generated figure takes over: its head for good, its body for the clothes it was made with */
+  private become(f: Figure, drawn: Face | null) {
+    const bone = this.motion.rig.bones.head, head = new THREE.Mesh(f.head, f.skin), face = figureFace(f);
+    head.name = "head"; head.castShadow = head.receiveShadow = true;
+    drawn?.group.removeFromParent();
+    bone.add(head, face.group);
+    this.figure = f; this.motion.face = face; this.sewn.set("home", f);
+    for (const w of SEWN) void figureOf(`${this.kind}-${w}`).then((g) => { if (g && !this.gone) { this.sewn.set(w, g); this.wear = null; this.dressNow(); } });
+    // what is worn on the head was made around the drawn one: a little further down and out now
+    for (const [id, p] of this.ticks) p.obj.position.add(wornAt(f, id));
+    this.wear = null; this.dressNow();
   }
   /* ---- clothes ---- */
   private put(w: Wear, feet: Feet = this.feet) {
     const sig = w === this.outfit ? this.lookSig : "";
     if (w === this.wear && feet === this.feet && sig === (this as unknown as { putSig?: string }).putSig) return;
     this.wear = w; this.feet = feet; (this as unknown as { putSig?: string }).putSig = sig;
-    const own = this.o.clothes || this.o.head, key = own ? `${this.root.uuid}|${w}` : `${this.kind}|${w}|${w === "swim" || w === "towel" ? "bare" : feet}|${sig}`; let c = cache.get(key);
+    const f = this.figure, whole = sig ? undefined : this.sewn.get(w);
+    this.skin.material = whole ? whole.skin : bodyMat;
+    this.cloth = whole ? `#${painted(whole.marks.cloth, whole).getHexString()}` : undefined;
+    if (whole) { this.skin.geometry = whole.body; return; }
+    const own = this.o.clothes || this.o.head, key = f ? `${this.kind}|figure|${w}|${feet}|${sig}` : own ? `${this.root.uuid}|${w}` : `${this.kind}|${w}|${w === "swim" || w === "towel" ? "bare" : feet}|${sig}`; let c = cache.get(key);
     if (!c) {
       const look = w === this.outfit ? this.look : null;
-      const d = (this.o.clothes ?? ((id: Wear) => dress(this.kind, id, { feet, look })))(w), h = this.o.head ? this.o.head(d.hat) : headParts(this.kind, d.hat, d.press);
+      const d = (this.o.clothes ?? ((id: Wear) => dress(this.kind, id, { feet, look })))(w), h = f ? [] : this.o.head ? this.o.head(d.hat) : headParts(this.kind, d.hat, d.press);
+      if (f) for (const p of d.parts) { roomForHair(p, f, DIMS[this.kind].head); ownSkin(p, f); }
       c = { g: join([...d.parts, ...h.map((p) => lift(p, DIMS[this.kind].head))], true), hat: d.hat }; cache.set(key, c);
     }
     if (!this.keys.has(key)) { this.keys.add(key); users.set(key, (users.get(key) ?? 0) + 1); }
@@ -108,9 +132,9 @@ export class Person implements PersonCharacter {
   /* ---- extras worn or floating ---- */
   setEffects(e: Effects) {
     this.fx = { ...this.fx, ...e }; const f = this.fx, h = this.motion.rig.bones.head;
-    const prop = (id: "sweat" | "zzz" | "sparkles" | "hairFoam" | "headTowel" | "tears" | "heart", on: boolean) => { let p = this.ticks.get(id); if (!p && on) { p = buildProp(id, this.kind); this.ticks.set(id, p); h.add(p.obj); } if (p) p.obj.visible = on; };
+    const prop = (id: "sweat" | "zzz" | "sparkles" | "hairFoam" | "headTowel" | "tears" | "heart", on: boolean) => { let p = this.ticks.get(id); if (!p && on) { p = buildProp(id, this.kind); this.ticks.set(id, p); h.add(p.obj); if (this.figure) p.obj.position.add(wornAt(this.figure, id)); } if (p) p.obj.visible = on; };
     prop("sweat", !!f.sweat); prop("zzz", !!f.zzz); prop("sparkles", !!f.sparkles); prop("hairFoam", !!f.foam); prop("headTowel", !!f.headTowel); prop("tears", !!f.tears); prop("heart", !!f.hearts);
-    let m = this.bits.get("mask"); if (!m && f.mask) { m = faceMask(); this.bits.set("mask", m); h.add(m); } if (m) m.visible = !!f.mask;
+    let m = this.bits.get("mask"); if (!m && f.mask) { m = faceMask(this.figure); this.bits.set("mask", m); h.add(m); } if (m) m.visible = !!f.mask;
     this.cups(); this.dressNow();
   }
   /** glass cups, or the round marks they leave, on back, neck, waist or leg */
@@ -222,6 +246,7 @@ export class Person implements PersonCharacter {
   private above() { return isLying(this.motion.pose) ? 0.36 : this.kind === "shu" || this.outfit === "pajamas" ? 0.46 : 0.45; }
   headTop(out: THREE.Vector3) { const h = this.motion.headPos; return out.set(h.x, h.y + this.above() - 0.1, h.z).applyAxisAngle(UP, this.motion.yaw).add(this.root.position); }
   dispose() {
+    this.gone = true;
     for (const k of this.keys) { const n = (users.get(k) ?? 1) - 1; users.set(k, n); if (n <= 0) { cache.get(k)?.g.dispose(); cache.delete(k); users.delete(k); } }
     this.motion.dispose(); this.pick.geometry.dispose(); this.nameTag.material.map?.dispose(); this.nameTag.material.dispose(); this.root.removeFromParent();
   }

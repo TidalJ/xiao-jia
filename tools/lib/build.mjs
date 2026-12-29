@@ -25,7 +25,7 @@ const standIns = {
 };
 const common = {
   bundle: true, format: "esm", target: "es2022", jsx: "automatic", logLevel: "silent",
-  nodePaths: [path.join(TOOLS, "node_modules")], plugins: [standIns], loader: { ".mp3": "dataurl" }, define: { "process.env.NODE_ENV": '"production"' },
+  nodePaths: [path.join(TOOLS, "node_modules")], plugins: [standIns], loader: { ".mp3": "dataurl", ".txt": "text" }, define: { "process.env.NODE_ENV": '"production"' },
 };
 const esbuild = () => import("esbuild");
 const readable = (e) => new Error((e.errors ?? []).map((q) => `${q.location ? `${q.location.file}:${q.location.line}:${q.location.column}: ` : ""}${q.text}`).join("\n") || e.message);
@@ -52,6 +52,11 @@ export async function buildCheck(name) {
   const outfile = path.join(OUT, `${name}.mjs`);
   await (await esbuild()).build({ ...common, entryPoints: [path.join(TOOLS, "lib", `${name}.ts`)], outfile, platform: "node", mainFields: ["module", "main"], external: ["node:*"] }).catch((e) => { throw readable(e); });
   return outfile;
+}
+/** One of the pages in tools/lib as a single script for the browser. */
+export async function buildScript(name) {
+  const r = await (await esbuild()).build({ ...common, entryPoints: [path.join(TOOLS, "lib", `${name}.ts`)], write: false, format: "iife" }).catch((e) => { throw readable(e); });
+  return r.outputFiles[0].text;
 }
 /** The newest change below client/. */
 export function newest(dir = path.join(ROOT, "client")) {
