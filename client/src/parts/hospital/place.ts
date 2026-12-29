@@ -92,8 +92,8 @@ export interface HospitalPlace {
   obstacles: [number, number, number, number][];
   spots: Record<string, Anchor>;
   people: { kind: string; at: Anchor; does: string }[];
-  /** Show the two-line test result in the washroom. */
-  setTestResult: (show: boolean) => void;
+  /** Show the test result in the washroom: two lines, one line, or none yet. */
+  setTestResult: (result: "none" | "positive" | "negative") => void;
   /** The couple's baby appears in the nursery crib after delivery. */
   setBorn: (born: boolean, blanket: string) => void;
 }
@@ -189,9 +189,11 @@ export function buildHospital(): HospitalPlace {
     ["patient", -8.55, 0.6, true], ["shopper", -9.3, 2.8, false],
   ];
   seated.forEach(([kind, x, z, pregnant]) => {
-    person(kind, x, z, PI, pregnant ? "talk" : "phone", 0.465, "sit");
-    if (pregnant) // round belly in front of the seated mother (facing north)
-      put(group, sph(0.21, 16, 12), paint("#e8a0a8"), { at: [x, 0.72, z - 0.24], scale: [1, 1.05, 0.9] });
+    // hips a little forward of the chair centre: butt on the seat,
+    // back clear of the backrest, thighs level, feet on the floor.
+    // A pregnant mother's bump is part of her own body (extras.ts),
+    // in her top's colour — no separate ball in front of her.
+    person(kind, x, z - 0.04, PI, pregnant ? "talk" : "phone", 0.465, "sit");
   });
 
   /* ---- ultrasound room: bed, machine, baby screen, doctor ---- */
@@ -219,7 +221,7 @@ export function buildHospital(): HospitalPlace {
   put(ckDesk, rbox(0.4, 0.03, 0.3, 0.01), mat("porcelain"), { at: [-0.4, 0.8, 0.05] }); // record book
   obstacles.push([0.5, -4.0, 2.35, 1.0]);
   person("doctor", 0.5, -4.68, 0, "talk");
-  chair(0.0, -3.05, PI); chair(1.0, -3.05, PI);
+  chair(0.0, -2.95, PI); chair(1.0, -2.95, PI);
   put(group, rbox(0.45, 0.08, 0.45, 0.02), paint("#dfe9ec"), { at: [1.95, 0.04, -4.35] }); // scale
   put(group, cyl(0.03, 0.03, 1.5, 8), mat("steel", "metal"), { at: [1.95, 0.8, -4.55] });
   sign(group, "量體重", 0.7, [1.95, 1.7, -4.72]);
@@ -286,25 +288,34 @@ export function buildHospital(): HospitalPlace {
   put(teachTable, rbox(0.4, 0.1, 0.32, 0.02), mat("porcelain"), { at: [0.05, 0.81, 0.05] }); // nappies
   obstacles.push([-2.5, 3.75, 1.85, 0.85]);
   person("nurse", -2.5, 4.18, PI, "talk");
-  // couple's seats (front row) with a practice doll on the table in front
+  // couple's seats (front row) with a practice doll on the table in front.
+  // The table stands clear of the chairs, leaving an aisle in front of
+  // each seat: they walk in from the front, turn, and sit down backwards
+  // onto the seat — and stand up forwards out of it, never through the
+  // chair back.
   chair(-2.95, 1.7, 0, "#e8a0a8"); chair(-2.05, 1.7, 0, "#a9cbd9");
-  const practice = new THREE.Group(); practice.position.set(-2.5, 0, 2.35); group.add(practice);
-  put(practice, rbox(1.5, 0.07, 0.6, 0.02), mat("oak", "satin"), { at: [0, 0.7, 0] });
-  for (const [lx, lz] of [[-0.68, -0.22], [0.68, -0.22], [-0.68, 0.22], [0.68, 0.22]] as const)
-    put(practice, cyl(0.028, 0.028, 0.7, 8), mat("walnut", "satin"), { at: [lx, 0.35, lz] });
-  babyDoll(group, [-2.5, 0.76, 2.35], PI / 2, "#f3d48a");
-  obstacles.push([-2.5, 2.35, 1.65, 0.75]);
-  // other parents learning too
+  const practiceTable = (cx: number) => {
+    const t = new THREE.Group(); t.position.set(cx, 0, 2.62); group.add(t);
+    put(t, rbox(1.5, 0.07, 0.6, 0.02), mat("oak", "satin"), { at: [0, 0.7, 0] });
+    for (const [lx, lz] of [[-0.68, -0.22], [0.68, -0.22], [-0.68, 0.22], [0.68, 0.22]] as const)
+      put(t, cyl(0.028, 0.028, 0.7, 8), mat("walnut", "satin"), { at: [lx, 0.35, lz] });
+    obstacles.push([cx, 2.62, 1.65, 0.75]);
+  };
+  practiceTable(-4.25); practiceTable(-2.5); practiceTable(-0.75);
+  babyDoll(group, [-2.5, 0.76, 2.62], PI / 2, "#f3d48a");
+  // other parents learning too (a pregnant mother's bump is part of her
+  // own body, in her top's colour — see extras.ts)
   const classSeats: [number, number, boolean][] = [
     [-4.6, 1.7, true], [-3.85, 1.7, false], [-1.15, 1.7, true], [-0.4, 1.7, false],
   ];
   classSeats.forEach(([x, z, pregnant]) => {
     chair(x, z, 0, pregnant ? "#e8a0a8" : "#a8ccd4");
-    person(pregnant ? "patient" : "shopper", x, z, 0, "talk", 0.465, "sit");
-    if (pregnant) put(group, sph(0.2, 16, 12), paint("#e8a0a8"), { at: [x, 0.72, z + 0.24], scale: [1, 1.05, 0.9] });
+    // hips a little forward of the chair centre: butt on the seat,
+    // back clear of the backrest, belly clear of the table
+    person(pregnant ? "patient" : "shopper", x, z + 0.04, 0, "talk", 0.465, "sit");
   });
-  babyDoll(group, [-4.25, 0.76, 2.35], PI / 2, "#9db59a", 0.9);
-  babyDoll(group, [-0.75, 0.76, 2.35], PI / 2, "#b9a8d0", 0.9);
+  babyDoll(group, [-4.25, 0.76, 2.62], PI / 2, "#9db59a", 0.9);
+  babyDoll(group, [-0.75, 0.76, 2.62], PI / 2, "#b9a8d0", 0.9);
 
   /* ---- washroom: pregnancy test ---- */
   const sink = new THREE.Group(); sink.position.set(1.35, 0, 4.5); group.add(sink);
@@ -319,12 +330,15 @@ export function buildHospital(): HospitalPlace {
   sign(group, "驗孕", 0.8, [2.0, 1.85, 4.8], PI, "#fdeef0", "#a03a4a");
   const testSign = sign(group, "兩條線 懷孕啦", 1.35, [2.0, 1.35, 4.8], PI, "#a03a4a", "#ffffff");
   testSign.visible = false;
-  // the test stick on the sink counter
+  const testSignNo = sign(group, "一條線 這次沒懷上", 1.5, [2.0, 1.35, 4.8], PI, "#5a6b7a", "#ffffff");
+  testSignNo.visible = false;
+  // the test stick on the sink counter; the second line only shows
+  // when the test is positive
   const stick = new THREE.Group(); stick.position.set(1.62, 0.8, 4.35); stick.rotation.y = 0.5; group.add(stick);
   put(stick, rbox(0.09, 0.025, 0.34, 0.01), mat("porcelain"), { at: [0, 0, 0] });
   put(stick, rbox(0.055, 0.01, 0.1, 0.004), paint("#fdeef0"), { at: [0, 0.018, -0.06] });
   put(stick, rbox(0.012, 0.012, 0.07, 0.003), paint("#c22a44"), { at: [-0.016, 0.022, -0.06] });
-  put(stick, rbox(0.012, 0.012, 0.07, 0.003), paint("#c22a44"), { at: [0.016, 0.022, -0.06] });
+  const stickLine2 = put(stick, rbox(0.012, 0.012, 0.07, 0.003), paint("#c22a44"), { at: [0.016, 0.022, -0.06] });
 
   /* ---- rest room + pharmacy ---- */
   const sofa = new THREE.Group(); sofa.position.set(5.25, 0, 4.25); sofa.rotation.y = PI; group.add(sofa);
@@ -351,7 +365,12 @@ export function buildHospital(): HospitalPlace {
 
   return {
     group, size: [21.2, 10.6], obstacles, spots: {}, people,
-    setTestResult: (show) => { testSign.visible = show; stick.visible = show; },
+    setTestResult: (result) => {
+      testSign.visible = result === "positive";
+      testSignNo.visible = result === "negative";
+      stick.visible = result !== "none";
+      stickLine2.visible = result === "positive";
+    },
     setBorn: (born, blanket) => {
       ownBaby.visible = born;
       ownBaby.traverse((o) => {
