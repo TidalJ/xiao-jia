@@ -36,7 +36,7 @@ All under `client/src/`. The second half is written by `node tools/xj.mjs guide 
 | `yuesao.ts` | the 月嫂: who applies, the questions, what she does |
 | `tcm.ts` | patients of 中醫院 and how their treatment goes on |
 | `pregnancy.ts` | the pregnancy story |
-| `romance.ts` | whom the grown child meets |
+| `romance.ts` | loves of the grown child |
 | `tv.ts` | channels and their pictures |
 | `screens.ts` | what computers, scales, menus and labels show |
 
@@ -80,7 +80,7 @@ All under `client/src/`. The second half is written by `node tools/xj.mjs guide 
 | `furnishMerge.ts` | joins a room into few meshes |
 | `furnishMoves.ts` | made by a program: what moves in each piece. Not by hand |
 | `homeState.ts` | opens, lights, runs, fills and empties the things in the home |
-| `towelStand.ts` | a good example |
+| `towelStand.ts` | example |
 
 ## The places outside
 | File | What it does |
