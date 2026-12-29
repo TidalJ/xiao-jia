@@ -617,6 +617,7 @@ function GameCover({ deal }: { deal: Deal }) {
           loading="lazy"
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
+          onLoad={(e) => { if (e.currentTarget.naturalWidth < 10) setFailed(true); }}
         />
       )}
     </span>
@@ -635,7 +636,10 @@ export function GameDealsPanel({
   onMarkOwned: (appId: number, owned: boolean) => void;
 }) {
   const meta = metaFor(data?.meta ?? [], "games");
-  const listed = (data?.deals ?? []).filter((deal) => !UNRELEASED_APP_IDS.has(deal.appId) && !UNRELEASED_NAME.test(deal.name));
+  const now = Date.now();
+  const listed = (data?.deals ?? []).filter((deal) =>
+    !UNRELEASED_APP_IDS.has(deal.appId) && !UNRELEASED_NAME.test(deal.name) &&
+    !(deal.discountExpiration && deal.discountExpiration <= now)); // 折扣已截止的不再掛在板上
   /* Dropping the unreleased title leaves eleven; the twelfth card is a
      real released special verified on Steam (AU) on 2026-12-29, shown
      read-only from the client so the board keeps twelve covers without
@@ -655,7 +659,7 @@ export function GameDealsPanel({
     coop: false,
     multiplayer: false,
   };
-  const deals = (listed.length < 12 && !listed.some((deal) => deal.appId === supplement.appId)
+  const deals = (listed.length < 12 && (supplement.discountExpiration ?? 0) > now && !listed.some((deal) => deal.appId === supplement.appId)
     ? [...listed, supplement]
     : listed).slice(0, 12);
   return (

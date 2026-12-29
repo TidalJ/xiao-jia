@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { iconPath, type AnyIcon } from "./buttonIcons";
 import { INSPECT_MODE, drawPcScreen, drawTvScreen, type PcMode } from "./House3D";
+import { useAnimationPaused } from "./capture";
 import { WeChatPage, type OpenChat, type PhoneEventHandler } from "./WeChat";
 import { PhotoArt, allPhotos, deletePhoto, photoById, photoTime, savePhoto, type Photo, type PhotoKind } from "./photos";
 import { OWNER_NAME, postMoment, useSocial, type PhoneOwner } from "./social";
@@ -226,13 +227,19 @@ export function TopBar({ time, date, mood, onMood, who, following, onWho, house,
    collaborator entry — no public share link. The two of them can check
    at a glance that they opened the same version (small, under the clock;
    with the date in the phone's settings); bump it on every publish. */
-export const HOME_VERSION = "v69";
+export const HOME_VERSION = "v72";
 export const HOME_UPDATED = "2026-12-29 更新";
 
 export function VersionBadge() {
+  useEffect(() => {
+    document.documentElement.dataset.homeVersion = HOME_VERSION;
+    (window as unknown as Record<string, unknown>).__HOME_VERSION__ = HOME_VERSION;
+  }, []);
   return (
-    <p aria-label={`小家版本 ${HOME_VERSION}，${HOME_UPDATED}`}
-      className="home-version pointer-events-none absolute z-10 text-[12px] leading-none font-semibold text-ink/55">
+    <p aria-label={`小家版本 ${HOME_VERSION}，${HOME_UPDATED}`} data-version={HOME_VERSION}
+      className={INSPECT_MODE
+        ? "home-version pointer-events-none absolute z-30 rounded-full bg-white/95 px-2 py-1 text-[13px] leading-none font-bold text-ink shadow"
+        : "home-version pointer-events-none absolute z-10 text-[12px] leading-none font-semibold text-ink/55"}>
       {HOME_VERSION}
     </p>
   );
@@ -347,6 +354,7 @@ export function Beside({ at, faces, gap = 12, top = 78, bottom = 96, onGone, cla
   const tailRef = useRef<HTMLSpanElement>(null);
   const live = useRef({ at, onGone, faces });
   live.current = { at, onGone, faces };
+  const paused = useAnimationPaused();
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -358,7 +366,7 @@ export function Beside({ at, faces, gap = 12, top = 78, bottom = 96, onGone, cla
       const box = el.parentElement!.getBoundingClientRect();
       const p = live.current.at();
       if (!p || p.x < -30 || p.x > box.width + 30 || p.y < -30 || p.y > box.height + 60) {
-        el.style.visibility = "hidden";
+        if (el.style.visibility !== "hidden") el.style.visibility = "hidden";
         if (++lost === 50) live.current.onGone?.();
         return;
       }
@@ -375,20 +383,26 @@ export function Beside({ at, faces, gap = 12, top = 78, bottom = 96, onGone, cla
       let y = Math.min(box.height - bottom - h, Math.max(top, under ? below : over));
       // under its thing there may be somebody too: a little higher then, but not over the thing's own top
       if (under) for (const f of near) if (Math.abs(f.x - x) < w / 2 + 24 && y < f.y + 46 && y + h > f.y - 28) y = Math.max(p.y + 34, Math.min(y, f.y - 30 - h));
-      el.style.visibility = "visible";
-      el.style.transform = `translate3d(${(x - w / 2).toFixed(1)}px,${y.toFixed(1)}px,0)`;
+      // Only write what changed: identical style writes are still DOM
+      // mutations, and they keep capture settle detection awake.
+      if (el.style.visibility !== "visible") el.style.visibility = "visible";
+      const transform = `translate3d(${(x - w / 2).toFixed(1)}px,${y.toFixed(1)}px,0)`;
+      if (el.style.transform !== transform) el.style.transform = transform;
       const t = tailRef.current;
       if (t) {
-        t.style.left = `${Math.min(w - 26, Math.max(26, p.x - x + w / 2)).toFixed(1)}px`;
-        t.style.display = under ? (y <= below ? "block" : "none") : y === over && over + h > p.y - gap - 60 ? "block" : "none";
-        t.style.top = under ? "-5px" : `${h - 6}px`;
+        const left = `${Math.min(w - 26, Math.max(26, p.x - x + w / 2)).toFixed(1)}px`;
+        if (t.style.left !== left) t.style.left = left;
+        const display = under ? (y <= below ? "block" : "none") : y === over && over + h > p.y - gap - 60 ? "block" : "none";
+        if (t.style.display !== display) t.style.display = display;
+        const tailTop = under ? "-5px" : `${h - 6}px`;
+        if (t.style.top !== tailTop) t.style.top = tailTop;
       }
     };
     const loop = () => { raf = requestAnimationFrame(loop); place(); };
     place();
-    raf = requestAnimationFrame(loop);
+    if (!INSPECT_MODE && !paused) raf = requestAnimationFrame(loop); // capture: one placement, no rAF loop keeping the page busy
     return () => cancelAnimationFrame(raf);
-  }, [gap, top, bottom]);
+  }, [gap, top, bottom, paused]);
   return (
     <div ref={ref} className={cx("pointer-events-none absolute top-0 left-0 z-20", className)} style={{ visibility: "hidden" }}>
       <div className="pop-in relative">
@@ -625,8 +639,9 @@ export function ScreenCanvas({ kind, film, playing, pcMode }: {
   const ref = useRef<HTMLCanvasElement>(null);
   const stateRef = useRef({ kind, film, playing, pcMode });
   stateRef.current = { kind, film, playing, pcMode };
+  const paused = useAnimationPaused();
   useEffect(() => {
-    if (INSPECT_MODE) {
+    if (INSPECT_MODE || paused) {
       // Inspect mode: one static screen frame, no animation loop; still
       // redrawn when the channel or mode changes.
       const canvas = ref.current;
@@ -657,7 +672,7 @@ export function ScreenCanvas({ kind, film, playing, pcMode }: {
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, film, playing, pcMode]);
+  }, [kind, film, playing, pcMode, paused]);
   return <canvas ref={ref} width={640} height={380} className="block h-auto w-full rounded-[14px]" />;
 }
 

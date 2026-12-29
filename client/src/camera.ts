@@ -173,7 +173,8 @@ export class HouseCameraController {
   private followDist(): number {
     const { width, height } = this.viewport();
     const aspect = width / Math.max(1, height);
-    return FOLLOW_DIST * this.followScale * (aspect < 0.8 ? 1.38 : aspect < 1 ? 1.18 : 1);
+    const portrait = aspect < 0.8 ? 1.38 + (0.8 - aspect) * 0.75 : aspect < 1 ? 1.18 : 1;
+    return FOLLOW_DIST * this.followScale * portrait;
   }
   private followPitch = FOLLOW_PITCH_DEG;
   /** The height angle the view was last given; another one means the user chose it. */
