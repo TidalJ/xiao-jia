@@ -1,4 +1,4 @@
-# Dependencies（v81）
+# Dependencies（v93）
 
 包管理器：bun 1.3.10（`packageManager` 欄位）。`package.json` 已脫敏：
 原本指向本機的 `file:` 路徑換成了下表版本號；`bun.lock` 因含本機路徑未包含，

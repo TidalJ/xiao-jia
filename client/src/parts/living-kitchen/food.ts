@@ -471,7 +471,8 @@ function dish(id: DishId, scale = 1): { ware: THREE.Group; food: THREE.Group } {
 export function buildServedDish(id: string = "tomato-egg"): Piece {
   const g = new THREE.Group(), q = dishId(id), d = dish(q); g.add(d.ware); mergeStatic(g);
   d.food.name = "mv-food"; mergeStatic(d.food); g.add(d.food);
-  const st = steam(g, [0, 0.07, 0], 3, 0.04, 0.26), eat = (k: number) => eaten(d.food, k);
+  /* Short rise: food puffs stay below the seated nameplates. */
+  const st = steam(g, [0, 0.07, 0], 3, 0.04, 0.15), eat = (k: number) => eaten(d.food, k);
   const r = WARE[q].r * 2;
   const p = piece(`dish-${q}`, g, { footprint: [r, r], height: 0.12, anchors: [], mount: "surface" }, (k, t) => st(k, t));
   Object.assign(p.userData, { acts: { eat, steam: st }, food: d.food }); st(0, 0);
@@ -516,7 +517,7 @@ export function buildServedTable(main: string = "tomato-egg"): Piece {
   g.add(breakfastSettings);
   const mains = new Map<DishId, { root: THREE.Group; food: THREE.Group }>();
   let cur: { root: THREE.Group; food: THREE.Group } | null = null, lk = 0;
-  const st = steam(g, [0, 0.08, 0], 4, 0.05, 0.32);
+  const st = steam(g, [0, 0.08, 0], 4, 0.05, 0.18);
   const eat = (k: number) => { lk = k; bowls.forEach((b) => { b.scale.set(1 - 0.2 * k, Math.max(1 - 0.85 * k, 0.05), 1 - 0.2 * k); b.position.y = 0.012 + 0.0 * k; }); sides.forEach((s) => { const food = s.children.find((c) => c.name === "mv-side"); if (food) eaten(food, k * 0.9); }); if (cur) eaten(cur.food, k); };
   const setDish = (d: string | null) => {
     const breakfast = d !== null && dishId(d) === "milk-bread";

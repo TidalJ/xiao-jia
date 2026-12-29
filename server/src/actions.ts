@@ -190,7 +190,7 @@ async function recomputeCalendarOverall(
     const visibleCount = eventRows.filter(
       (row) =>
         row.startAt >= since &&
-        !isPartnerOnlyFlight(row.person, row.title, row.startAt),
+        !is小團OnlyFlight(row.person, row.title, row.startAt),
     ).length;
     const pending = sources.filter((row) => row.status === "not_connected").length;
     await setSyncMeta(
@@ -299,7 +299,7 @@ function parseEventTime(value: string, allDay: boolean): number | null {
    them. */
 const PARTNER_FLIGHT_DAY_START = Date.parse("2000-01-01T00:00:00Z");
 const PARTNER_FLIGHT_DAY_END = Date.parse("2000-01-02T00:00:00Z");
-function isPartnerOnlyFlight(person: string, title: string, startAt: number): boolean {
+function is小團OnlyFlight(person: string, title: string, startAt: number): boolean {
   return (
     person === "shu" &&
     title.toUpperCase().replace(/[\s-]/g, "").includes("XX0000") &&
@@ -530,15 +530,16 @@ export const Actions = {
       if (viewerPerson(ctx) !== "tuan" && viewerPerson(ctx) !== "shu") {
         return { json: row?.romanceJson ?? "", updatedAt: row?.romanceUpdatedAt ?? 0 };
       }
-      if ((row?.romanceUpdatedAt ?? 0) > args.updatedAt) {
+      const stamp = Math.min(args.updatedAt, Date.now());
+      if ((row?.romanceUpdatedAt ?? 0) > stamp) {
         return { json: row?.romanceJson ?? "", updatedAt: row?.romanceUpdatedAt ?? 0 };
       }
       await db.insert(schema.homeState)
-        .values({ id: 1, romanceJson: args.json, romanceUpdatedAt: args.updatedAt, updatedAt: new Date() })
+        .values({ id: 1, romanceJson: args.json, romanceUpdatedAt: stamp, updatedAt: new Date() })
         .onConflictDoUpdate({ target: schema.homeState.id,
-          set: { romanceJson: args.json, romanceUpdatedAt: args.updatedAt, updatedAt: new Date() } });
+          set: { romanceJson: args.json, romanceUpdatedAt: stamp, updatedAt: new Date() } });
       ctx.invalidateQueries();
-      return { json: args.json, updatedAt: args.updatedAt };
+      return { json: args.json, updatedAt: stamp };
     },
   }),
   setPregnancyState: defineAction({
@@ -549,7 +550,7 @@ export const Actions = {
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
       const [row] = await db.select().from(schema.homeState).where(eq(schema.homeState.id, 1)).limit(1);
-      const p = args.pregnancy;
+      const p = { ...args.pregnancy, updatedAt: Math.min(args.pregnancy.updatedAt, Date.now()) };
       // Non-household viewers cannot write; quietly keep current state
       // instead of erroring the page (no 500, no flash/reload).
       if (viewerPerson(ctx) !== "tuan" && viewerPerson(ctx) !== "shu") {
@@ -912,7 +913,7 @@ export const Actions = {
       const who = viewerPerson(ctx);
       const trusted = who === "tuan" || who === "shu";
       const visibleRows = trusted
-        ? eventRows.filter((row) => !isPartnerOnlyFlight(row.person, row.title, row.startAt))
+        ? eventRows.filter((row) => !is小團OnlyFlight(row.person, row.title, row.startAt))
         : [];
       /* The stored sync message can carry a stale count (it once said
          已同步 4 件 while the panel listed 小鼠's 3, because the hidden
@@ -1012,7 +1013,7 @@ export const Actions = {
         const rows = args.events.flatMap((event, index) => {
           const startAt = parseEventTime(event.start, event.allDay);
           if (startAt === null) return [];
-          if (isPartnerOnlyFlight(args.person, event.title, startAt)) return [];
+          if (is小團OnlyFlight(args.person, event.title, startAt)) return [];
           return [{
             id: `${args.person}:${source}:${event.externalId ?? `${startAt}-${index}`}`,
             person: args.person,
