@@ -3906,11 +3906,10 @@ export function App() {
   };
   mine(controlWho);
   /* Done: said so, and two or three things that suit next. */
-  const then = once.done ? [
-    ...once.done.uses.filter((u) => (isStep(u) ? `${place}/${u.step}` !== once.acts?.tuan : bedtime || isVisit(u) || u.deed !== "sleep")).slice(0, out ? 2 : 3)
-      .map((u) => ({ ...faceOf(u), onClick: () => run(u, { kind: "person", who: controlWho, label: NAME[controlWho] } as TapTarget) })),
-    ...(out ? [{ label: "回家", icon: "home" as const, onClick: goHome }] : []),
-  ] : undefined;
+  const then = once.done?.uses
+    .filter((u) => (isStep(u) ? `${place}/${u.step}` !== once.acts?.tuan : bedtime || isVisit(u) || u.deed !== "sleep"))
+    .slice(0, out ? 2 : 3)
+    .map((u) => ({ ...faceOf(u), onClick: () => run(u, { kind: "person", who: controlWho, label: NAME[controlWho] } as TapTarget) }));
   if (once.done && !doingText && !running.length) running.push({ key: "done", label: once.done.label, detail: "做好了", then });
   if (doingText) {
     const ready = once.outOver && !once.refs.follow && !nextStep;
