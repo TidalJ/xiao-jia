@@ -256,6 +256,8 @@ export interface NowDoing {
   /** The next step, if it has one. */
   next?: { label: string; onClick: () => void };
   end?: { label: string; onClick: () => void };
+  /** It is done: two or three things that suit next. */
+  then?: readonly { label: string; icon: AnyIcon; onClick: () => void }[];
   /** How many other things are going on. */
   more?: number;
 }
@@ -291,6 +293,20 @@ function NowLine({ now }: { now: NowDoing }) {
   );
 }
 
+/** What suits next, over the line that says it is done. */
+function NextLine({ then }: { then: NonNullable<NowDoing["then"]> }) {
+  return (
+    <div role="group" aria-label="接下來" className="now-in mx-auto mb-1.5 flex w-fit max-w-full flex-wrap justify-center gap-1.5">
+      {then.map((q) => (
+        <button key={q.label} type="button" aria-label={`接下來：${q.label}`} onClick={q.onClick}
+          className="glass press flex h-11 items-center gap-1.5 rounded-full px-3.5 text-[14px] font-semibold active:bg-sage-soft">
+          <Icon name={q.icon} size={20} />{q.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function BottomBar({ now, items }: {
   now: NowDoing | null;
   items: readonly { icon: AnyIcon; label: string; phone?: boolean; onClick: () => void }[];
@@ -299,6 +315,7 @@ export function BottomBar({ now, items }: {
   const unread = (Object.values(social.accounts.tuan.unread) as number[]).concat(Object.values(social.accounts.shu.unread)).reduce((a, b) => a + b, 0);
   return (
     <div className="home-bottom pointer-events-none absolute inset-x-0 z-20 px-3 [&_button]:pointer-events-auto">
+      {now?.then && now.then.length > 0 && <NextLine then={now.then} />}
       {now && <NowLine key={now.label} now={now} />}
       <nav aria-label="主選單" className="glass pointer-events-auto mx-auto flex h-16 w-full max-w-[320px] rounded-[26px] p-1.5">
         {items.map((item) => (

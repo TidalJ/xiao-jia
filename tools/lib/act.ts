@@ -114,7 +114,7 @@ const over: Record<Who, number> = { tuan: -1, shu: -1 };
 const last = { tuan: actors.tuan.pos.clone(), shu: actors.shu.pos.clone() };
 const area = { tuan: actors.tuan.area as string, shu: actors.shu.area as string };
 const ends = built as unknown as { done?(who: Who): boolean } | null;
-const limit = Number(secondsText) || 60;
+const limit = Number(secondsText) || (place ? 200 : 60); // outside until both are over
 let s = 0;
 for (; s < limit + 60; s += DT) {
   step(wanted);
@@ -164,6 +164,7 @@ for (const who of WHO) {
     if (reach.includes("<-")) faults.add(`${who}: ${act} at ${l.from.toFixed(0)} s, the hand stays ${(l.near * 100).toFixed(0)} cm away from its point`);
     console.log(`  ${l.from.toFixed(1).padStart(5)}  ${l.to.toFixed(1).padStart(5)}  ${l.text.padEnd(33)} ${l.at.padEnd(15)}  ${reach}`);
   }
+  if (place && !secondsText && arrived[who] >= 0 && over[who] < 0) faults.add(`${who} never ends: every act is done once (once.ts)`);
   if (arrived[who] < 0 && !(kind === "item" && who === "shu")) faults.add(`${who} never got to ${wanted[who].spot}`);
   const p = actors[who];
   if (p.phase === "there" && !p.seated && p.char.pose === "stand" && p.pos.y < 0.05 && !p.at?.spot.y && world.area(p.area).nav.blocked(p.pos.x, p.pos.z, 0.05)) faults.add(`${who} stands in a piece of furniture at ${p.pos.x.toFixed(2)}, ${p.pos.z.toFixed(2)}`);

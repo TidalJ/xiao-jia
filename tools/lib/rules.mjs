@@ -65,6 +65,12 @@ export function rules(base = "origin/main") {
   for (const f of git("ls-files", "--others", "--exclude-standard", "--", "client").trim().split("\n").filter(Boolean)) changed.push([isCode(f) ? lines(f) : 0, f]);
   const files = changed.filter(([, f]) => fs.existsSync(here(f)));
 
+  const gone = git("diff", "--name-only", "--diff-filter=D", "--no-renames", from).trim().split("\n").filter(Boolean);
+  for (const f of gone) {
+    if (/^(AGENTS|CLAUDE|REFACTOR)\.md$|^(docs\/ai|tools|\.github|\.claude)\//.test(f)) faults.push(`${f} is gone. Lost in a sync? Take the newest main first`);
+  }
+  if (gone.length) console.log(`note: ${gone.length} files are gone: ${gone.slice(0, 12).join(", ")}`);
+
   let shapes = 0;
   const where = [];
   for (const [plus, f] of files) {

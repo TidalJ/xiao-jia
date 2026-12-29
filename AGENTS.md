@@ -2,7 +2,7 @@
 
 These rules hold for everybody who writes code here: Muse, Claude, any other AI, any person.
 
-A cut-away 3D house for a phone. Two people, 小團 (`tuan`) and 小鼠 (`shu`), and the cat libie live there, walk to things, use them, cook, go out to 21 places. React 19 for the interface, three.js for the picture. About 89,000 lines in `client/src`, most of them shapes in `parts/`, but almost every wish touches two to five known spots.
+A cut-away 3D house for a phone. Two people, 小團 (`tuan`) and 小鼠 (`shu`), and the cat libie live there, walk to things, use them, cook, go out to 22 places. React 19 for the interface, three.js for the picture. About 91,000 lines in `client/src`, most of them shapes in `parts/`; a wish touches two to five spots.
 
 ## Spend little
 1. Read this page, one recipe, the files it names.
@@ -22,7 +22,7 @@ A cut-away 3D house for a phone. Two people, 小團 (`tuan`) and 小鼠 (`shu`),
 
 How it should feel: [docs/ai/style.md](docs/ai/style.md).
 
-## Commands (Node 20 or newer, nothing else to install)
+## Commands (Node 20 or newer)
 | | |
 |---|---|
 | `node tools/xj.mjs try` | the app at localhost with made-up data |
@@ -44,9 +44,10 @@ who does what     scenes.ts sceneFor(situation)                -> Scene3D: a Spo
 walk, sit, act    actors.ts: World.resolve(SpotId) -> numbers; PersonActor plans the way, then acts
 outside           places.ts builds the place; placesRounds.ts plays the Script of "step.who" from places<Name>.ts
 the body          parts/characters: motion.ts, acts.ts (hands, back, face), outfits.ts (clothes)
+when it is over   once.ts -> app/useOnceFlow.ts: hands empty, then what follows or is offered
 the furniture     homeState.ts: opens, lights and runs what scene.things and the hands say
 ```
-Buttons (`HomeUI.tsx` BottomBar → the sheets in `pages` of App.tsx) join at "do it". Only names travel from App to the 3D home, never coordinates: moving a sofa moves everybody with it.
+Buttons (`HomeUI.tsx` BottomBar → the sheets in `pages` of App.tsx) join at "do it". Only names travel from App to the 3D home, never coordinates.
 
 ## Where things are (all under `client/src/`)
 | You want to change | Open |
@@ -56,6 +57,7 @@ Buttons (`HomeUI.tsx` BottomBar → the sheets in `pages` of App.tsx) join at "d
 | the building of a place | `parts/<name>/place.ts` (`play` = park, `travel` = beach, `it` = office, `clothing` and `jewelry` = shops) |
 | what happens at home: who is where, what is fetched first | `scenes.ts` (`activityLane`, `doingLane`, `soloLane`, `catLane`) |
 | what a tap offers; the 做事 sheet | `interact.ts` `DEEDS`, `PIECES`, `WISHES` + `RUN` in `App.tsx` |
+| how long something takes, what is offered next | `once.ts` `LASTS`; `interact.ts` `AFTER`, `AFTER_OUT` |
 | pictures on buttons | `buttonIcons.ts` `USED_FOR` (label → icon), `parts/icons/icons.ts` |
 | look and size of buttons, sheets, top and bottom bar | `HomeUI.tsx`, `theme.css` |
 | where furniture stands | `furnishTable.ts` `PLACES`; where people stand to use it: `furnishHands.ts` |
@@ -63,12 +65,12 @@ Buttons (`HomeUI.tsx` BottomBar → the sheets in `pages` of App.tsx) join at "d
 | things in the house that move, light up, run | `homeState.ts` |
 | clothes to own and buy; how they look | `wardrobe.ts`; `parts/characters/outfits.ts` `dress()` |
 | a movement of the body | `parts/characters/acts.ts`, `motion.ts`, list in `types.ts` |
-| cars and bikes; the garden; the six trips; baby things; the 月嫂 | `vehicles.ts`; `garden.ts`; `travel.ts`; `babyshop.ts`; `yuesao.ts` |
+| cars, bikes; garden; the six trips; baby things; 月嫂; upstairs tenants | `vehicles.ts`; `garden.ts`; `travel.ts`; `babyshop.ts`; `yuesao.ts`; `rental.ts` |
 | camera | `camera.ts` (nothing else moves it), `viewpoint.ts`, `clearing.ts` |
 | money, stats, timetable, phone, TV | `App.tsx`; `WeChat.tsx`, `social.ts`; `tv.ts` |
 | version shown top left | `HOME_VERSION` in `HomeUI.tsx` |
 
-Solutions that exist: [design.md](docs/ai/design.md). Every file in one line: [map.md](docs/ai/map.md). What the words mean (`deed`, `step`, `spot`, `lane`): [names.md](docs/ai/names.md).
+Solutions that exist: [design.md](docs/ai/design.md). Every file in one line: [map.md](docs/ai/map.md). What the words mean: [names.md](docs/ai/names.md).
 
 ## Recipes: exact files, a worked example, the traps, how to check
 - [A new thing to do at a place](docs/ai/add-act-outside.md)
@@ -79,11 +81,11 @@ Solutions that exist: [design.md](docs/ai/design.md). Every file in one line: [m
 - [A new place](docs/ai/add-place.md)
 - [A generated model: what it must be like, how it is made small](docs/ai/add-model.md)
 
-Shared blocks (use them, don't write them again): `parts/shared/kit.ts` for small shapes, `placesKit.ts` for scripts, `placesJoin.ts` for joining, the parts of `HomeUI.tsx` for the interface.
+Shared blocks: `parts/shared/kit.ts` for small shapes, `placesKit.ts` for scripts, `placesJoin.ts` for joining, the parts of `HomeUI.tsx` for the interface.
 
 ## Working on it
 - Who does what: Muse generates the models and looks after server and data; Claude (Duet) makes models small, binds and places them, does interaction, logic and this guide.
-- Branches: `main` is what is live, `muse` takes the host's fixes, `duet` new features. Take the newest `main` before you start and again before you hand over. Hand over small parts at once, by pull request.
+- Branches: `main` is what is live, `muse` is the host's, `duet` is Duet's; nobody changes the other's. Take the newest `main` before you start and again before you hand over. Hand over small parts, by pull request.
 - Change the general rule, not every single act, and only files the wish needs.
-- Before you hand over: `check` and `rules` are clean, `act` of what you changed has no `FAULT`, one picture looked at.
+- Before you hand over: `check` and `rules` clean, `act` without `FAULT`, one picture looked at.
 - **The guide grows with the code.** Add what would have saved you time, take out what is out of date.

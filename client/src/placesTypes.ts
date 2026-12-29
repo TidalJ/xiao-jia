@@ -9,6 +9,8 @@ import type { Who } from "./sceneTypes";
 
 /** Where the two are, in world numbers: automatic doors open for them. The view puts their live positions in here. */
 export const visitors: [THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(0, 0, -99), new THREE.Vector3(0, 0, -99)];
+/** Where each of them is: "home", "town" or a place; written every frame by the view. */
+export const visitorArea: [string, string] = ["home", "home"];
 
 /** What a place is before it is moved to its corner of the world. All numbers in its own axes, entrance towards +z. */
 export interface RawPlace {
@@ -115,8 +117,11 @@ export interface Script {
   /** Done once on the way there, before the seat or the first station: fetching the cup, taking a magazine. What was carried last stays in the hands. */
   first?: readonly (Stop & { at: Point | string })[];
   stops: readonly Stop[];
-  /** Station to go on with after the last one; default 0 = all over again. */
+  /** A script is done ONCE and is over then. Only somebody who has finished while the other one still needs them
+      (an arm held out, a listener) goes on meanwhile, from this station; default 0. */
   loop?: number;
+  /** Goes on like that until so many seconds have passed. */
+  lasts?: number;
   /** Walking pace, default 1.15. */
   pace?: number;
 }
@@ -132,6 +137,8 @@ export interface Extra {
   /** What the other people do now, by their number in the part's `people`; null = as cast. */
   cast?: (i: number, t: number) => CastNow | null;
   begin?: (step: string | null, now: boolean) => void;
+  /** Everybody who is here has done that step to its end: machines and staff come to rest. */
+  rest?: (step: string) => void;
   /** In place of the part's own update. */
   update?: (t: number, night: boolean) => void;
   tick?: (t: number) => void;
@@ -151,6 +158,12 @@ export interface Extra {
 }
 /** What a place may ask about the two. */
 export interface RoundsView {
+  /** Name of the place, for the news that something is over. */
+  place?: string;
+  /** Called when all of the two who are here have done the step to its end. */
+  onRest?: (step: string) => void;
+  /** Has this one done to its end what they came for, and is only standing or sitting there now? */
+  done(who: Who): boolean;
   /** The deed somebody is at right now, and for how long (seconds); null on the way or when nothing is scripted. */
   doing(who: Who): { step: string; id: string; t: number; first: boolean } | null;
   /** Is this deed being done, by whom? */

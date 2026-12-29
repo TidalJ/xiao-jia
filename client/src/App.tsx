@@ -14,6 +14,7 @@ import {
   TOILET_STEPS, activityOf, other, roomOfSpot, sceneFor,
   type ActivityId, type CupPart, type Dish, type Doing, type FitnessMode, type Resolved, type Situation, type SoloId,
 } from "./scenes";
+import { LASTS } from "./once";
 import type { DrinkVariant, PersonAction } from "./parts/characters/types";
 import { PLACE_ACTS } from "./placeActs";
 import { PLACE_ORIGIN, expectPlaces } from "./places";
@@ -24,7 +25,9 @@ import {
   type AnyIcon, type MoodId, type NowDoing, type PhoneApp, type ScreenPoint,
 } from "./HomeUI";
 import { PLACE_ICON } from "./buttonIcons";
-import { CARE, DEEDS, WISHES, faceOf, isVisit, itemOf, usesOf, type DeedId, type Moment, type Tint, type Use, type Visit } from "./interact";
+import { useOnce, useSince } from "./app/useOnce";
+import { useOnceFlow } from "./app/useOnceFlow";
+import { CARE, DEEDS, WISHES, faceOf, isStep, isVisit, itemOf, usesAfter, usesOf, type DeedId, type Moment, type Tint, type Use, type Visit } from "./interact";
 import { CallButtons, NpcPanel, type OpenChat, type PhoneEvent } from "./WeChat";
 import { TV_EPISODE_SECONDS, tvEpisode } from "./tv";
 import {
@@ -194,7 +197,8 @@ const LIGHT: ReadonlySet<PersonAction | null | undefined> = new Set<PersonAction
 
 /* Things done in steps go on by themselves; the button only hurries them. Seconds at each step, once they are there. */
 const COOK_SECONDS = [11, 12, 14, 8, 7, 24];
-const MARKET_SECONDS = [6, 17, 20, 11];
+/** Into the shop with the trolley; after that every shelf takes as long as it takes. */
+const MARKET_FIRST = 6;
 
 /* The home keeps Adelaide time wherever it is opened: the clock, the
    routine/pajama logic, night lighting, wake-up, wages and the daily
@@ -906,7 +910,6 @@ export function App() {
      without buying it into the wardrobe first. */
   const [tryOn, setTryOn] = useState<Partial<Record<Person, WornCombo>>>({});
   const [estateFilter, setEstateFilter] = useState<"全部" | ListingType>("全部");
-  const shopSeqRef = useRef(0);
   const [tvPlaying, setTvPlaying] = useState(true);
   /* Today's episode progress, shared: both phones resume the same place. */
   const [tvSeconds, setTvSeconds] = useState(0);
@@ -1006,6 +1009,12 @@ export function App() {
   workHours.current = workday;
   const night = clock.hour >= 19 || clock.hour < 7;
   const out = doing?.kind === "outing" && !(doing.place === "market" && doing.step === MARKET_HOME);
+  /* Every act is done once and is over then (once.ts). */
+  const once = useOnce({
+    resolved, saved, part: routine.label, doing, out, moment: moment !== null, chosenAt: touchedByClothes ? 0 : serverTouched,
+    apart: { tuan: Boolean(solo.tuan || own.tuan), shu: Boolean(solo.shu || own.shu) },
+  });
+  const { acting } = once;
 
   const setActivity = useMutation({
     mutationKey: ["home", "activity"],
@@ -1096,7 +1105,7 @@ export function App() {
   /* The single way to change what they are busy with: whatever was going
      on ends, nobody stays pinned to an old walk spot, machines go on. */
   const begin = (next: Doing | null, sameBath = false) => {
-    shopSeqRef.current += 1;
+    once.begin(next !== null);
     if (!(next?.kind === "outing" && (next.place === "clothing" || next.place === "jewelry" || next.place === "babyshop"))) setTryOn({});
     if (doing?.kind === "shower" && next?.kind !== "shower" && !sameBath) nextBath();
     if (doing?.kind === "drink" && next?.kind !== "drink" && cupReady) setMaking(null); // the cup is empty
@@ -1130,6 +1139,7 @@ export function App() {
     if (out) requestFollow(who);
     if (id === "shower" || id === "spa") changeDirty.mutate({ delta: 2 }); // one person's clothes and towel
     if (id === "dumbbell" || id === "hoop" || id === "scale") setFitnessMode(id);
+    once.setDone(null);
     say(`${NAME[who]}${SOLO[id].say}`);
     closePanel();
   };
@@ -1245,7 +1255,7 @@ export function App() {
     if (alone) return alone === "sleep" ? "pajamas" : alone === "dumbbell" || alone === "hoop" ? "sport" : null;
     if (libieAction || walk[who] || own[who]) return null;
     if (doing) return doing.kind === "nap" ? "pajamas" : doing.kind === "outing" && doing.place === "gym" ? "sport" : null;
-    return resolved === "sleep" ? "pajamas" : resolved === "workout" && fitnessMode !== "scale" ? "sport" : null;
+    return acting === "sleep" ? "pajamas" : acting === "workout" && fitnessMode !== "scale" ? "sport" : null;
   };
   const comboSuitsSlot = (who: Who): boolean => {
     if (!lookActive[who]) return false;
@@ -2344,9 +2354,10 @@ export function App() {
   /** Change the shared activity. It takes everyone away from what they were busy with. */
   const goActivity = (id: ActivityId, line = activityOf(id).say) => {
     let text = line;
-    const inTheTub = resolved === "spa" && (doing === null || saved === "spa");
+    const inTheTub = acting === "spa" && (doing === null || saved === "spa");
     const fromShower = doing?.kind === "shower";
     begin(null, id === "spa");
+    once.choose();
     setSolo({});
     if (id === "spa" && !inTheTub) {
       /* Entering the bath: the clothes they took off go in the basket
@@ -2398,7 +2409,7 @@ export function App() {
   const startCook = (dish: Dish | null, step = 0) => {
     begin({ kind: "cook", dish, step });
     say(step === 0 && dish ? `今天做${dish.name}：${dish.prep}` : COOK_STEPS[step]?.say(dish) ?? "");
-    if (COOK_STEPS[step]?.id === "eat") bump({ hunger: 48, mood: 12 });
+    if (COOK_STEPS[step]?.id === "eat") { once.refs.ateAt = Date.now(); bump({ hunger: 48, mood: 12 }); }
   };
   const recipeDish = (name: string, detail: string): Dish => ({
       id: `recipe-${name}`,
@@ -3153,51 +3164,50 @@ export function App() {
     say(act.toast);
     /* Shop sequences run themselves: change behind the curtain, then come
        out to the mirror wearing it; sit and try the shoes, then stand and
-       walk a few steps. Any other tap cancels the sequence. */
-    const seq = shopSeqRef.current;
-    const later = (ms: number, run: () => void) => window.setTimeout(() => {
-      if (shopSeqRef.current === seq) run();
-    }, ms);
+       walk a few steps. The next one begins when this one is done. Any
+       other tap cancels the sequence. */
+    const there = (run: () => void) => { once.refs.there = run; };
+    const then = (run: () => void) => { once.refs.follow = run; };
     const goStep = (name: string) => {
       const i = PLACE_ACTS[place].findIndex((a) => a.step === name);
       if (i >= 0) doThere(place, i, true);
     };
     if (place === "clothing" && act.step === "fitting") {
-      later(4200, () => setTryOn((all) => pendingTry ? { ...all, ...pendingTry } : {
+      there(() => setTryOn((all) => pendingTry ? { ...all, ...pendingTry } : {
         tuan: { dress: "shop-suit-black", shoes: "tuan-leather" },
         shu: { dress: "shop-gown-red", shoes: "shop-heels-silver", jewelry: "jewel-necklace-gold" },
       }));
-      later(7600, () => goStep("mirror"));
+      then(() => goStep("mirror"));
     } else if (place === "clothing" && act.step === "shoes") {
-      later(2600, () => setTryOn((all) => pendingTry ? { ...all, ...pendingTry } : {
+      there(() => setTryOn((all) => pendingTry ? { ...all, ...pendingTry } : {
         tuan: { ...(tryOn.tuan ?? wornCombo.tuan), shoes: "shop-sneakers-color" },
         shu: { ...(tryOn.shu ?? wornCombo.shu), shoes: "shop-heels-silver" },
       }));
-      later(8200, () => goStep("shoeWalk"));
+      then(() => goStep("shoeWalk"));
     } else if (place === "estate" && act.step === "tourLiving") {
-      later(7000, () => goStep("tourKitchen"));
+      then(() => goStep("tourKitchen"));
     } else if (place === "estate" && act.step === "tourKitchen") {
-      later(7000, () => goStep("tourDining"));
+      then(() => goStep("tourDining"));
     } else if (place === "estate" && act.step === "tourDining") {
       // two-storey villa: ground bedrooms first, then up the stairs
       const l = getSelectedListing();
-      later(7000, () => goStep(floorsOf(l) >= 2
+      then(() => goStep(floorsOf(l) >= 2
         ? (bedroomsOf(l) > 2 ? "tourBed3" : "tourUp1")
         : "tourBed1"));
     } else if (place === "estate" && act.step.startsWith("tourBed")) {
       // walk every real bedroom of this layout, then the bathroom
       const l = getSelectedListing();
       const n = Number(act.step.slice("tourBed".length)) || 1;
-      later(7000, () => {
+      then(() => {
         if (floorsOf(l) >= 2) goStep(n === 3 && bedroomsOf(l) > 3 ? "tourBed4" : "tourUp1");
         else goStep(n < bedroomsOf(l) ? `tourBed${n + 1}` : "tourBath");
       });
     } else if (place === "estate" && act.step === "tourUp1") {
-      later(8000, () => goStep("tourUp2"));
+      then(() => goStep("tourUp2"));
     } else if (place === "estate" && act.step === "tourUp2") {
-      later(8000, () => goStep("tourBath"));
+      then(() => goStep("tourBath"));
     } else if (place === "jewelry" && act.step === "try") {
-      later(1800, () => setTryOn((all) => pendingTry ? { ...all, ...pendingTry } : {
+      there(() => setTryOn((all) => pendingTry ? { ...all, ...pendingTry } : {
         tuan: { ...(tryOn.tuan ?? wornCombo.tuan), jewelry: "jewel-watch-leather" },
         shu: { ...(tryOn.shu ?? wornCombo.shu), jewelry: "jewel-necklace-gold" },
       }));
@@ -3466,7 +3476,7 @@ export function App() {
         if (tcmTreating) return { label: TCM_STAGES[2], run: () => goTcm(2) };
         if (tcmThere) return tcmStage < TCM_STAGES.length - 1 ? { label: TCM_STAGES[tcmStage + 1]!, run: () => goTcm(tcmStage + 1) } : { label: "再來一副", run: () => goTcm(0) };
         if (doing.place !== "market") return null;
-        return out ? { label: MARKET_STEPS[doing.step + 1]!.label, run: () => marketGo(doing.step + 1), after: MARKET_SECONDS[doing.step] } : null;
+        return out ? { label: MARKET_STEPS[doing.step + 1]!.label, run: () => marketGo(doing.step + 1), after: once.outOver ? 1.2 : doing.step === 0 ? MARKET_FIRST : 150 } : null;
       default: return null;
     }
   })();
@@ -3476,7 +3486,7 @@ export function App() {
   };
   const stepRef = useRef(nextStep);
   stepRef.current = nextStep;
-  const stepKey = nextStep?.after ? `${doing?.kind} ${nextStep.label}` : "";
+  const stepKey = nextStep?.after ? `${doing?.kind} ${nextStep.label} ${nextStep.after}` : "";
   useEffect(() => {
     // What they do on their own meanwhile, or a moment with each other, comes first.
     if (INSPECT_MODE || !stepKey || !settled || moment || libieAction) return;
@@ -3488,17 +3498,23 @@ export function App() {
      their sheet is closed, so nobody stands at the washer or the basin
      for the rest of the day. */
   const over = settled && !moment && !libieAction && (
-    soakDone || (doing?.kind === "groom" && nextStep === null) || doing?.kind === "nap" || (doing?.kind === "snack" && doing.got) ||
+    soakDone || (doing?.kind === "groom" && nextStep === null) || doing?.kind === "nap" || doing?.kind === "roundSofa" || (doing?.kind === "snack" && doing.got) ||
     (doing?.kind === "toilet" && doing.stage === "wash") ||
     (doing?.kind === "cook" && doing.step === COOK_STEPS.length - 1) ||
     (doing?.kind === "laundry" && laundry !== "open" && laundry !== "hanging") ||
     (doing?.kind === "microwave" && microwave !== "on") ||
     (doing?.kind === "drink" && !brewing && !kettleHeating) ||
     (doing?.kind === "outing" && !out));
-  const endRef = useRef(endDoing);
-  endRef.current = endDoing;
+  /** Over by itself: they are told what suits next. */
+  const finishDoing = () => {
+    const news = doingText && !out ? { label: doingText.label, uses: usesAfter(doing?.kind ?? "") } : null;
+    endDoing();
+    if (news) once.setDone(news);
+  };
+  const endRef = useRef(finishDoing);
+  endRef.current = finishDoing;
   const overUnwatched = over && panel !== "soak";
-  const lingers = doing?.kind === "nap" ? 45_000 : 9000;
+  const lingers = doing?.kind === "nap" ? 45_000 : doing?.kind === "roundSofa" ? Number(LASTS.roundSofa) * 1000 : 9000;
   useEffect(() => {
     if (!overUnwatched || INSPECT_MODE) return;
     const t = window.setTimeout(() => endRef.current(), lingers);
@@ -3536,19 +3552,10 @@ export function App() {
     });
     return () => timers.forEach((t) => window.clearTimeout(t));
   }, [walk]);
-  useEffect(() => {
-    if (INSPECT_MODE) return;
-    const timers = (["tuan", "shu"] as const).map((who) => {
-      const id = solo[who];
-      const ends = id && SOLO[id].ends;
-      return ends ? window.setTimeout(() => endSolo(who, id), ends * 1000) : 0;
-    });
-    return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [solo]);
 
   /* ---- time passing ---- */
-  const lifeRef = useRef({ stats, sick, resolved, doing });
-  lifeRef.current = { stats, sick, resolved, doing };
+  const lifeRef = useRef({ stats, sick, resolved: acting, doing });
+  lifeRef.current = { stats, sick, resolved: acting, doing };
   useEffect(() => {
     if (INSPECT_MODE) return; // frozen frame: no stat decay timer
     const timer = window.setInterval(() => {
@@ -3612,6 +3619,7 @@ export function App() {
   useEffect(() => {
     if (dayPart.current === routine.label) return;
     dayPart.current = routine.label;
+    once.newPart();
     // The day moves on: nobody stays out, on the round chair or where they were sent. Work in hand is finished first.
     setWalk({});
     setOwn({});
@@ -3629,12 +3637,13 @@ export function App() {
     : out || atWork || doing?.kind === "cupping" ? null
     : panel === "snack" ? `fridge.${controlWho}` as SpotId : panel === "clothes" ? `wardrobe.${controlWho}` as SpotId : null;
   const going: typeof walk = errand ? { ...walk, [controlWho]: errand } : walk;
+  const since = useSince(doing, once, settled);
   const situation: Situation = {
-    activity: resolved,
+    activity: acting, finished: once.baseDone && !once.resting && doing === null, jobs: once.jobs, over: once.outside,
     workday: workday ? { tuan: isOfficeDay(clock.weekday) ? "office" : "desk", shu: isOfficeDay(clock.weekday) ? "clinic" : "sofa" } : null,
     doing, solo, catCare: libieAction, walk: going,
     hour: clock.hour,
-    beat: INSPECT_MODE ? 0 : Math.floor(Date.now() / 28000),
+    beat: INSPECT_MODE ? 0 : Math.max(0, Math.floor((Date.now() - since.at) / 28000)),
     tv: tvPlaying,
     gaming: pcMode === "game",
     /* Meals follow the clock: breakfast (07:00-09:00) is always milk
@@ -3714,6 +3723,17 @@ export function App() {
     return () => timers.forEach((t) => window.clearTimeout(t));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownThere]);
+  useOnceFlow(once, {
+    frozen: INSPECT_MODE, resolved, auto: saved === "auto", doing, free: doing === null && !moment && !libieAction, moment: moment !== null, settled, since, solo,
+    at: { tuan: arrived.tuan === scene.tuan.spot, shu: arrived.shu === scene.shu.spot }, office: workday && doing === null && isOfficeDay(clock.weekday),
+    me: controlWho, panel, hasNext: nextStep !== null, label: doingText?.label ?? "", endSolo, say,
+    cook: () => startCook(dishToday()), dishes: () => startCook(null, COOK_STEPS.length - 1), goOn: (at, step) => setDoing({ kind: "outing", place: at, step }),
+    leaveBath: () => { // out of the water, dressed again; what they took off is in the basket
+      if (once.chosen) finishBathLaundry();
+      if (bedtime) putOnPajamas();
+      say(`洗得香香的，換上${bedtime ? "睡衣" : "乾淨衣服"}`);
+    },
+  });
 
   /* The place the operated character is in, for the title and what can be
      done there. It stands still while that sheet is open: the buttons
@@ -3999,10 +4019,17 @@ export function App() {
     babyLabel: pregnancy.stage === "born"
       ? `小小团 · ${babyAgeLabel(babyAgeNow(pregnancy))} · ${babyStage(babyAgeNow(pregnancy)).label}階段`
       : undefined,
+    next: once.done && doing?.kind === (out ? "outing" : undefined) ? once.done.uses : undefined,
   });
+  /** At the hospital these have an outcome of their own. */
+  const HOSPITAL: Readonly<Record<string, () => void>> = {
+    test: pregnancyTest, ultrasound: doUltrasound, checkup: doCheckup, class: doParentClass, delivery: doDelivery, ward: stayWardNight, discharge: dischargeHome,
+  };
   const run = (use: Use, target: TapTarget) => {
     setBubble(null);
-    if (isVisit(use)) goTo(use);
+    if (isStep(use)) {
+      if (place) ((place === "hospital" && HOSPITAL[use.step]) || (() => doThere(place, PLACE_ACTS[place].findIndex((a) => a.step === use.step))))();
+    } else if (isVisit(use)) goTo(use);
     else RUN[use.deed](target);
   };
   const onTarget = (t: TapTarget, at: ScreenPoint) => {
@@ -4067,9 +4094,16 @@ export function App() {
     else if (id) running.push({ key: `solo-${who}`, label: NAME[who], detail: SOLO[id].label, end: { label: "結束", onClick: () => endSolo(who) } });
   };
   mine(controlWho);
+  /* Done: said so, and two or three things that suit next. */
+  const then = once.done?.uses
+    .filter((u) => (isStep(u) ? `${place}/${u.step}` !== once.acts?.tuan : bedtime || isVisit(u) || u.deed !== "sleep"))
+    .slice(0, out ? 2 : 3)
+    .map((u) => ({ ...faceOf(u), onClick: () => run(u, { kind: "person", who: controlWho, label: NAME[controlWho] } as TapTarget) }));
+  if (once.done && !doingText && !running.length) running.push({ key: "done", label: once.done.label, detail: "做好了", then });
   if (doingText) {
+    const ready = once.outOver && !once.refs.follow && !nextStep;
     running.push({
-      key: "doing", label: doingText.label, detail: doingText.detail, next: press(nextStep), end: { label: doingText.end, onClick: endDoing },
+      key: "doing", label: doingText.label, detail: [doingText.detail, ready && "做好了"].filter(Boolean).join(" · "), then: out ? then : undefined, next: press(nextStep), end: { label: doingText.end, onClick: endDoing },
       onOpen: doing?.kind === "tv" ? () => openPanel("tv") : soaking ? () => openPanel("soak") : tcmThere ? () => openPanel("patient")
         : doing?.kind === "cook" && doing.dish ? () => openPanel("dish")
         : doing?.kind === "roundSofa" ? () => openPanel("roundSofa")
@@ -4086,7 +4120,7 @@ export function App() {
     });
   } else if (atWork) {
     running.push({ key: "work", label: "上班中", end: { label: "回家", onClick: goHome } });
-  } else if (saved !== "auto" && plain) {
+  } else if (saved !== "auto" && plain && !once.baseDone) {
     running.push({ key: "activity", label: saved === "work" && pcMode !== "work" ? DEEDS[pcMode === "browser" ? "web" : pcMode][0] : activityOf(saved).label, end: { label: "結束", onClick: () => goActivity("auto") } });
   }
   mine(other(controlWho));
@@ -4122,6 +4156,7 @@ export function App() {
   const nowText =
     doingText ? `${doingText.label}${doingText.detail ? ` · ${doingText.detail}` : ""}`
     : resolved === "sleep" && routine.activity === "sleep" ? "睡覺時間 · 兩人同床睡覺"
+    : once.resting ? "在家休息" : once.baseDone ? `${activityOf(resolved).label} · 做好了`
     : saved === "auto" || !manualFresh ? routine.label
     : activityOf(saved).label;
   /* The first screen always says what they are doing now, even when

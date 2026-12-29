@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Stroke } from "./parts/characters/types";
+import { goNow } from "./once";
 import { LANES, POOL, WATER_Y } from "./parts/pool/dims";
 import type { buildPlace as buildPool } from "./parts/pool/place";
 import { WHO } from "./placesKit";
@@ -33,6 +34,8 @@ const ROUND = [0, PI] as const;
 /** So long they catch their breath together, and so long one waits for the other. */
 const BREATHER = 7;
 const PATIENCE = 12;
+/** So often up and down, then they stay at the wall. */
+const LAPS = 2;
 
 /** One of them on the way up and down: starts where they come into the water. */
 class Lane {
@@ -43,6 +46,9 @@ class Lane {
   yaw = E;
   v = 0;
   t = 0;
+  /** How often they have come to the wall in this go; after the last time they stay there. */
+  laps = 0;
+  turn = goNow();
   readonly seat = new THREE.Object3D();
   constructor(readonly i: I, readonly start: number) {
     this.x = start;
@@ -70,11 +76,16 @@ class Lane {
       const far = Math.hypot(v.x - this.x, v.z - this.z);
       this.y = far < 1.2 ? v.y : WATER_Y;
       this.t = far < 0.05 ? this.t + dt : 0;
+      this.laps = 0;
       if (this.t > 0.15) this.go("out");
       this.place();
       return;
     }
     this.t += dt;
+    if (this.turn !== goNow()) {
+      this.turn = goNow();
+      if (this.laps >= LAPS) this.laps = 0;
+    }
     this.y += (WATER_Y - this.y) * Math.min(1, dt * 6);
     const swim = (goal: number, dir: number) => {
       const left = (goal - this.x) * dir;
@@ -84,14 +95,17 @@ class Lane {
     };
     if (this.leg === "out") {
       this.yaw = E;
-      if (swim(TOUCH_X, 1)) this.go("wall");
+      if (swim(TOUCH_X, 1)) {
+        this.laps++;
+        this.go("wall");
+      }
     } else if (this.leg === "wall") {
       this.v = 0;
       this.x += (REST_X - this.x) * Math.min(1, dt * 1.8);
       if (this.t > 0.5) this.yaw = REST_YAW[this.i];
       const coming = mate.leg === "out" && this.t < PATIENCE;
       const together = mate.leg === "wall" ? Math.min(this.t, mate.t) : this.t;
-      if (!coming && together > BREATHER + this.i * 0.5) this.go("back");
+      if (!coming && this.laps < LAPS && together > BREATHER + this.i * 0.5) this.go("back");
     } else if (this.leg === "back") {
       this.yaw = -E;
       if (this.t > 0.7 && swim(ROPE_X, -1)) this.go("rope");

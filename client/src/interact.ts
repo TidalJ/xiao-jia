@@ -71,13 +71,41 @@ export interface Visit {
   scene?: Omit<ActorScene, "spot">;
   seconds?: number;
 }
-export type Use = { deed: DeedId; label?: string } | Visit;
+/** Something else to do in the place they are in, by the name of the act. */
+export interface Step { step: string; label: string; icon: AnyIcon }
+export type Use = { deed: DeedId; label?: string } | Visit | Step;
 export const isVisit = (use: Use): use is Visit => "to" in use;
+export const isStep = (use: Use): use is Step => "step" in use;
 export const faceOf = (use: Use): { label: string; icon: AnyIcon; tint: Tint } => {
+  if (isStep(use)) return { label: use.label, icon: use.icon, tint: "body" };
   if (isVisit(use)) return { label: use.label, icon: use.icon, tint: use.tint ?? "home" };
   const [label, icon, tint] = DEEDS[use.deed];
   return { label: use.label ?? label, icon, tint };
 };
+
+/* ---- when something is done: what suits next ---- */
+
+/** At home, by what has just been done: two or three things, the likeliest first. */
+const AFTER: Record<string, readonly DeedId[]> = {
+  eat: ["dishes", "tv", "balcony"], cook: ["tv", "coffee", "balcony"], snack: ["tv", "pet"], microwave: ["eat", "tv"],
+  spa: ["skin", "tv", "sleep"], shower: ["skin", "tv", "tea"], workout: ["shower", "wellnessTea", "tv"], balcony: ["tv", "cookToday", "pet"],
+  phone: ["tv", "book", "pet"], book: ["tea", "tv"], dumbbell: ["shower", "wellnessTea"], hoop: ["shower", "wellnessTea"], scale: ["dumbbell", "hoop"], cat: ["feed", "tv"], wellness: ["foot", "tv", "sleep"], roundSofa: ["tv", "tea", "pet"],
+  groom: ["skin", "tea", "sleep"], toilet: ["tv", "tea"], drink: ["tv", "book"], nap: ["coffee", "brush"], laundry: ["tv", "coffee"],
+  foot: ["tv", "sleep"], cupping: ["wellnessTea", "nap"], guasha: ["wellnessTea", "nap"], acupuncture: ["wellnessTea", "nap"],
+};
+export const usesAfter = (key: string): readonly Use[] => (AFTER[key] ?? ["tv", "tea"]).map((deed) => ({ deed }));
+/** Outside, by place and act; what is not here goes on with the next things of the place. */
+export const AFTER_OUT: Record<string, readonly string[]> = {
+  "clinic/main": ["desk", "rest"], "clinic/desk": ["bp", "consult"], "clinic/bp": ["consult", "rest"], "clinic/consult": ["inject", "tcm"], "clinic/inject": ["bed", "rest"],
+  "clinic/bed": ["water", "wait"], "clinic/tcm": ["tcmTreat", "tcmHerbs"], "clinic/tcmTreat": ["tcmHerbs", "rest"], "clinic/tcmHerbs": ["rest", "read"],
+  "tcm/main": ["consult", "wait"], "tcm/consult": ["herbs", "treat"], "tcm/treat": ["herbs", "wait"],
+  "gym/跑步機": ["瑜伽", "rest"], "gym/瑜伽": ["啞鈴", "rest"], "gym/啞鈴": ["動感單車", "rest"], "gym/動感單車": ["瑜伽", "rest"], "gym/main": ["跑步機", "rest"],
+  "pool/swim": ["rest", "main"], "pool/main": ["swim", "rest"], "pool/wade": ["edge", "rest"], "play/main": ["swing", "bench"],
+  "clothing/main": ["fitting", "shoes"], "clothing/mirror": ["shoes", "main"], "clothing/shoeWalk": ["fitting", "main"], "jewelry/main": ["try"], "jewelry/try": ["main"],
+};
+
+/** Acts that only follow from another one, or from walking in: never offered by themselves. */
+export const STORY: ReadonlySet<string> = new Set(["entry", "pay", "testHappy", "testSad", "ultrasoundResult", "classPractice", "wardNight"]);
 
 /** What the table needs to know about the moment. */
 export interface Moment {
@@ -91,6 +119,8 @@ export interface Moment {
   asleep: boolean;
   /** Undressed, lying or treated: nothing else fits in between. */
   tiedUp: boolean;
+  /** They have just finished something: what suits next. */
+  next?: readonly Use[];
   /** The spot the person in focus is at, "" on the way. */
   on: string;
   tvOn: boolean;
@@ -187,6 +217,7 @@ export function usesOf(t: TapTarget, m: Moment): Answer | null {
     case "person":
       if (m.asleep) return { uses: go("wake"), ask: true };
       if (m.tiedUp) return { uses: go("stop"), ask: true };
+      if (m.next?.length) return { title: "做好了，接下來", uses: [...m.next, ...(m.together ? go("hug") : [])], ask: true };
       if (!m.together) return { uses: go("call", "goHome"), ask: true };
       if (m.switched || m.out) return { uses: go("hug", "holdHands", "talk", m.out ? "photo" : "highFive") };
       return { uses: go("hug", "talk", "clothes", "photo") };

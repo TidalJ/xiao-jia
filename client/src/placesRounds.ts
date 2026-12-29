@@ -2,14 +2,17 @@ import * as THREE from "three";
 import { Mover, type Body } from "./mover";
 import type { NavGrid } from "./nav";
 import type { LimbTargets } from "./parts/characters/types";
+import { goNow, setOver } from "./once";
+import type { Effects } from "./parts/characters/types";
 import type { Point } from "./plan";
-import { visitors, type Deed, type Drive, type Mark, type Now, type RawPlace, type RoundsView, type Script, type Stop } from "./placesTypes";
+import { visitorArea, visitors, type Deed, type Drive, type Mark, type Now, type RawPlace, type RoundsView, type Script, type Stop } from "./placesTypes";
 import type { Who } from "./sceneTypes";
 
 /* ------------------------------------------------------------------ */
 /* Goes through the scripts of a place: walks somebody from station to  */
 /* station, turns them, puts the hand on the thing and the eyes on the  */
 /* person. The same for those who sit: one thing after the other.        */
+/* Every script is done once. Then the hands are empty and they are free. */
 /* ------------------------------------------------------------------ */
 
 const TAU = Math.PI * 2;
@@ -17,6 +20,13 @@ const wrap = (a: number) => a - TAU * Math.round(a / TAU);
 const PAIR: readonly Who[] = ["tuan", "shu"];
 /** Not asked for this long (seconds): gone, start over next time. */
 const FORGET = 5;
+/** Put down at the end what is still in the hands (seconds). */
+const LAY = 1.1;
+/** Afterwards: a look at each other, then round the room, and again a look now and then (seconds). */
+const GLANCE = 3;
+const GLANCES = 17;
+/** What was only there for the treatment or the exercise comes off with it. */
+const OFF: Effects = { cupping: false, guasha: false, needles: false, foam: false, mask: false, sweat: false };
 /** Eye height of somebody standing, and of somebody sitting. */
 const EYES = 1.18;
 const EYES_LOW = 0.92;
@@ -35,7 +45,17 @@ class Walker {
   i = 0;
   j = 0;
   t = 0;
-  phase: "walk" | "turn" | "do" = "walk";
+  phase: "walk" | "turn" | "do" | "over" = "walk";
+  /** How often they have been through the script, whether this time anything was done, and for how long they are at it. */
+  laps = 0;
+  did = false;
+  busy = 0;
+  /** In which go this began, and the step they had done when they were last asked. */
+  go = -1;
+  was = "";
+  /** Something is still to be put down. */
+  lay = false;
+  worn: Effects | undefined = undefined;
   silent = 0;
   wait = 0;
   /** Seconds down on the knees, and seconds still needed to get up from there. */
@@ -100,6 +120,9 @@ class Grip {
   }
 }
 
+/** Which way they face just now, for somebody who comes back to a spot where everything is done. */
+const visitorsHeading = (w: Walker, here: boolean): number => (here ? w.out.heading : w.facing);
+
 /** This much room between two people who pass each other. */
 const ROOM = 0.46;
 /** How near the straight way from a to b comes to somebody. */
@@ -124,6 +147,8 @@ export class Post implements Body {
 const met = (d: Deed): boolean => (typeof d.hand !== "function" || !!d.hand()) && (d.action !== "talk" && d.action !== "wave" || typeof d.look !== "function" || !!d.look());
 
 export class Rounds implements RoundsView {
+  place?: string;
+  onRest?: (step: string) => void;
   private readonly walkers: Record<Who, Walker>;
   private readonly posts: Record<Who, Post>;
   constructor(
@@ -136,14 +161,21 @@ export class Rounds implements RoundsView {
   }
 
   here(who: Who): boolean {
-    const v = visitors[PAIR.indexOf(who)]!;
-    return Math.abs(v.x - this.ox) < 40;
+    const i = PAIR.indexOf(who);
+    if (this.place && visitorArea[i] !== "home") return visitorArea[i] === this.place;
+    const v = visitors[i]!; // at home, or nobody says where: by the ground they stand on
+    const [x1, z1, x2, z2] = this.nav.bounds;
+    return v.x > x1 - 1 && v.x < x2 + 1 && v.z > z1 - 1 && v.z < z2 + 1;
   }
   doing(who: Who): { step: string; id: string; t: number; first: boolean } | null {
     const w = this.walkers[who];
     const d = w.deed;
     if (!w.script || w.sent || w.phase !== "do" || !d || w.silent > 0.4) return null;
     return { step: w.step, id: d.id ?? "", t: w.t, first: w.pre };
+  }
+  done(who: Who): boolean {
+    const w = this.walkers[who];
+    return w.phase === "over" && !!w.script && w.silent < 0.4;
   }
   path(from: Point, to: Point): Point[] {
     const way = this.nav.findPath([from[0] + this.ox, from[1] + this.oz], [to[0] + this.ox, to[1] + this.oz]) ?? [];
@@ -160,12 +192,17 @@ export class Rounds implements RoundsView {
     const script = step === undefined ? undefined : this.scripts[`${step}.${who}`];
     if (!script) return null;
     const walks = !!script.stops[0]?.at;
-    if (w.step !== step || !w.script) {
-      if (there ? !walks : !(script.first || (walks && this.here(who)))) return null;
+    const fresh = w.step !== step || !w.script;
+    // it is done already, and nobody asked for it again: only back to the spot
+    if (fresh && !there && this.spent(w, step!)) return null;
+    // asked for once more
+    const again = !fresh && w.phase === "over" && w.go !== goNow();
+    if (fresh || again) {
+      if (again || there ? !walks : !(script.first || (walks && this.here(who)))) return null;
       // still in the water: they come out by the steps first
       const v = visitors[PAIR.indexOf(who)]!;
       if (!there && (v.y < -0.12 || (this.floorAt?.(v.x, v.z) ?? 0) < -0.12)) return null;
-      this.enter(w, step!, script, !there || !!w.script);
+      this.enter(w, step!, script, !again && (!there || !!w.script));
     } else if (w.silent > 0.3 && !w.sent) this.resume(w);
     w.silent = 0;
     if (w.sent) return null;
@@ -186,7 +223,7 @@ export class Rounds implements RoundsView {
     const script = this.scripts[`${step}.${who}`];
     if (!script || script.stops[0]?.at) return null;
     const w = this.walkers[who];
-    if (w.step !== step || !w.script) this.enter(w, step, script, false);
+    if (w.step !== step || !w.script || (w.phase === "over" && w.go !== goNow())) this.enter(w, step, script, false);
     else if (w.pre || w.sent) {
       w.pre = w.sent = false;
       w.i = -1;
@@ -197,7 +234,17 @@ export class Rounds implements RoundsView {
     return w.now;
   }
 
+  /** Has been through it in this go, and was only away for a moment. */
+  private spent(w: Walker, step: string): boolean {
+    return w.was === step && w.go === goNow();
+  }
   private enter(w: Walker, step: string, script: Script, pre: boolean): void {
+    const spent = this.spent(w, step);
+    w.laps = w.busy = 0;
+    w.did = w.lay = false;
+    w.worn = undefined;
+    w.go = goNow();
+    w.was = "";
     w.step = step;
     w.script = script;
     w.pre = pre && !!script.first;
@@ -208,12 +255,20 @@ export class Rounds implements RoundsView {
     w.now.carry = w.out.carry = held;
     this.reset(w);
     w.i = -1;
+    if (spent) {
+      w.pre = false;
+      w.now.carry = w.out.carry = null;
+      w.facing = w.out.heading = visitorsHeading(w, this.here(w.who));
+      this.finish(w);
+      return;
+    }
+    setOver(w.who, null);
     this.next(w);
   }
   /** They were somewhere else for a moment: back to the same station. */
   private resume(w: Walker): void {
     this.reset(w);
-    if (!w.stop?.at) return;
+    if (w.phase === "over" || !w.stop?.at) return;
     w.i--;
     this.next(w);
   }
@@ -238,6 +293,9 @@ export class Rounds implements RoundsView {
           }
           continue;
         }
+        if (w.did) w.laps++;
+        w.did = false;
+        if (w.laps && !this.goesOn(w)) return this.finish(w);
         w.i = script.loop ?? 0;
       }
       const s = list[w.i]!;
@@ -268,6 +326,26 @@ export class Rounds implements RoundsView {
     w.mover.heading = w.out.heading;
     w.goal = [x, z];
     this.route(w);
+  }
+  /** Through once, but still needed: it is to last longer, or the other one works on somebody who sits or lies there. */
+  private goesOn(w: Walker): boolean {
+    if (w.busy < (w.script!.lasts ?? 0)) return true;
+    if (w.script!.stops[0]?.at) return false;
+    const m = this.walkers[w.who === "tuan" ? "shu" : "tuan"];
+    return m.step === w.step && !!m.script && !m.sent && m.silent < 0.5 && m.phase !== "over" && (!m.laps || m.busy < (m.script.lasts ?? 0)) && this.here(m.who);
+  }
+  /** It is over: what is in the hands is put down, and they are free. */
+  private finish(w: Walker): void {
+    w.mover.stop();
+    w.phase = "over";
+    w.t = 0;
+    w.low = 0;
+    w.lay = !!w.now.carry && w.now.carry !== "bag"; // the shopping goes home with them
+    if (w.worn) w.worn = { ...w.worn, ...OFF };
+    w.was = w.step;
+    if (this.place) setOver(w.who, `${this.place}/${w.step}`);
+    const mate = this.walkers[w.who === "tuan" ? "shu" : "tuan"];
+    if (!this.here(mate.who) || mate.step !== w.step || mate.phase === "over") this.onRest?.(w.step);
   }
   private route(w: Walker): void {
     const [x, z] = w.goal;
@@ -369,6 +447,7 @@ export class Rounds implements RoundsView {
     return out.set(this.ox + m[0], m[1], this.oz + m[2]);
   }
   private show(w: Walker, out: Now): void {
+    if (w.phase === "over") return this.free(w, out);
     const d = w.phase === "walk" ? undefined : w.deed;
     // first down on the knees, then the hands
     const busy = w.phase === "do" && !(d?.pose === "crouch" && w.low < 0.5);
@@ -378,6 +457,7 @@ export class Rounds implements RoundsView {
     out.drink = d?.drink;
     out.intensity = d?.intensity;
     out.effects = d?.effects;
+    if (d?.effects !== undefined) w.worn = d.effects ?? undefined;
     out.face = d?.face;
     out.look = undefined;
     if (d?.look === "mate") {
@@ -386,6 +466,23 @@ export class Rounds implements RoundsView {
       out.look = this.here(other) ? w.look.set(v.x, v.y + (this.walkers[other].out.pose === "crouch" ? EYES_LOW : EYES), v.z) : null;
     } else if (d?.look) out.look = this.mark(d.look, w.look);
     else if (out.hand) out.look = w.look.copy(out.hand);
+  }
+
+  /** Done: nothing in hand, a look at the other one now and then. */
+  private free(w: Walker, out: Now): void {
+    if (w.lay && w.t > LAY) {
+      w.lay = false;
+      w.now.carry = w.out.carry = null;
+    }
+    out.action = w.lay ? "putDown" : null;
+    out.hand = null;
+    out.targets = w.hold(null, null);
+    out.drink = out.intensity = undefined;
+    out.effects = w.worn;
+    out.face = undefined;
+    const other = w.who === "tuan" ? "shu" : "tuan";
+    const v = visitors[PAIR.indexOf(other)]!;
+    out.look = !w.lay && (w.t - LAY + GLANCES * 4) % GLANCES < GLANCE && this.here(other) && v.distanceTo(visitors[PAIR.indexOf(w.who)]!) < 4 ? w.look.set(v.x, v.y + EYES, v.z) : null;
   }
 
   private readonly bodies: Body[] = [];
@@ -407,6 +504,11 @@ export class Rounds implements RoundsView {
         continue;
       }
       if (w.sent || w.silent > 0.3) continue;
+      if (!w.pre) w.busy += dt;
+      if (w.phase === "over") {
+        w.t += dt;
+        continue;
+      }
       if (w.phase === "walk") {
         if (w.low > 0) w.rise = 0.45;
         w.low = 0;
@@ -446,7 +548,14 @@ export class Rounds implements RoundsView {
         continue;
       }
       const d = w.deed!;
-      if (w.t < d.seconds && !(w.t > 0.4 && d.until?.())) continue;
+      if (!w.pre) w.did = true;
+      // held out an arm or listened as long as it was needed
+      const enough = !w.pre && w.laps > 0 && !w.script!.lasts && !this.goesOn(w);
+      if (w.t < d.seconds && !(w.t > 0.4 && d.until?.()) && !(enough && w.t > 1.2 && d.seconds - w.t > 2)) continue;
+      if (enough) {
+        this.finish(w);
+        continue;
+      }
       const j = this.usable(w.stop!, w.j + 1);
       if (j < 0) this.next(w);
       else {

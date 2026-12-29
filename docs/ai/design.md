@@ -26,7 +26,7 @@ Look here before you invent something. One entry: the problem, how it is solved,
 - **Fetch, use, put away.** Errands before the act: `first`, `take`, `brew` in `scenes.ts`; outside `first` of a `Script`. *Whenever something is in a hand.*
 - **Hands ask for the real point.** `hand` or the piece's `HANDS` give the target, `CONTACT` the second of touching, so that the door opens when the hand is there. *Doors, buttons, taps.*
 - **Both in time.** `until` with `together` in `placesGym.ts` waits for the other one instead of guessing seconds. *High five, toast, photo.*
-- **An act has an end.** One table `LASTS` in `once.ts` says how long; then hands are emptied and something quiet follows (v60).
+- **An act has an end.** One table `LASTS` in `once.ts` says how long; then the hands are empty and something quiet follows. *Never a loop, never a timer of your own.*
 - **A way is a list of legs.** Indoors, door, street, door, indoors; each leg has its own floor to walk on, nobody is moved between them: `journey.ts` (v60).
 
 ## Seeing it
