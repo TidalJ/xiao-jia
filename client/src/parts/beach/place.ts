@@ -10,6 +10,7 @@ import { buildEntranceGate, buildSignpost, stallSteps, buildSurfRack } from "./s
 import { buildBeachBall, buildCooler, buildLounger, buildParasol, buildSandcastle, buildSideTable, buildSwimRing, buildTowelSpot } from "./gear";
 import { buildBoardwalk, buildCamera, buildLanternPost, photoSpotSteps, buildStringLights, PHOTO_OBSTACLES } from "./photo";
 import { buildCampfire, CAMPFIRE_OBSTACLES } from "./campfire";
+import { buildHandy, buildWoodPile, WOOD, type Handy } from "./handy";
 import { buildBuoy, buildCrab, buildDolphin, buildGull, buildGullStanding, buildSailboat, buildShells, buildSplash, dolphinJump, gullPath, type GullPose, type JumpPose } from "./life";
 
 type Rect = [x: number, z: number, w: number, d: number];
@@ -20,6 +21,7 @@ export interface Place {
 /** Extras of the beach. The game can do without them. */
 export interface BeachPlace extends Place {
   /** height of the ground under a point: 0 on dry sand, 0.045 on planks, down to -0.2 at the water */ heightAt: (x: number, z: number) => number;
+  /** what can be picked up, in the place's own axes */ handy: Handy; /** the sailboat, on the move */ boat: THREE.Object3D;
   /** a stroll along the waterline, there and back */ stroll: [number, number][];
   /** set x, z, radius to give somebody standing in the sea a foam ring; the swimmer: (-4.75, -2.15, 0.2) */ foamAt: THREE.Vector3;
   /** the photographer's flash: 0..1 */ flash: (k: number) => void;
@@ -121,7 +123,7 @@ export function* steps(): Generator<number, BeachPlace> {
 
   yield tick();
   /* play */
-  add(buildSandcastle(), -6.95, 3.95, { r: 0.25, tag: { build: "sandcastle" } });
+  add(buildSandcastle(), -6.95, 3.95, { r: 0.25, solid: [[0.08, 0, 1.3, 1.3], [-0.64, 0.36, 0.22, 0.22]], tag: { build: "sandcastle" } });
   yield tick();
   add(buildBeachBall(), -5.35, 4.95);
 
@@ -175,6 +177,19 @@ export function* steps(): Generator<number, BeachPlace> {
   ];
   for (const a of [camAt.photographer!, kid]) solid(a.at[0], a.at[2], 0.34, 0.34, 0);
 
+  /* what goes from hand to hand; everything in the place's axes */
+  const stallAt = (x: number, z: number): [number, number] => { const [a, b] = turn(x, z, -0.92); return [6.1 + a, 3.35 + b]; };
+  const loose = buildHandy(), lay = (o: THREE.Object3D, x: number, y: number, z: number, ry = 0, rx = 0) => { o.position.set(x, y, z); o.rotation.set(rx, ry, 0, "YXZ"); group.add(o); };
+  const [c1x, c1z] = stallAt(0.34, 0.05), [c2x, c2z] = stallAt(0.66, 0.02);
+  lay(loose.coco1, c1x, 0.78, c1z, -0.6); lay(loose.coco2, c2x, 0.78, c2z, 0.8);
+  const pile = buildWoodPile(); pile.position.set(WOOD[0], 0, WOOD[1]); group.add(pile); solid(...WOOD, 0);
+  lay(loose.log, WOOD[0], 0.207, WOOD[1], 0.03); lay(loose.shell, -0.93, groundY(-0.93, -1.74) + 0.012, -1.74, 0.7); lay(loose.cream, -4.03, 0.2, 3.72);
+  lay(loose.stick1, -5.52, 0.12, 5.98, 0.5, -1.4); lay(loose.stick2, -4.1, 0.12, 6.0, -0.4, -1.4);
+  lay(loose.spray, 0, -3, 0);
+  const bucket = group.getObjectByName("mv-pail") as THREE.Group, spade = group.getObjectByName("mv-spade") as THREE.Group; group.updateMatrixWorld(true); group.attach(bucket); group.attach(spade);
+  lay(loose.tower, 0, -3, 0);
+  const handy: Handy = { ...loose, pail: bucket, spade };
+
   yield* run(bakeSteps(group, { recolour: { "sand|matte": SAND }, tile: 9 })); yield tick();
 
   /* ---- movement ---- */
@@ -204,7 +219,7 @@ export function* steps(): Generator<number, BeachPlace> {
   obstacles.push(...seaRects());
   return {
     group, size: [W, D], obstacles, spots, people, update,
-    heightAt: (x, z) => onPlanks(x, z) || groundY(x, z), stroll, foamAt: coast.floats[3]!, flash: (v) => cam.userData.animate?.(v, last),
+    heightAt: (x, z) => onPlanks(x, z) || groundY(x, z), handy, boat, stroll, foamAt: coast.floats[3]!, flash: (v) => cam.userData.animate?.(v, last),
     light: {
       day: { sun: "#fff0d6", sunPower: 2.1, sunFrom: [9, 17, 11], sky: "#fff6ea", ground: "#cbb396", hemi: 0.7, background: "#efe4d2" },
       night: { sun: "#ffb48a", sunPower: 1.5, sunFrom: [SUNSET_DIR.x * 24, 11, SUNSET_DIR.z * 18], sky: "#e7b9c4", ground: "#8a7a96", hemi: 0.75, background: "#3a3650" },

@@ -438,11 +438,11 @@ export function buildSandcastle(): Piece {
   const N = 4, L = 0.24, fg = skin(Array.from({ length: N + 1 }, (_, i) => { const k = i / N, hh = lerp(0.066, 0.006, k); return [[k * L, -hh, 0.005], [k * L, hh, 0.005], [k * L, hh, -0.005], [k * L, -hh, -0.005]] as P3[]; }), true);
   put(flag, fg, rose);
   // bucket with damp sand, spade
-  const pail = new THREE.Group(); pail.position.set(-0.7, 0, 0.3); pail.rotation.set(0, 0.5, 0); root.add(pail);
+  const pail = new THREE.Group(); pail.name = "mv-pail"; pail.position.set(-0.64, 0, 0.36); pail.rotation.set(0, 0.5, 0); root.add(pail);
   put(pail, turn([[0.076, 0], [0.104, 0.155], [0.118, 0.158], [0.118, 0.178], [0.1, 0.168]], 10), sea);
   put(pail, turn([[0.102, 0.165], [0, 0.2]], 10), wet);
   put(pail, bar(curve([[-0.114, 0.165, 0], [-0.085, 0.1, 0.105], [0, 0.075, 0.135], [0.085, 0.1, 0.105], [0.114, 0.165, 0]], 6), 0.0095, 3, { caps: false }), cream);
-  const spade = new THREE.Group(); spade.position.set(-0.6, 0, 0.58); spade.rotation.set(0.2, 0.45, 0.24); root.add(spade);
+  const spade = new THREE.Group(); spade.name = "mv-spade"; spade.position.set(-0.6, 0, 0.58); spade.rotation.set(0.2, 0.45, 0.24); root.add(spade);
   const blade = [[0.03, -0.02], [0.062, 0.03], [0.06, 0.115], [0.014, 0.135]].map(([w, y]) => [[-w, y, 0.012], [0, y, -0.004], [w, y, 0.012], [w, y, 0], [0, y, -0.018], [-w, y, 0]] as P3[]);
   put(spade, skin(blade, true), rose);
   put(spade, bar([[0, 0.09, -0.006], [0, 0.3, 0]], 0.013, 5, { caps: false }), rose);
