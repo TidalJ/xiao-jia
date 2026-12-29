@@ -1,0 +1,24 @@
+# Runs on every pull request and on every push to muse and duet. Red means: don't merge yet, the log says what to change.
+name: check
+on:
+  pull_request:
+  push:
+    branches: [muse, duet]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: guide, types, build
+        run: node tools/xj.mjs check
+      - name: rules
+        if: always()
+        run: node tools/xj.mjs rules origin/${{ github.base_ref || 'main' }}
