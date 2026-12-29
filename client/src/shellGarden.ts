@@ -10,7 +10,7 @@ import { SKY } from "./stage";
 import { contactShadows } from "./surfaces";
 import { COAST, HOLE } from "./town/coast";
 import { EDGE } from "./town/mesh";
-import { PLOT } from "./town/plan";
+import { BACK_WAY, PLOT } from "./town/plan";
 import type { ContactPatch } from "./surfaces";
 
 /* ------------------------------------------------------------------ */
@@ -114,7 +114,7 @@ function* growExtras(y: number, group: THREE.Group, moving: ((t: number) => void
   })));
   yield;
   const pond = buildPond();
-  pond.position.set(e + 4, y, 4.2);
+  pond.position.set(e + 4.5, y, 4.2);
   pond.rotation.y = 1.3;
   yield;
   const bench = buildBench();
@@ -173,7 +173,7 @@ export function buildGarden(parts: Parts, o: { ground: number; porch: { x: numbe
   tree(X1 + 9, Z1 + 2.2, 2.9, 1, 2);
   tree(-7.6, Z1 + 2.6, 3.2, 0, 3);
   tree(11.4, Z1 + 3.4, 3.5, 0, 6);
-  tree(X2 - 3.2, Z1 + 2.8, 3, 1, 7);
+  tree(X2 - 1.9, Z1 + 2.8, 3, 1, 7);
   tree(X1 + 2.6, -5.6, 2.8, 2, 8);
   tree(X2 - 2.4, 5.6, 2.8, 2, 11);
 
@@ -192,10 +192,10 @@ export function buildGarden(parts: Parts, o: { ground: number; porch: { x: numbe
     }
     blob(x + r * 0.25, z, r * 1.05);
   };
-  bush(HOME.x2 + 1.3, HOME.north + 1.4, 0.62, 1, C.blush);
-  bush(HOME.x2 + 1.4, -0.9, 0.7, 2);
-  bush(HOME.x2 + 1.3, 4.9, 0.58, 3, C.cream);
-  bush(HOME.x2 + 1.4, HOME.z2 - 1, 0.66, 4, C.blush);
+  bush(HOME.x2 + 0.9, HOME.north + 1.4, 0.62, 1, C.blush);
+  bush(HOME.x2 + 0.9, -0.9, 0.7, 2);
+  bush(HOME.x2 + 0.9, 4.9, 0.58, 3, C.cream);
+  bush(HOME.x2 + 0.9, HOME.z2 - 1, 0.66, 4, C.blush);
   bush(HOME.x1 - 1.4, -1.6, 0.68, 5, C.cream);
   bush(HOME.x1 - 1.3, 3.2, 0.6, 6);
   bush(HOME.x1 - 1.5, HOME.z2 - 1.2, 0.7, 7, C.blush);
@@ -219,7 +219,10 @@ export function buildGarden(parts: Parts, o: { ground: number; porch: { x: numbe
       blob(x - 0.12, z - 0.1, 0.62, along ? len / n / 2 - 0.2 : 0, along ? 0 : len / n / 2 - 0.2);
     }
   };
-  hedge(X1, Z1, X2, Z1);
+  // open where the way to the garden behind goes through
+  const backGate = BACK_WAY[4]![0];
+  hedge(X1, Z1, backGate - 1.2, Z1);
+  hedge(backGate + 1.2, Z1, X2, Z1);
   hedge(X1, Z1 + 0.6, X1, Z2 - 0.4);
   hedge(X2, Z1 + 0.6, X2, Z2 - 0.4);
   const gate = 1.25;
@@ -250,6 +253,16 @@ export function buildGarden(parts: Parts, o: { ground: number; porch: { x: numbe
   }
   /* Stepping stones round the west side to the balcony. */
   for (let i = 0; i < 21; i++) stone(porch.x - 1.9 - i * 1.05, porch.z + 2.3 + Math.sin(i * 0.55) * 0.35, 0.62, 0.52, i + 90);
+
+  /* And round the east side to the garden behind the home, at the height people walk on. */
+  for (let i = 0, n = 0; i < 4; i++) {
+    const [[ax, az], [bx, bz]] = [BACK_WAY[i]!, BACK_WAY[i + 1]!];
+    const steps = Math.round(Math.hypot(bx - ax, bz - az) / 0.95);
+    for (let k = i ? 0 : 2; k < steps; k++, n++) {
+      const off = (n % 2 ? 0.3 : -0.3) * (i % 2 ? 1 : 0), up = (n % 2 ? 0.3 : -0.3) * (i % 2 ? 0 : 1);
+      stone(ax + ((bx - ax) * k) / steps + off, az + ((bz - az) * k) / steps + up, 0.7, 0.62, n + 130, 0.09);
+    }
+  }
 
   /* ---- flower beds along the front ---- */
   const petals = [C.blush, C.butter, "#ffffff", C.apricot, C.lilac, C.rose];
@@ -289,7 +302,7 @@ export function buildGarden(parts: Parts, o: { ground: number; porch: { x: numbe
     blob(x - 0.1, z - 0.08, r * 0.9, r * 0.45, r * 0.45);
   };
   island(-10.8, HOME.z2 + 3.05, 1.1, 0);
-  island(13.4, HOME.z2 + 3.05, 1.1, 2);
+  island(13.4, HOME.z2 + 3.4, 0.78, 2);
 
   /* ---- letterbox and lamps ---- */
   const box = M(porch.x + gate + 0.75, Y, Z2 - 0.75);

@@ -88,7 +88,7 @@ export function* plantTown(at: (x: number) => Plot): Generator<void, void> {
   const P = (x: number) => at(x);
   /* a foundation under every house that has no ground of its own */
   for (const id of PLACES) {
-    if (id === "pool" || id === "travel" || id === "play" || id === "clinic" || id === "market") continue;
+    if (id === "pool" || id === "travel" || id === "play" || id === "clinic" || id === "market" || id === "garden") continue;
     const [ox, oz] = PLACE_ORIGIN[id], [a, c, d, e] = FOOT[id];
     P(ox).b.block(d - a + 0.3, 0.12, e - c + 0.3, ox + (a + d) / 2, GRASS_Y - 0.02, oz + (c + e) / 2, "linen", {}, 0.03);
     // from the grass up to the pavement in front
@@ -98,7 +98,7 @@ export function* plantTown(at: (x: number) => Plot): Generator<void, void> {
   yield;
   /* lamps along the pavements, on the side of the road */
   for (const x of [-60, -46, -28, -14, 0, 11, 25, 42, 57]) lamp(P(x), x, 18.4);
-  for (const x of [-30, -13, 1.6, 16.4, 28.6, 44]) lamp(P(x), x, x === 16.4 || x === 28.6 ? 45.95 : 40.82);
+  for (const x of [-60, -47, -30, -13, 1.6, 16.4, 28.6, 44, 58, 69]) lamp(P(x), x, x === 16.4 || x === 28.6 ? 45.95 : 40.82);
   for (const x of [-28, -12, 2.2, 9.6, 21, 38]) lamp(P(x), x, 60.5);
   for (const z of [29, 35.5, 50, 55.5]) lamp(P(0), z % 2 ? ALLEY_X - 1.42 : ALLEY_X + 1.42, z);
   yield;
@@ -130,8 +130,8 @@ export function* plantTown(at: (x: number) => Plot): Generator<void, void> {
       if (i % 3 === 0) bush(P(u).b, u + 1.7, v + 0.7, 0.5 + rnd(i) * 0.2, i + seed, i % 2 === 0);
     }
   };
-  grove(-52, 42, 17, 30, 13, 1, ["round", "tall", "round", "pink"]); yield;
-  grove(62, 40, 10, 32, 9, 9, ["round", "tall", "pink", "round"]); yield;
+  grove(-56, 54, 20, 9, 9, 1, ["round", "tall", "round", "pink"]); yield;
+  grove(64, 55, 13, 11, 8, 9, ["round", "tall", "pink", "round"]); yield;
   grove(43, -9, 38, 10, 9, 20, ["tall", "round", "round", "pink"]); grove(-28, -9.5, 13, 8, 5, 33, ["round", "tall"]); yield;
   grove(2, 71, 100, 7, 15, 41, ["round", "pink", "tall", "round"]);
 }

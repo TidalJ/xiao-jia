@@ -12,7 +12,7 @@ import { SKY } from "../stage";
 /* ------------------------------------------------------------------ */
 
 export const MAX_LEAVES = 40;
-export const MAX_HOUSES = 16;
+export const MAX_HOUSES = 20;
 /** Finish: roughness, metalness, light. `glow` 1 = a lamp; `pane` = a window, 0..1 = how brightly lit in the evening. */
 export interface Finish { rough?: number; metal?: number; glow?: number; pane?: number }
 export type Paint = ColorName | `#${string}`;
@@ -38,7 +38,7 @@ varying vec3 vSurf; varying vec3 vAt; varying float vCut; uniform float uNight; 
 float grain(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 `;
 /** The world ends softly: grass and roads turn into the sky some way outside the town. */
-export const EDGE = "smoothstep(2.0, 30.0, length(max(abs(AT - vec2(1.0, 21.0)) - vec2(58.0, 34.0), 0.0)))";
+export const EDGE = "smoothstep(2.0, 30.0, length(max(abs(AT - vec2(1.0, 13.0)) - vec2(64.0, 42.0), 0.0)))";
 /** The round hole: only what is clearly nearer than the people, and only close to the line of sight. */
 const HOLE = `
 if (vAt.y > vCut) discard;
@@ -130,22 +130,24 @@ export class SignSheet {
   private x = 16;
   private y = 0;
   private row = 0;
+  /** Width and height of the picture. */
   static readonly SIZE = 1024;
+  static readonly HIGH = 1280;
   constructor() {
     const c = document.createElement("canvas");
-    c.width = c.height = SignSheet.SIZE;
+    c.width = SignSheet.SIZE; c.height = SignSheet.HIGH;
     this.g = c.getContext("2d")!;
     this.g.fillStyle = "#ffffff"; // everything that is no sign takes its colour from here
-    this.g.fillRect(0, 0, SignSheet.SIZE, SignSheet.SIZE);
+    this.g.fillRect(0, 0, SignSheet.SIZE, SignSheet.HIGH);
     this.texture = new THREE.CanvasTexture(c);
     this.texture.colorSpace = THREE.SRGBColorSpace;
     this.texture.anisotropy = 4;
   }
   /** Writes a sign of this shape (width by height, any unit) and returns where it is in the picture: u1, v1, u2, v2. */
   add(text: string, w: number, h: number, look: SignLook): [number, number, number, number] {
-    const N = SignSheet.SIZE, k = Math.min(420 / w, 128 / h), pw = Math.round(w * k), ph = Math.round(h * k);
+    const N = SignSheet.SIZE, M = SignSheet.HIGH, k = Math.min(420 / w, 128 / h), pw = Math.round(w * k), ph = Math.round(h * k);
     if (this.x + pw + 6 > N) { this.x = 16; this.y += this.row + 6; this.row = 0; }
-    if (this.y + ph > N) throw new Error("the sheet of signs is full");
+    if (this.y + ph > M) throw new Error("the sheet of signs is full");
     const { g, x, y } = this;
     g.save();
     g.translate(x, y);
@@ -162,7 +164,7 @@ export class SignSheet {
     this.texture.needsUpdate = true;
     this.x += pw + 6;
     this.row = Math.max(this.row, ph);
-    return [x / N, 1 - (y + ph) / N, (x + pw) / N, 1 - y / N];
+    return [x / N, 1 - (y + ph) / M, (x + pw) / N, 1 - y / M];
   }
 }
 

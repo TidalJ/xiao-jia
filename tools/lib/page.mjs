@@ -73,7 +73,11 @@ export async function openPage(dir, { at = "sat 15:00", width = 411, height = 75
     }
   }, momentOf(at));
   await page.goto(`http://127.0.0.1:${server.address().port}/?inspect=0`);
-  await page.waitForFunction(() => window.__HOME_DEBUG__?.ready, null, { timeout: 150000 });
+  const upTo = Date.now() + 150000;
+  while (!await page.evaluate(() => !!window.__HOME_DEBUG__?.ready)) {
+    if (errors.length || Date.now() > upTo) { await browser.close(); throw new Error(`the home does not open: ${errors.join("; ") || "150 s are over"}`); }
+    await page.waitForTimeout(300);
+  }
   const run = (f, a) => page.evaluate(f, a);
   await run((w) => __HOME_DEBUG__.hold(true, w), walk); // no pictures in between: time passes with skip()
   /** Going to another place needs the picture loop: let it run until the place is open. */

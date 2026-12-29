@@ -129,7 +129,7 @@ function handle({ group, obstacles, houses, green, sea, glow, paint }: Parts): T
         if (!h.mesh || h.goal > 0) continue;
         box.copy(h.mesh.geometry.boundingBox!);
         // the park and the beach are flat: their ground counts, not the air above
-        if (h.id === "play" || h.id === "travel") box.max.y = 0.6;
+        if (h.id === "play" || h.id === "travel" || h.id === "garden") box.max.y = 0.6;
         if (ray.intersectBox(box, hit) && hit.distanceTo(ray.origin) < d) { d = hit.distanceTo(ray.origin); best = h.id; }
       }
       return best;
