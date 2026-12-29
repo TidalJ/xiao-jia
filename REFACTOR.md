@@ -1,0 +1,41 @@
+# 整個項目照規範重構：計劃和進度
+
+目標：現在 `client/src/` 約 9.1 萬行。手寫模型約 5.3 萬行，換成生成模型後刪掉；剩下約 3.8 萬行，每個檔案不超過 400 行，一樣的東西只有一份。規範見 `AGENTS.md`。
+
+每一步都一樣：只搬和合併，畫面和玩法不變；一步一個 pull request；同一個 pull request 裡不加新功能；`bun run typecheck` 和 GitHub 檢查都過了才合併；合併後在這裡打勾，並更新 `docs/ai/map.md`。
+
+## 第一段：主檔案 `App.tsx`（6,490 行）— Muse
+- [ ] 1. 頁面搬到 `client/src/app/pages/`，一個主題一個檔案
+- [ ] 2. 每個主題的狀態、計時和動作搬成一個 hook：懷孕和寶寶、花園、車、旅遊、月嫂、錢包、衣服
+- [ ] 3. 出門和做事：`depart`、`goOut`、`doThere`、`goHome`、`RUN`、`CHECKIN`
+- [ ] 4. `App.tsx` 只負責接起來，800 行以內
+
+## 第二段：其他超過 400 行的檔案
+界面和內容 — Muse
+- [ ] `HomeUI.tsx`（1,596）：按鈕、頂欄、底欄、彈出頁、泡泡各一個檔案
+- [ ] `tv.ts`（2,205）：節目內容和畫法分開，一個頻道一個檔案
+- [ ] `WeChat.tsx`（871）、`SyncPanels.tsx`（798）、`social.ts`（702）、`sound.ts`（673）、`photos.tsx`（497）、`screens.ts`（426）
+
+3D 和動作 — Muse
+- [ ] `actors.ts`（3,297）：走路、手、拿東西、貓各一個檔案
+- [ ] `House3D.tsx`（1,651）：載入、每一幀、換地方分開
+- [ ] `homeState.ts`、`scenes.ts`、`camera.ts`、`shell.ts`、`places*.ts`、`taps.ts`、`furnish*.ts`、`clearing.ts`、`catActor.ts`
+
+重複的只留一份 — 誰先改到誰做
+- [ ] `cloth`、`sign`、`lamp`、`textTexture`
+
+## 第三段：手寫模型換成生成模型 — Muse 生成，Duet 放進來並刪掉舊的
+- [ ] 小鼠、小團、libie（`parts/characters/`，5,702）
+- [ ] 家裡的家具（`parts/living-kitchen/`、`parts/master-suite/`、`parts/other-rooms/`、`parts/plants-decor/`，約 12,300）
+- [ ] 外面的地方，去得最多的先換（`parts/clinic/`、`parts/market/`、`parts/office/`……）
+
+## Duet 已做好、還沒進倉庫的功能
+等第一段拆完，照最新版本一個一個接進來：
+- [ ] 每個動作做完一次就停
+- [ ] 出門真的走過去，開門、沿街走、再走回家
+- [ ] 小鎮：十二個地方的外牆、招牌和門在同一張地圖上
+
+## 不互相覆蓋
+- `duet` 只由 Duet 更新：開工前和交出來之前，Duet 自己拿一次最新的 `main`。`main` 不自動合進去，Muse 也不同步它。Muse 只在 `muse` 分支開發，照 `AGENTS.md`。
+- 從 Space 同步到 GitHub 之前，先把最新的 `main` 拿進 Space。不然 Duet 剛合進 `main` 的東西會被 Space 裡的舊檔案蓋掉。
+- 誰在拆哪個檔案，先在這裡寫上名字，另一邊先不動它。
