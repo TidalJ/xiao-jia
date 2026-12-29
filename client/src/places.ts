@@ -21,6 +21,10 @@ import { buildPlace as buildTcm } from "./parts/tcm/place";
 import { buildClothingShop, buildJewelryShop } from "./parts/shops/place";
 import { buildEstate } from "./parts/estate/place";
 import { buildHospital } from "./parts/hospital/place";
+import { buildBabyShop } from "./parts/babyshop/place";
+import { DESTINATION_BUILDERS } from "./parts/travel/destinations";
+import { buildCarshop } from "./parts/carshop/place";
+import { buildGarden } from "./parts/garden/place";
 import type { Anchor, Piece } from "./parts/shared/kit";
 import type { Point, Rect } from "./plan";
 import type { PlaceId, WorldSpot } from "./sceneTypes";
@@ -90,7 +94,8 @@ export interface PlaceBuild {
 }
 /** Where a place stands in the world; the home is at the origin. */
 export const PLACE_ORIGIN: Record<PlaceId, readonly [number, number]> = {
-  it: [200, 0], clinic: [300, 0], market: [400, 0], pool: [500, 0], gym: [600, 0], travel: [700, 0], play: [800, 0], tcm: [900, 0], clothing: [1000, 0], jewelry: [1100, 0], estate: [1200, 0], hospital: [1300, 0],
+  it: [200, 0], clinic: [300, 0], market: [400, 0], pool: [500, 0], gym: [600, 0], travel: [700, 0], play: [800, 0], tcm: [900, 0], clothing: [1000, 0], jewelry: [1100, 0], estate: [1200, 0], hospital: [1300, 0], babyshop: [1400, 0],
+  mountain: [1500, 0], onsen: [1600, 0], oldtown: [1700, 0], city: [1800, 0], farm: [1900, 0], island: [2000, 0], carshop: [2100, 0], garden: [2200, 0],
 };
 
 const SOURCE: Record<PlaceId, () => RawPlace> = {
@@ -106,6 +111,15 @@ const SOURCE: Record<PlaceId, () => RawPlace> = {
   jewelry: buildJewelryShop,
   estate: buildEstate,
   hospital: buildHospital,
+  babyshop: buildBabyShop,
+  mountain: DESTINATION_BUILDERS.mountain!,
+  onsen: DESTINATION_BUILDERS.onsen!,
+  oldtown: DESTINATION_BUILDERS.oldtown!,
+  city: DESTINATION_BUILDERS.city!,
+  farm: DESTINATION_BUILDERS.farm!,
+  island: DESTINATION_BUILDERS.island!,
+  carshop: buildCarshop,
+  garden: buildGarden,
 };
 
 /** Good sides to look from, where the view would not find them by itself (it only knows the two and what stands in front of them,
@@ -145,6 +159,11 @@ const VIEW: Record<PlaceId, { x: number; z: number; dist: number }> = {
   jewelry: { x: 0, z: -0.6, dist: 14.5 },
   estate: { x: 0, z: -0.4, dist: 19.5 },
   hospital: { x: 0, z: -0.4, dist: 19.5 },
+  babyshop: { x: 0, z: -0.6, dist: 14.5 },
+  mountain: { x: 0, z: -0.8, dist: 17 }, onsen: { x: 0, z: -0.8, dist: 17 },
+  oldtown: { x: 0, z: -0.8, dist: 17 }, city: { x: 0, z: -0.8, dist: 17 },
+  farm: { x: 0, z: -0.8, dist: 17 }, island: { x: 0, z: -0.8, dist: 17 },
+  carshop: { x: 0, z: -0.4, dist: 18 }, garden: { x: 0, z: -0.6, dist: 17 },
 };
 /** Walkable area where it is not simply the size around the middle. */
 const AREA: Partial<Record<PlaceId, Rect>> = { market: [-10, -7.5, 10, 9.4], clinic: [-12, -10.8, 12, 6.2] };
@@ -200,6 +219,45 @@ const CAST: Record<PlaceId, readonly Role[]> = {
   clothing: [{ i: 0, kind: "cashier", seed: 8, action: "talk" }],
   jewelry: [{ i: 0, kind: "cashier", seed: 9, action: "talk" }],
   estate: [{ i: 0, kind: "cashier", seed: 11, action: "talk" }],
+  babyshop: [
+    { i: 0, kind: "cashier", seed: 41, action: "talk" },
+    { i: 1, kind: "shopper", seed: 42, action: "browseClothes" },
+  ],
+  mountain: [
+    { i: 0, kind: "cashier", seed: 51, action: "talk" },
+    { i: 1, kind: "shopper", seed: 52, action: "phone" },
+    { i: 2, kind: "shopper", seed: 53, action: "talk" },
+  ],
+  onsen: [
+    { i: 0, kind: "cashier", seed: 54, action: "talk" },
+    { i: 1, kind: "shopper", seed: 55, action: "phone" },
+    { i: 2, kind: "shopper", seed: 56, action: "talk" },
+  ],
+  oldtown: [
+    { i: 0, kind: "cashier", seed: 57, action: "talk" },
+    { i: 1, kind: "shopper", seed: 58, action: "phone" },
+    { i: 2, kind: "shopper", seed: 59, action: "talk" },
+  ],
+  city: [
+    { i: 0, kind: "cashier", seed: 60, action: "talk" },
+    { i: 1, kind: "shopper", seed: 61, action: "phone" },
+    { i: 2, kind: "shopper", seed: 62, action: "talk" },
+  ],
+  farm: [
+    { i: 0, kind: "cashier", seed: 63, action: "talk" },
+    { i: 1, kind: "shopper", seed: 64, action: "phone" },
+    { i: 2, kind: "shopper", seed: 65, action: "talk" },
+  ],
+  island: [
+    { i: 0, kind: "cashier", seed: 66, action: "talk" },
+    { i: 1, kind: "shopper", seed: 67, action: "phone" },
+    { i: 2, kind: "shopper", seed: 68, action: "talk" },
+  ],
+  carshop: [
+    { i: 0, kind: "cashier", seed: 71, action: "talk" },
+    { i: 1, kind: "shopper", seed: 72, action: "phone" },
+  ],
+  garden: [{ i: 0, kind: "shopper", seed: 73, action: "talk" }],
   hospital: [
     { i: 0, kind: "nurse", seed: 21, action: "talk" },
     { i: 1, kind: "doctor", seed: 22, action: "talk" },
@@ -209,13 +267,13 @@ const CAST: Record<PlaceId, readonly Role[]> = {
     { i: 5, kind: "nurse", seed: 26, action: "talk" },
     { i: 6, kind: "nurse", seed: 27, action: "talk" },
     { i: 7, kind: "cashier", seed: 28, action: "talk" },
-    { i: 8, kind: "patient", seed: 31, pose: "sit", action: "talk" },
+    { i: 8, kind: "patient", seed: 31, pose: "sit", action: "talk", pregnant: true },
     { i: 9, kind: "shopper", seed: 32, pose: "sit", action: "phone" },
-    { i: 10, kind: "patient", seed: 33, pose: "sit", action: "talk" },
+    { i: 10, kind: "patient", seed: 33, pose: "sit", action: "talk", pregnant: true },
     { i: 11, kind: "shopper", seed: 34, pose: "sit", action: "phone" },
-    { i: 12, kind: "patient", seed: 35, pose: "sit", action: "talk" },
+    { i: 12, kind: "patient", seed: 35, pose: "sit", action: "talk", pregnant: true },
     { i: 13, kind: "shopper", seed: 36, pose: "sit", action: "talk" },
-    { i: 14, kind: "patient", seed: 37, pose: "sit", action: "talk" },
+    { i: 14, kind: "patient", seed: 37, pose: "sit", action: "talk", pregnant: true },
     { i: 15, kind: "shopper", seed: 38, pose: "sit", action: "talk" },
   ],
 };

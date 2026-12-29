@@ -83,6 +83,95 @@ function noiseBurst(dur: number, opts: { gain?: number; at?: number; freq?: numb
   src.start(t0);
 }
 
+/* ---------------- the baby at night ---------------- */
+
+/** A soft baby cry: a few gentle wah-wahs with breath between them,
+    moderate volume, never shrill or frightening. `softer` fades it
+    down as the baby is comforted back to sleep. */
+export function playBabyCry(volume = 0.5, softer = false): void {
+  const v = Math.max(0, Math.min(1, volume)) * (softer ? 0.55 : 1);
+  if (v <= 0.01) return;
+  unlockAudio();
+  const wahs = softer ? 2 : 3;
+  for (let i = 0; i < wahs; i++) {
+    const at = i * 0.85;
+    // fundamental sweeping down like a little voice, plus a quiet harmonic
+    tone(620 - i * 25, 0.62, { type: "triangle", gain: 0.11 * v, at, slideTo: 430 - i * 18 });
+    tone(1240 - i * 50, 0.5, { type: "sine", gain: 0.035 * v, at: at + 0.04, slideTo: 880 - i * 36 });
+    noiseBurst(0.18, { gain: 0.018 * v, freq: 1400, at: at + 0.62 }); // the breath between wahs
+  }
+}
+
+/** Settling sounds: a sleepy coo and a tiny sigh as the baby drops off. */
+export function playBabyCoo(volume = 0.45): void {
+  const v = Math.max(0, Math.min(1, volume));
+  if (v <= 0.01) return;
+  unlockAudio();
+  tone(540, 0.35, { type: "sine", gain: 0.07 * v, slideTo: 660 });
+  tone(660, 0.4, { type: "sine", gain: 0.055 * v, at: 0.42, slideTo: 520 });
+  noiseBurst(0.3, { gain: 0.014 * v, freq: 900, at: 0.9 });
+}
+
+/* ---------------- pregnancy symptoms ---------------- */
+
+/** Morning sickness, kept gentle: two soft retches with breath between,
+    moderate volume, never graphic or frightening. */
+export function playMorningSickness(volume = 0.5): void {
+  const v = Math.max(0, Math.min(1, volume));
+  if (v <= 0.01) return;
+  unlockAudio();
+  for (let i = 0; i < 2; i++) {
+    const at = i * 1.1;
+    tone(340, 0.32, { type: "sawtooth", gain: 0.028 * v, at, slideTo: 190 });
+    tone(520, 0.26, { type: "triangle", gain: 0.05 * v, at: at + 0.05, slideTo: 300 });
+    noiseBurst(0.34, { gain: 0.03 * v, freq: 750, q: 0.6, at: at + 0.18 });
+  }
+  noiseBurst(0.5, { gain: 0.016 * v, freq: 1000, at: 2.3 }); // a shaky breath after
+}
+
+/** A sleepy yawn: a slow breathy fall, then a little sigh. */
+export function playYawn(volume = 0.45): void {
+  const v = Math.max(0, Math.min(1, volume));
+  if (v <= 0.01) return;
+  unlockAudio();
+  tone(480, 0.9, { type: "sine", gain: 0.045 * v, slideTo: 300 });
+  noiseBurst(0.85, { gain: 0.02 * v, freq: 850, q: 0.5 });
+  tone(380, 0.4, { type: "sine", gain: 0.03 * v, at: 1.0, slideTo: 280 });
+}
+
+/* ---------------- garden hens & driving ---------------- */
+
+/** Hens clucking in the garden: short soft bok-bok bursts, gentle. */
+export function playCluck(volume = 0.4): void {
+  const v = Math.max(0, Math.min(1, volume));
+  if (v <= 0.01) return;
+  unlockAudio();
+  const n = 3 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < n; i++) {
+    const at = i * (0.22 + Math.random() * 0.12);
+    tone(880 + Math.random() * 220, 0.09, { type: "triangle", gain: 0.05 * v, at, slideTo: 520 });
+    noiseBurst(0.05, { gain: 0.016 * v, freq: 2100, at });
+  }
+}
+
+/** A car starting and pulling away, or an e-bike's soft whirr; a short
+    friendly horn toot at the end. Moderate volume. */
+export function playDrive(kind: "car" | "ev" | "ebike" | "bus", volume = 0.45): void {
+  const v = Math.max(0, Math.min(1, volume));
+  if (v <= 0.01) return;
+  unlockAudio();
+  if (kind === "car" || kind === "bus") {
+    tone(82, 0.5, { type: "sawtooth", gain: 0.045 * v, slideTo: 128 });
+    tone(128, 1.5, { type: "sawtooth", gain: 0.04 * v, at: 0.45, slideTo: 196 });
+    noiseBurst(1.6, { gain: 0.02 * v, freq: 520, q: 0.5, at: 0.5 });
+  } else {
+    tone(420, 1.4, { type: "sine", gain: 0.035 * v, slideTo: 760 });
+    noiseBurst(1.3, { gain: 0.012 * v, freq: 1500, q: 0.6, at: 0.2 });
+  }
+  tone(392, 0.16, { type: "triangle", gain: 0.05 * v, at: 2.05 });
+  tone(494, 0.2, { type: "triangle", gain: 0.05 * v, at: 2.28 });
+}
+
 /* ---------------- speech ---------------- */
 
 export type Emotion = "happy" | "cry" | "scared" | "angry" | "affection" | "calm" | "excited";

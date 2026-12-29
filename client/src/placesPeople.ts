@@ -15,6 +15,8 @@ export interface Look {
   /** The same number always gives the same person. */
   seed: number;
   build?: "tuan" | "shu";
+  /** a pregnant mother (hospital waiting room / classroom) */
+  pregnant?: boolean;
 }
 export interface CastMember {
   /** In the place's own axes: under the feet (stand) or the hips (sit, lie). */
@@ -44,7 +46,7 @@ export class Crowd {
     return this.people.length === this.cast.length;
   }
   private add(m: CastMember): void {
-    const p = buildExtra(m.look.kind, { seed: m.look.seed, build: m.look.build });
+    const p = buildExtra(m.look.kind, { seed: m.look.seed, build: m.look.build, pregnant: m.look.pregnant });
     p.root.position.set(m.x, m.floor, m.z);
     p.setPose(m.pose, { surface: m.y - m.floor, blend: 0 });
     p.snap(m.x, m.z, m.facing);
