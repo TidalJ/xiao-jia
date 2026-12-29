@@ -233,6 +233,12 @@ export function buildLibie(o: { lite?: boolean } = {}): CatCharacter {
   const mouthPts = (s: number) => [[0, -0.034], [s * 0.004, -0.0435], [s * 0.012, -0.0475], [s * 0.021, -0.0425]].map(([x, y]) => surf(x!, y!, 0.0014).p);
   for (const s of [-1, 1]) face.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(mouthPts(s)), 7, 0.0017, 4), line));
   const lickF = surf(0, -0.055, 0), lick = new THREE.Mesh(disc(0.009, 0.0125, 0.005, 10), tongueM); lick.position.copy(lickF.p); lick.visible = false; face.add(lick);
+  /* The little open mouth for meowing: a small dark oval with a tongue tip,
+     scaled open only while she calls, the way she does in 小鼠的 video. */
+  const mouthF = surf(0, -0.046, 0.0012), mouthOpen = new THREE.Group(); mouthOpen.position.copy(mouthF.p); face.add(mouthOpen);
+  const mouthDark = new THREE.Mesh(disc(0.0105, 0.0125, 0.004, 12), m("#7c3b3a", 0.7)); mouthOpen.add(mouthDark);
+  const mouthTongue = new THREE.Mesh(disc(0.0075, 0.006, 0.003, 10), tongueM); mouthTongue.position.set(0, -0.005, 0.0015); mouthOpen.add(mouthTongue);
+  mouthOpen.visible = false;
   if (!o.lite) for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
     const a = surf(s * 0.034, -0.034 - i * 0.007, -0.001).p, b = a.clone().add(new THREE.Vector3(s * 0.085, 0.012 - i * 0.016, 0.004)), mid = a.clone().lerp(b, 0.55).add(new THREE.Vector3(0, 0.006, 0.01));
     face.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a, mid, b]), 3, 0.0008, 3), whisk));
@@ -334,6 +340,11 @@ export function buildLibie(o: { lite?: boolean } = {}): CatCharacter {
       mix("eye", 0.25, w); mix("joy", 1, w); mix("tu", 1.3, w); mix("tc", 0.12 + 0.06 * Math.sin(T * 5), w);
       F.ts += Math.sin(T * 3.4) * 0.16 * w; F.tw += Math.sin(T * 4.2) * 0.16 * w;
       if (go < 0.3) { F.nrx -= 0.06 * w; }
+    } else if (a === "meow") {
+      // Sitting up looking at them, head raised, ears forward, tail wrapped;
+      // the little mouth opens on each short meow (see apply()).
+      lay({ ...POSES.sit, nrx: 0.18, drx: -0.3 + Math.sin(T * 2.2) * 0.03, drz: Math.sin(T * 1.1) * 0.06, ear: -0.12, eye: 1.08, joy: 0.85 }, w);
+      F.tw += Math.sin(T * 2.8) * 0.08 * w;
     } else if (a === "watch") {
       F.nrx += 0.1 * w; F.drx += (0.22 + slow * 0.05) * w; F.drz += Math.sin(T * 0.8) * 0.16 * w; mix("eye", 1.08, w); F.ear -= 0.15 * w; F.tw += Math.sin(T * 2.6) * 0.1 * w;
     }
@@ -385,6 +396,11 @@ export function buildLibie(o: { lite?: boolean } = {}): CatCharacter {
     const open = Math.max(0, p.eye * (1 - blink));
     for (const q of eyes) { q.open.visible = open > 0.16; q.open.scale.set(1, Math.min(1.08, Math.max(0.14, open)), 1); q.shut.visible = open <= 0.16; q.look.position.set(lkx * 0.0055, lky * 0.0045, 0); }
     lick.visible = (wt.get("groom") ?? 0) > 0.6 && Math.sin(actT * 6.2) > -0.2;
+    // Short little meows about once a second: mouth opens small, then closes.
+    const meowW = wt.get("meow") ?? 0, meowCycle = (actT % 1.15) / 1.15;
+    const meowOpen = meowW * Math.max(0, Math.sin(Math.min(1, meowCycle / 0.55) * Math.PI));
+    mouthOpen.visible = meowOpen > 0.08;
+    mouthOpen.scale.set(0.55 + meowOpen * 0.45, 0.25 + meowOpen * 0.95, 1);
     // positions for the tag and the hand
     headLocal.set(0, AT.neck[1] - AT.chest[1], AT.neck[2] - AT.chest[2]).applyQuaternion(qc).add(pc).add(v1.copy(off("neck", "head")).applyQuaternion(qn));
     headUp.set(0, 1, 0).applyQuaternion(qd);

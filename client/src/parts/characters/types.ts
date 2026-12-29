@@ -6,6 +6,18 @@ export type PersonKind = "tuan" | "shu";
 /** Same ids as OUTFITS in the game. */
 export type OutfitId = "home" | "outing" | "sport" | "pajamas" | "formal";
 
+/** Exact wardrobe pieces worn over a base outfit: colours, skirt/gown, outer layer, shoe style, jewellery. */
+export interface Look {
+  top?: string; bottom?: string; outer?: string;
+  skirt?: { color: string; hem: number; flare?: number };
+  nurse?: boolean;
+  /** off-shoulder evening gown bodice + bare shoulders/arms */
+  gown?: boolean;
+  shoes?: { style: "heels" | "sandals" | "sneakers" | "slippers" | "dress"; color: string };
+  jewelry?: { kind: string; color: string }[];
+}
+
+
 /** Body positions. The first five are the game's old Pose3D names, so old scenes keep working.
     stand   feet on the floor
     sit     hips on a seat, feet on the floor                     (chairs, toilet, desk, dining)
@@ -24,7 +36,7 @@ export type Stroke = "free" | "breast" | "float" | "tread";
 
 /** What the hands, head and face do on top of the pose. Props appear in the hand by themselves. */
 export type PersonAction =
-  | "phone" | "read" | "drink" | "eat" | "type" | "gamepad" | "remote" | "talk" | "wave" | "cheer"
+  | "phone" | "read" | "drink" | "eat" | "breakfast" | "type" | "gamepad" | "remote" | "talk" | "wave" | "cheer"
   | "chop" | "washVeg" | "stir" | "scoopRice" | "serve" | "dishes" | "carry"
   | "brushTeeth" | "washFace" | "toner" | "cream" | "mask" | "washHands"
   | "washHair" | "scrubBody" | "scrubBack" | "towelDry"
@@ -33,8 +45,9 @@ export type PersonAction =
   | "petCat" | "feedCat" | "brushCat" | "wand" | "scoopLitter"
   | "applyCupping" | "footSoak" | "push"
   | "tvHug" | "tvCover" | "tvHands" | "tvLean" | "tvLaugh" | "tvTissue"
-  | "callEar" | "callVideo" | "callRing" | "guasha" | "acupuncture"
+  | "callEar" | "callVideo" | "callRing" | "guasha" | "acupuncture" | "pulse" | "pulseArm"
   | "treadmill" | "spinBike" | "yoga"
+  | "browseClothes" | "changeClothes" | "mirrorPose" | "tryShoe" | "shoeWalk" | "tryJewelry"
   | "pushDoor" | "slideDoor" | "openWindow" | "pickUp" | "putDown" | "wipe" | "waterPlant" | "mirror" | "writeNote" | "callCat"
   | "hug" | "holdHands" | "highFive" | "giveCup"
   | "tuckIn" | "checkTemp" | "stethoscope" | "bandage" | "takePulse";
@@ -106,6 +119,7 @@ export interface PersonCharacter {
   /** Add this to the scene. The game owns position.x/z (and y for stairs); the character owns rotation.y. The origin is on the floor. */
   root: THREE.Group;
   setOutfit(id: OutfitId): void;
+  setLook(look: Look | null): void;
   /** weight in kg, as weightOf() in the game returns it. Slims or rounds the body smoothly. */
   setWeight(kg: number): void;
   setPose(pose: PersonPose, o?: PoseOptions): void;
@@ -140,7 +154,7 @@ export interface PersonCharacter {
 }
 
 export type CatPose = "stand" | "sit" | "loaf" | "side" | "curl" | "crouch";
-export type CatAction = "eat" | "pet" | "brush" | "wand" | "come" | "tunnel" | "scratch" | "groom" | "stretch" | "watch" | "knead" | "rub";
+export type CatAction = "eat" | "pet" | "brush" | "wand" | "come" | "meow" | "tunnel" | "scratch" | "groom" | "stretch" | "watch" | "knead" | "rub";
 export interface CatCharacter {
   kind: "libie";
   root: THREE.Group;

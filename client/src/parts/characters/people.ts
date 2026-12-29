@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { shapeOf, torsoSdf } from "./body";
 import { ears as earSdf, HAIR, hairPart, hairSdf, headPart, headSdf, makeFace, mouseEars, onFace, skull, type Face } from "./head";
 import { defaultSurface, isLying, Motion } from "./motion";
-import { dress, type Dressed, type Feet, type Wear } from "./outfits";
+import { dress, type Dressed, type Feet, type Look, type Wear } from "./outfits";
 import { buildProp, type Prop } from "./props";
 import { blend, both, cut, egg, grow, half, join, mesh, type Part, type Sdf } from "./sdf";
 import { DIMS, makeRig, rigid } from "./skeleton";
@@ -59,7 +59,7 @@ function faceMask() {
 
 export class Person implements PersonCharacter {
   root = new THREE.Group(); pickTargets: THREE.Object3D[]; nameTag: THREE.Sprite; motion: Motion;
-  private skin: THREE.SkinnedMesh; private outfit: OutfitId; private wear: Wear | null = null; private feet: Feet = "shoes"; private keys = new Set<string>(); private pick: THREE.Mesh; private fx: Effects = {}; private bits = new Map<string, THREE.Object3D>(); private ticks = new Map<string, Prop>(); private wearGoal: Wear; private a = new THREE.Vector3(); private b = new THREE.Vector3();
+  private skin: THREE.SkinnedMesh; private outfit: OutfitId; private look: Look | null = null; private lookSig = ""; private wear: Wear | null = null; private feet: Feet = "shoes"; private keys = new Set<string>(); private pick: THREE.Mesh; private fx: Effects = {}; private bits = new Map<string, THREE.Object3D>(); private ticks = new Map<string, Prop>(); private wearGoal: Wear; private a = new THREE.Vector3(); private b = new THREE.Vector3();
   constructor(public kind: PersonKind, private o: PersonOptions = {}) {
     const rig = makeRig(DIMS[kind]); this.root.name = o.pick ?? kind; this.outfit = o.outfit ?? "home"; this.wearGoal = this.outfit;
     this.skin = new THREE.SkinnedMesh(new THREE.BufferGeometry(), bodyMat); this.skin.castShadow = this.skin.receiveShadow = true; this.skin.frustumCulled = false; this.skin.name = "body";
@@ -73,9 +73,13 @@ export class Person implements PersonCharacter {
   }
   /* ---- clothes ---- */
   private put(w: Wear, feet: Feet = this.feet) {
-    if (w === this.wear && feet === this.feet) return; this.wear = w; this.feet = feet; const own = this.o.clothes || this.o.head, key = own ? `${this.root.uuid}|${w}` : `${this.kind}|${w}|${w === "swim" || w === "towel" ? "bare" : feet}`; let c = cache.get(key);
+    const sig = w === this.outfit ? this.lookSig : "";
+    if (w === this.wear && feet === this.feet && sig === (this as unknown as { putSig?: string }).putSig) return;
+    this.wear = w; this.feet = feet; (this as unknown as { putSig?: string }).putSig = sig;
+    const own = this.o.clothes || this.o.head, key = own ? `${this.root.uuid}|${w}` : `${this.kind}|${w}|${w === "swim" || w === "towel" ? "bare" : feet}|${sig}`; let c = cache.get(key);
     if (!c) {
-      const d = (this.o.clothes ?? ((id: Wear) => dress(this.kind, id, { feet })))(w), h = this.o.head ? this.o.head(d.hat) : headParts(this.kind, d.hat, d.press);
+      const look = w === this.outfit ? this.look : null;
+      const d = (this.o.clothes ?? ((id: Wear) => dress(this.kind, id, { feet, look })))(w), h = this.o.head ? this.o.head(d.hat) : headParts(this.kind, d.hat, d.press);
       c = { g: join([...d.parts, ...h.map((p) => lift(p, DIMS[this.kind].head))], true), hat: d.hat }; cache.set(key, c);
     }
     if (!this.keys.has(key)) { this.keys.add(key); users.set(key, (users.get(key) ?? 0) + 1); }
@@ -87,6 +91,8 @@ export class Person implements PersonCharacter {
     const m = this.motion, bare = !!(this.fx.cupping || this.fx.cupMarks || this.fx.guasha || this.fx.shaMarks || this.fx.needles), w: Wear = this.fx.towel ? "towel" : bare || this.fx.swim || m.pose === "spa" || m.pose === "swim" ? "swim" : this.outfit; this.wearGoal = w; this.put(w, this.unshod() ? "socks" : "shoes");
   }
   setOutfit(id: OutfitId) { this.outfit = id; this.dressNow(); }
+  /** Exact wardrobe pieces (colours, skirt, outer layer, shoes, jewellery) over the base outfit. */
+  setLook(look: Look | null) { const sig = look ? JSON.stringify(look) : ""; if (sig === this.lookSig) return; this.look = look; this.lookSig = sig; this.dressNow(); }
   setWeight(kg: number) { this.motion.setGirth(girthOf(this.kind, kg)); }
   /* ---- commands ---- */
   get pose() { return this.motion.pose; } get action() { return this.motion.action; } get busy() { return this.motion.busy; }

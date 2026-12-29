@@ -254,6 +254,7 @@ const MOUNTS: Partial<Record<PersonAction, Mount[]>> = {
   read: [{ id: "book", on: "chest", at: [0, 0.03, 0.265], rot: [0.55, 0, 0] }],
   drink: [{ id: "cup", on: "handR", rot: [ALONG, 0, 0] }],
   eat: [{ id: "chopsticks", on: "handR", rot: [1.25, 0, 0] }, BOWL],
+  breakfast: [{ id: "cup", on: "handR", rot: [ALONG, 0, 0] }],
   gamepad: [{ id: "gamepad", on: "chest", at: [0, -0.06, 0.262], rot: [-0.35, 0, 0] }],
   remote: [{ id: "remote", on: "handR", rot: [ALONG, 0, 0] }],
   chop: [{ id: "knife", on: "handR", rot: [1.05, 0, 0] }, { id: "veg", on: "root" }],
@@ -1007,7 +1008,8 @@ export class Motion implements Doer {
         const px = mix(0.12, 0.052, s), py = mix(0.0, straw ? 0.105 : 0.17, s), pz = mix(0.2, straw ? 0.17 : 0.158, s), l = straw ? 0.1 : 0.75 * tip;
         A.hand(-1, CHEST, px, py, pz, mix(-0.35, -0.75, s), mix(0.05, 0.15 + l * 0.5, s), mix(0.95, 0.55, s), mix(-0.95, -0.5, s), 0, mix(-0.2, -0.7, s), 0.75, -0.7, -0.15 + s * 0.2, 0.95, 0.75); break;
       }
-      case "eat": {
+      case "eat":
+      case "breakfast": {
         const c = (u * 0.34 * I) % 1, s = hold(c, 0.22, 0.42, 0.5, 0.68), bite = hold(c, 0.38, 0.43, 0.49, 0.54), chew = hold(c, 0.55, 0.6, 0.92, 1); ad[12] = 0.24 - 0.12 * s; ad[9] = 0.06; A.look = 0.25; A.ey = -0.35 * (1 - s); A.mouth = 0.75 * bite + chew * (0.1 + 0.1 * sin(t * 11)); A.smile = 0.75;
         A.hand(1, CHEST, 0.085, 0.0, 0.215, -0.45, 0.1, 0.9, 0.05, 1, -0.1, 0.8, -0.7, -0.1, 0.45, 0.35);
         const dip = sin(t * 7) * 0.008 * (1 - s); // tips from the bowl to the mouth
@@ -1105,6 +1107,34 @@ export class Motion implements Doer {
             -0.2, -0.9, 0.35, -0.7, -0.5, -0.3, 0.9, -0.25, -0.3, 0.95, 0.7, 0.01, -0.08, 0);
           A.hand(1, ROOT, 0.085 + x, y + 0.035, z - 0.02, -0.4, -0.25, 0.85, 0, -1, -0.2, 0.95, -0.3, -0.3, 0.3, 0.15, 0.015, -0.06, 0);
         }
+        break;
+      }
+      case "pulse": {
+        // 中醫師把脈: seated at the desk, leaning in a little, head bowed to the
+        // patient's wrist. Three fingers rest on the pulse and press in turn
+        // (浮取、中取、沉取), shifting slowly along 寸、關、尺; the other hand
+        // steadies on the desk, ready to write the prescription.
+        const press = 0.5 + 0.5 * sin(t * 2.1), shift = sin(t * 0.32) * 0.016;
+        ad[12] = 0.32; ad[6] = 0.2; ad[9] = 0.1; ad[3] = 0.05; A.look = 0.12; A.ey = -0.52; A.smile = 0.45; A.brow = 0.45;
+        A.mouth = max(0, sin(t * 0.9)) > 0.92 ? 0.25 : 0.04;
+        A.hand(-1, CHEST, 0.035, -0.115 - press * 0.007, 0.49 + shift,
+          -0.08, -1, 0.38, 0.15, -0.3, -1, 0.75, -0.55, -0.45, 0.5 + press * 0.18, 0.3, 0.012, -0.06, 0);
+        A.hand(1, CHEST, 0.17, -0.125, 0.3 + 0.008 * sin(t * 5.5),
+          -0.3, -0.25, 0.92, -0.2, -0.95, -0.15, 0.85, -0.65, -0.35, 0.42, 0.25, 0.015, -0.07, 0);
+        break;
+      }
+      case "pulseArm": {
+        // 病人把脈: seated across the desk, forearm laid flat on the desk on the
+        // pulse pillow, palm up and relaxed, fingers loose; the other hand rests
+        // on the lap. Looks at the doctor, nods now and then while answering.
+        ad[12] = 0.1; ad[6] = 0.04; ad[13] = 0.035 * sin(t * 1.15); A.look = 0.55; A.ey = -0.18; A.smile = 0.55;
+        A.mouth = max(0, sin(t * 7.3 + 1.2)) * max(0, sin(t * 0.55)) * 0.3;
+        // left forearm flat on the pulse pillow, wrist up under the
+        // doctor's three fingers; right hand rests on the lap
+        A.hand(1, CHEST, 0.035, -0.125, 0.45,
+          0.02, -0.1, 1, 0, 1, -0.08, 0.7, -0.5, -0.4, 0.14, 0.1, 0.01, -0.05, 0);
+        A.hand(-1, CHEST, 0.15, -0.23, 0.17,
+          -0.25, -0.35, 0.9, -0.15, -0.95, -0.1, 0.8, -0.7, -0.35, 0.3, 0.18);
         break;
       }
       case "scrubBack": case "applyCupping": {
@@ -1258,6 +1288,117 @@ export class Motion implements Doer {
           A.hand(partner, CHEST, 0.34, 0.1 + 0.02 * dab, 0.1, 0.75, 0.25, 0.55, -0.5, -0.7, 0.35, 0.25, -0.85, -0.3, 0.8, 0.5);
           A.hand(-partner, CHEST, 0.28, -0.14, 0.13, -0.7, -0.3, 0.6, 0.2, -0.9, -0.2, 0.7, -0.6, -0.4, 0.7, 0.4);
         }
+        break;
+      }
+      case "browseClothes": {
+        // At the rail: slide the hangers along one by one, then lift one
+        // garment out with both hands and look it over, head tilted.
+        const c = (u % 5.2) / 5.2;
+        const slide = hold(c, 0.02, 0.1, 0.42, 0.52);
+        const lift = hold(c, 0.55, 0.68, 0.9, 1);
+        const flick = Math.sin(u * 7) * 0.018 * slide;
+        ad[12] = mix(0.16, 0.02, lift); ad[14] = 0.09 * lift; ad[7] = 0.06 * Math.sin(u * 1.4);
+        A.look = 0.25; A.ey = mix(-0.25, 0.05, lift); A.smile = 0.75; A.brow = 0.25;
+        // right hand works along the rail, pushing hangers aside
+        A.hand(-1, CHEST, mix(0.05 + flick + 0.07 * Math.sin(u * 2.2), 0.13, lift), mix(0.1, 0.16, lift), mix(0.34, 0.3, lift),
+          -0.25, mix(0.55, 0.8, lift), 0.8, -0.6, 0.45, -0.55, 0.75, -0.6, -0.35, mix(0.55, 0.85, lift), 0.4);
+        // left hand steadies, then holds the other shoulder of the piece
+        A.hand(1, CHEST, mix(0.16, 0.13, lift), mix(-0.04, 0.16, lift), mix(0.26, 0.3, lift),
+          -0.3, mix(0.1, 0.8, lift), 0.9, -0.55, mix(-0.6, 0.45, lift), -0.4, 0.8, -0.6, -0.35, mix(0.3, 0.85, lift), 0.4);
+        break;
+      }
+      case "changeClothes": {
+        // In the fitting room: pull the top over the head, smooth it down
+        // the sides, settle the shoulders, turn and check the back.
+        const c = (u % 6.4) / 6.4;
+        const over = hold(c, 0.04, 0.2, 0.34, 0.48);
+        const smooth = hold(c, 0.5, 0.6, 0.78, 0.88);
+        const turn = hold(c, 0.84, 0.92, 0.97, 1);
+        ad[12] = -0.22 * over + 0.18 * smooth; ad[6] = -0.06 * over + 0.08 * smooth;
+        ad[4] = 0.5 * turn; ad[7] = 0.3 * turn; ad[13] = -0.35 * turn;
+        ad[1] = 0.02 * over; A.look = 0.3; A.eyes = 1 - 0.7 * over; A.smile = 0.85;
+        for (const sd of SIDES) {
+          const x = mix(0.17, 0.07, over) + 0.1 * smooth;
+          const y = mix(-0.16, 0.42, over) - 0.42 * smooth + 0.05 * Math.sin(u * 6 + sd) * smooth;
+          const z = mix(0.14, 0.06, over) + 0.1 * smooth;
+          A.hand(sd, CHEST, x, y, z, -0.35, mix(-0.4, 0.95, over) - 0.9 * smooth, 0.75,
+            -0.8, mix(-0.3, 0.25, over), -0.35, 0.8, -0.55, -0.3, mix(0.35, 0.8, over), 0.4);
+        }
+        break;
+      }
+      case "mirrorPose": {
+        // Before the full-length mirror: hands on hips, turn to one side,
+        // smooth the front down, turn the other way, look over a shoulder.
+        const c = (u % 6) / 6;
+        const side = Math.sin(c * PI * 2);
+        const smooth = hold(c, 0.42, 0.52, 0.66, 0.78);
+        ad[4] = 0.42 * side * (1 - smooth); ad[7] = 0.22 * side; ad[10] = 0.14 * side;
+        ad[13] = -0.3 * side * (1 - smooth); ad[14] = 0.07 * Math.sin(u * 1.1);
+        ad[12] = 0.1 * smooth - 0.04; ad[5] = 0.05 * side; ad[0] = 0.02 * side;
+        A.look = 0.9; A.smile = 1; A.brow = 0.35; A.mouth = 0.18 * hold(c, 0.1, 0.2, 0.35, 0.5);
+        for (const sd of SIDES) {
+          A.hand(sd, CHEST, mix(0.165, 0.06, smooth), mix(-0.175, -0.1 - 0.09 * Math.sin(u * 5), smooth), mix(0.045, 0.185, smooth),
+            -0.75, -0.35, 0.45, -0.8, 0.1, -0.5, 1, 0.15, -0.65, mix(0.35, 0.15, smooth), 0.1);
+        }
+        break;
+      }
+      case "tryShoe": {
+        // Seated on the try-on bench: bend right down, pull the old shoe
+        // off, ease the new one on, tap the heel home, lift the foot and
+        // turn the ankle to see how it looks. Then the other foot.
+        const c = (u % 7) / 7;
+        const which = c < 0.5 ? 1 : -1; // foot being tried: left, then right
+        const q = (c % 0.5) * 2;
+        const bend = hold(q, 0.02, 0.16, 0.62, 0.8);
+        const pull = hold(q, 0.18, 0.3, 0.42, 0.54);
+        const tap = Math.max(0, Math.sin(u * 11)) * hold(q, 0.56, 0.62, 0.72, 0.8);
+        const admire = hold(q, 0.8, 0.88, 0.96, 1);
+        ad[6] = 0.52 * bend; ad[3] = 0.14 * bend; ad[9] = 0.12 * bend; ad[12] = 0.3 * bend - 0.05 * admire;
+        ad[7] = 0.12 * which * bend; ad[1] = -0.015 * bend;
+        A.look = 0.05; A.ey = -0.55 * bend - 0.3 * admire; A.smile = 0.8; A.brow = 0.3 * bend;
+        const seat = seated ? this.surface : 0.42;
+        for (const sd of SIDES) {
+          const mine = sd === which;
+          A.hand(sd, ROOT, mine ? 0.1 : 0.13, seat - 0.28 + 0.1 * pull - 0.05 * tap + 0.22 * admire, 0.36 - 0.05 * pull,
+            -0.4, -0.75, 0.55, -0.55, -0.55, -0.35, 0.85, -0.35, -0.3, 0.75, 0.45);
+        }
+        if (seated) {
+          const i = which > 0 ? 0 : 1;
+          A.sole(i, which * 0.085, 0.02 + 0.1 * admire + 0.012 * tap, 0.34 + 0.05 * admire,
+            -0.25 * admire + 0.2 * tap, which * (0.15 + 0.35 * admire), which * 0.25, 0.35, 1, this.rig.dims.ankle);
+        }
+        break;
+      }
+      case "shoeWalk": {
+        // Standing in the new shoes: a few careful steps on the spot,
+        // looking down at the feet, turning a little to check the fit.
+        const step = u * 2.4;
+        ad[12] = 0.42; ad[6] = 0.1; ad[4] = 0.16 * Math.sin(u * 0.8); ad[7] = 0.08 * Math.sin(u * 0.8);
+        ad[1] = 0.012 * Math.abs(Math.sin(step)); ad[0] = 0.018 * Math.sin(step);
+        A.look = 0.1; A.ey = -0.6; A.smile = 0.85; A.brow = 0.3;
+        for (let i = 0; i < 2; i++) {
+          const sd = i ? -1 : 1, ph = step + (i ? PI : 0);
+          const lift = Math.max(0, Math.sin(ph));
+          A.sole(i, sd * 0.085, 0.045 * lift, 0.1 * Math.cos(ph), 0.35 * lift - 0.1, sd * 0.06,
+            sd * 0.22, 0.3, 1, this.rig.dims.ankle);
+          A.hand(sd, CHEST, 0.19, -0.14 + 0.03 * Math.sin(ph), 0.08 + 0.05 * Math.cos(ph),
+            -0.3, -0.55, 0.8, -0.75, -0.35, -0.3, 0.85, -0.45, -0.3, 0.3, 0.15);
+        }
+        break;
+      }
+      case "tryJewelry": {
+        // At the counter mirror: fasten a necklace, touch an earring,
+        // then hold the wrist up and turn it so the piece catches light.
+        const c = (u % 6.6) / 6.6;
+        const neck = hold(c, 0.02, 0.12, 0.3, 0.42);
+        const ear = hold(c, 0.44, 0.54, 0.66, 0.76);
+        const wrist = hold(c, 0.78, 0.86, 0.95, 1);
+        ad[12] = -0.14 * neck + 0.1 * wrist; ad[14] = 0.16 * ear; ad[13] = 0.2 * ear;
+        A.look = 0.85; A.smile = 1; A.brow = 0.4; A.eyes = 1 - 0.45 * neck;
+        A.hand(1, CHEST, mix(0.15, 0.045, neck) + 0.1 * wrist, mix(-0.08, 0.14, neck) + 0.12 * wrist, mix(0.16, 0.1, neck) + 0.16 * wrist,
+          -0.55, 0.55, 0.6, -0.7, 0.35, -0.5, 0.8, -0.55, -0.3, 0.45, 0.25);
+        A.hand(-1, HEAD, mix(0.14, 0.165, ear), mix(-0.32, -0.02, ear), mix(0.1, 0.03, ear),
+          -0.5, 0.8, 0.3, -0.8, -0.3, -0.45, 0.85, -0.6, -0.25, 0.4, 0.2);
         break;
       }
       case "push": { ad[6] = 0.08; ad[3] = 0.03; A.look = 0.8; const y = at ? R.y : 0.8, z = at ? R.z : 0.29; for (const s of SIDES) A.hand(s, ROOT, 0.115, y + 0.02, z, -0.1, -0.05, 1, 0, -1, 0, 0.6, -0.8, -0.35, 0.95, 0.7, 0.02, -0.055, 0); break; }
