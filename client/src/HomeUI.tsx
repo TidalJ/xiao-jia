@@ -214,8 +214,9 @@ export function TopBar({ time, date, mood, onMood, who, following, onWho, house,
         </div>
         {house !== null && (
           <button type="button" aria-label="看全屋" aria-pressed={house} onClick={onHouse}
-            className="glass press pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full aria-pressed:bg-sage! aria-pressed:text-white">
-            <Icon name="rooms" />
+            className="glass press pointer-events-auto flex h-12 items-center justify-center gap-1.5 rounded-full px-3 text-[14px] font-semibold whitespace-nowrap aria-pressed:bg-sage! aria-pressed:text-white">
+            <Icon name="rooms" size={20} />
+            看全屋
           </button>
         )}
       </div>
@@ -227,7 +228,7 @@ export function TopBar({ time, date, mood, onMood, who, following, onWho, house,
    collaborator entry — no public share link. The two of them can check
    at a glance that they opened the same version (small, under the clock;
    with the date in the phone's settings); bump it on every publish. */
-export const HOME_VERSION = "v72";
+export const HOME_VERSION = "v74";
 export const HOME_UPDATED = "2026-12-29 更新";
 
 export function VersionBadge() {
