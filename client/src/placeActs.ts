@@ -163,11 +163,11 @@ export const ROWS: Record<PlaceId, readonly Row[]> = {
        the bed facing the doctor, 小團 beside her, both reacting. */
     row("ultrasoundResult", "聽B超結果", "醫生面對小鼠小團說B超結果：寶寶健康，心跳有力，兩人開心反應", at(-4.45, -2.35, PI / 2), at(-3.45, -2.2, PI / 2, 0.7, [-4.55, -1.7]),
       does("stand", "cheer", { effects: { hearts: true } }), does("sit", "talk", { effects: { hearts: true } })),
-    row("checkup", "產檢", "產檢室：醫生問診量體重，講寶寶週數和注意事項", at(1.0, -2.99, PI, 0.465), at(0.0, -2.99, PI, 0.465), does("sit", "talk"), does("sit", "talk"), [[1.0, -3.4], [0.0, -3.4]]),
-    row("class", "上課學照顧寶寶", "孕婦教室：老師面對學員出聲講課，教抱寶寶、餵奶、換尿布，其他家長一起學", at(-2.05, 1.74, 0, 0.465), at(-2.95, 1.74, 0, 0.465), does("sit", "talk"), does("sit", "talk"), [[-2.05, 2.14], [-2.95, 2.14]]),
+    row("checkup", "產檢", "產檢室：醫生問診量體重，講寶寶週數和注意事項", at(1.0, -2.82, PI, 0.465), at(0.0, -2.82, PI, 0.465), does("sit", "talk"), does("sit", "talk"), [[1.0, -3.38], [0.0, -3.38]]),
+    row("class", "上課學照顧寶寶", "孕婦教室：老師面對學員出聲講課，教抱寶寶、餵奶、換尿布，其他家長一起學", at(-2.05, 1.74, 0, 0.465), at(-2.95, 1.74, 0, 0.465), does("sit", "talk"), does("sit", "talk"), [[-2.05, 2.32], [-2.95, 2.32]]),
     /* Listening and practising: nodding along, hearts, answering the teacher. */
     row("classPractice", "聽課練習", "小團小鼠聽老師講課，點頭回應，拿娃娃練習抱寶寶", at(-2.05, 1.74, 0, 0.465), at(-2.95, 1.74, 0, 0.465),
-      does("sit", "talk", { effects: { hearts: true } }), does("sit", "cheer", { effects: { hearts: true } }), [[-2.05, 2.14], [-2.95, 2.14]]),
+      does("sit", "talk", { effects: { hearts: true } }), does("sit", "cheer", { effects: { hearts: true } }), [[-2.05, 2.32], [-2.95, 2.32]]),
     row("delivery", "生產", "產房：醫護人員都在，小團握著小鼠的手陪產，寶寶要出生啦", at(3.55, -3.0, PI / 2), at(4.75, -3.0, PI, 0.78, [3.55, -1.8]), does("stand", "talk"), does("sleep")),
     row("nursery", "看寶寶", "嬰兒房：寶寶睡在小床裡，護士在旁邊照顧", at(8.25, -3.35, PI), at(9.15, -3.35, PI), does("stand", "wave"), does("stand", "talk")),
     row("entry", "門口", "到醫院啦", at(-8.45, 4.3, 0.15), at(-7.55, 4.3, -0.15), STAND, does("stand", "wave")),

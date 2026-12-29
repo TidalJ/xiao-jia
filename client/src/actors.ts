@@ -820,7 +820,27 @@ export class PersonActor {
     const from: Point = [this.pos.x, this.pos.z];
     const stand = g.pose === "stand";
     const step = stand && this.steps(g) && !this.occupied(g, others);
-    const target: Point = (stand && !step) || g.pose === "crouch" ? this.standPoint(g, others) : (nav.nearestOpen(g.spot.approach) ?? g.spot.approach);
+    /* Seats are entered from the front, always: the approach point is
+       normalised to the open floor directly in front of the seat
+       (facing direction), never behind or beside the backrest. The
+       aisle in front of a chair is often narrower than a walking
+       body's clearance (chair + table), so nearestOpen used to push
+       people behind the chair and they sat down through its back. */
+    const seatedPose = g.pose === "sit" || g.pose === "lounge" || g.pose === "tuck";
+    let front: Point | null = null;
+    if (seatedPose) {
+      const fx = Math.sin(g.spot.facing), fz = Math.cos(g.spot.facing);
+      const dx = g.spot.approach[0] - g.spot.x, dz = g.spot.approach[1] - g.spot.z;
+      const ahead = dx * fx + dz * fz;
+      const side = Math.abs(dx * fz - dz * fx);
+      front = ahead >= 0.3 && side <= 0.45
+        ? g.spot.approach
+        : [g.spot.x + fx * 0.58, g.spot.z + fz * 0.58];
+      g.spot = { ...g.spot, approach: front };
+    }
+    const target: Point = (stand && !step) || g.pose === "crouch" ? this.standPoint(g, others)
+      : front ? (nav.nearestOpen(front) ?? front)
+      : (nav.nearestOpen(g.spot.approach) ?? g.spot.approach);
     this.aside = (stand || g.pose === "crouch") && !step && Math.hypot(target[0] - g.spot.x, target[1] - g.spot.z) > 0.25;
     this.asideT = 0;
     // a change of mind in the water: out the way they came in, from where they are
@@ -835,6 +855,9 @@ export class PersonActor {
     const path = [...back, ...(this.world.route(nav, back[back.length - 1] ?? from, target) ?? [])];
     if (g.live?.way) for (const [x, , z] of g.live.way) path.push([x, z]);
     if (g.live?.way) this.wet = g.live.way;
+    // final straight step into the aisle in front of the seat, even
+    // where chair/table clearance marks it blocked for through-walking
+    if (front && Math.hypot(front[0] - target[0], front[1] - target[1]) > 0.05) path.push(front);
     if (step) path.push([g.spot.x, g.spot.z]);
     const end = path[path.length - 1] ?? from;
     this.take(end[0], end[1]);
@@ -906,7 +929,13 @@ export class PersonActor {
       return;
     }
     const a = this.anchorFor(g, sofa);
-    a.approach.set(this.pos.x, this.pos.y, this.pos.z);
+    if (g.pose === "sit" || g.pose === "lounge" || g.pose === "tuck") {
+      // turn in front of the seat and back onto it; never slide in
+      // diagonally through a backrest corner
+      a.approach.set(g.spot.approach[0], this.pos.y, g.spot.approach[1]);
+    } else {
+      a.approach.set(this.pos.x, this.pos.y, this.pos.z);
+    }
     this.char.enter(a);
     if (g.live?.stroke) this.char.setPose(g.pose, { stroke: g.live.stroke });
     this.seated = true;
