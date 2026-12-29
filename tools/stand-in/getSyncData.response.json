@@ -1,0 +1,115 @@
+{
+  "_note": "假数据样本：日历/菜谱/游戏全部虚构，无真实个人数据与图片",
+  "events": [
+    {
+      "id": "fake-event-1",
+      "person": "tuan",
+      "title": "示例日程 A",
+      "startAt": 946684800000,
+      "endAt": 946688400000,
+      "allDay": false,
+      "location": "示例地点",
+      "source": "manual"
+    },
+    {
+      "id": "fake-event-2",
+      "person": "shu",
+      "title": "示例日程 B",
+      "startAt": 946771200000,
+      "endAt": null,
+      "allDay": true,
+      "location": "",
+      "source": "manual"
+    }
+  ],
+  "recipes": [
+    {
+      "dayIndex": 0,
+      "dish": "示例菜品 1",
+      "detail": "假数据",
+      "updatedBy": "fixture"
+    },
+    {
+      "dayIndex": 1,
+      "dish": "示例菜品 2",
+      "detail": "假数据",
+      "updatedBy": "fixture"
+    },
+    {
+      "dayIndex": 2,
+      "dish": "示例菜品 3",
+      "detail": "假数据",
+      "updatedBy": "fixture"
+    },
+    {
+      "dayIndex": 3,
+      "dish": "示例菜品 4",
+      "detail": "假数据",
+      "updatedBy": "fixture"
+    },
+    {
+      "dayIndex": 4,
+      "dish": "示例菜品 5",
+      "detail": "假数据",
+      "updatedBy": "fixture"
+    },
+    {
+      "dayIndex": 5,
+      "dish": "示例菜品 6",
+      "detail": "假数据",
+      "updatedBy": "fixture"
+    },
+    {
+      "dayIndex": 6,
+      "dish": "示例菜品 7",
+      "detail": "假数据",
+      "updatedBy": "fixture"
+    }
+  ],
+  "deals": [
+    {
+      "appId": 1000001,
+      "name": "示例双人游戏",
+      "discountPercent": 50,
+      "originalPriceCents": 2995,
+      "finalPriceCents": 1497,
+      "currency": "AUD",
+      "image": null,
+      "imageUrl": "",
+      "storeUrl": "https://example.invalid/app/1000001",
+      "discountExpiration": null,
+      "coop": true,
+      "multiplayer": true
+    }
+  ],
+  "ownedAppIds": [
+    1000002
+  ],
+  "meta": [
+    {
+      "key": "calendar:tuan",
+      "status": "never",
+      "message": "",
+      "syncedAt": null
+    },
+    {
+      "key": "calendar:shu",
+      "status": "never",
+      "message": "",
+      "syncedAt": null
+    },
+    {
+      "key": "recipes",
+      "status": "never",
+      "message": "",
+      "syncedAt": null
+    },
+    {
+      "key": "games",
+      "status": "never",
+      "message": "",
+      "syncedAt": null
+    }
+  ],
+  "viewerPerson": "tuan"
+}
