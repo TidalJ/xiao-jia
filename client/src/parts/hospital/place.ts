@@ -7,6 +7,7 @@
    room and a pharmacy. Medical staff stand at their posts. */
 import * as THREE from "three";
 import { cyl, mat, put, rbox, sph, torus, type Anchor } from "../shared/kit";
+import { buildBaby, type BabyFigure } from "../characters/baby";
 
 const PI = Math.PI;
 const hexMats = new Map<string, THREE.MeshStandardMaterial>();
@@ -74,17 +75,21 @@ function ultrasoundScreen(parent: THREE.Object3D, at: [number, number, number], 
   face.position.z = 0.02; board.add(face);
 }
 
-/** A baby doll / newborn in a blanket: head, body, tiny hat. */
-function babyDoll(parent: THREE.Object3D, at: [number, number, number], ry: number, blanket: string, s = 1): THREE.Group {
-  const g = new THREE.Group(); g.position.set(...at); g.rotation.y = ry; g.scale.setScalar(s); parent.add(g);
-  put(g, rbox(0.34, 0.16, 0.62, 0.07), paint(blanket), { at: [0, 0.08, 0.05] });
-  put(g, sph(0.13, 14, 10), paint("#ffd9b8"), { at: [0, 0.16, -0.32] });
-  put(g, sph(0.135, 14, 8), paint(blanket), { at: [0, 0.2, -0.34], scale: [1, 0.72, 1] }); // hat
-  for (const sd of [-1, 1]) {
-    put(g, sph(0.028, 8, 6), paint("#2e2c34"), { at: [sd * 0.045, 0.17, -0.44], shadow: false });
-    put(g, sph(0.035, 8, 6), paint("#eab6b4"), { at: [sd * 0.085, 0.12, -0.42], shadow: false });
-  }
-  return g;
+/** A newborn with a real face: big lashed eyes, pink cheeks, little
+    arms waving and legs kicking out of the blanket, breathing, and
+    moods that cycle between sleeping, awake and a short cry. Every
+    baby in the hospital (nursery cribs, classroom dolls, the ward
+    crib) is this same complete baby, ticked from placesLive. */
+const hospitalBabies: BabyFigure[] = [];
+let babySeed = 0;
+function babyDoll(parent: THREE.Object3D, at: [number, number, number], ry: number, blanket: string, s = 1): BabyFigure {
+  const baby = buildBaby({ blanket, seed: ++babySeed });
+  baby.group.position.set(...at);
+  baby.group.rotation.y = ry;
+  baby.group.scale.setScalar(s);
+  parent.add(baby.group);
+  hospitalBabies.push(baby);
+  return baby;
 }
 
 export interface HospitalPlace {
@@ -96,6 +101,8 @@ export interface HospitalPlace {
   setTestResult: (result: "none" | "positive" | "negative") => void;
   /** The couple's baby appears in the nursery crib after delivery. */
   setBorn: (born: boolean, blanket: string) => void;
+  /** Babies breathe, wave, kick and change expression. */
+  tick: (t: number) => void;
 }
 
 export function buildHospital(): HospitalPlace {
@@ -162,7 +169,7 @@ export function buildHospital(): HospitalPlace {
   sign(group, "嬰兒房", 0.9, [8.65, 1.72, -0.43], 0, "#fdeef0", "#a03a4a");
   sign(group, "孕婦教室", 1.1, [-2.95, 1.72, 0.43], PI);
   sign(group, "洗手間", 0.9, [2.05, 1.72, 0.43], PI);
-  sign(group, "休息室", 0.9, [5.25, 1.72, 0.43], PI);
+  sign(group, "產後病房", 1.1, [5.25, 1.72, 0.43], PI);
   sign(group, "藥房", 0.9, [8.85, 1.72, 0.43], PI);
 
   /* ---- waiting room: reception, rows of chairs, other patients ---- */
@@ -266,10 +273,10 @@ export function buildHospital(): HospitalPlace {
       put(crib, cyl(0.014, 0.014, 0.42, 6), mat("steel", "metal"), { at: [-0.3 + b * 0.15, 0.95, 0.27] });
     put(crib, rbox(0.78, 0.05, 0.05, 0.01), mat("steel", "metal"), { at: [0, 1.17, 0.27] });
     obstacles.push([x, -4.25, 0.92, 0.72]);
-    if (i !== 1) nurseryBabies.push(babyDoll(group, [x, 0.82, -4.25], 0, i % 2 ? "#a9cbd9" : "#e8a0a8", 0.92));
+    if (i !== 1) nurseryBabies.push(babyDoll(group, [x, 0.8, -4.2], 0, i % 2 ? "#a9cbd9" : "#e8a0a8", 0.92).group);
   });
-  const ownBaby = babyDoll(group, [8.7, 0.82, -4.25], 0, "#e8a0a8", 0.95);
-  ownBaby.visible = false;
+  const ownBaby = babyDoll(group, [8.7, 0.8, -4.2], 0, "#e8a0a8", 0.95);
+  ownBaby.group.visible = false;
   sign(group, "嬰兒房", 1.1, [8.7, 1.9, -4.72], 0, "#fdeef0", "#a03a4a");
   person("nurse", 9.7, -3.1, -PI / 2, "talk");
   plant(7.45, -1.15);
@@ -283,7 +290,7 @@ export function buildHospital(): HospitalPlace {
   put(teachTable, rbox(1.7, 0.07, 0.7, 0.02), mat("oak", "satin"), { at: [0, 0.72, 0] });
   for (const [lx, lz] of [[-0.78, -0.28], [0.78, -0.28], [-0.78, 0.28], [0.78, 0.28]] as const)
     put(teachTable, cyl(0.03, 0.03, 0.72, 8), mat("walnut", "satin"), { at: [lx, 0.36, lz] });
-  babyDoll(group, [-2.85, 0.78, 3.75], PI / 2, "#a9cbd9");
+  babyDoll(group, [-2.85, 0.76, 3.75], 0, "#a9cbd9");
   put(teachTable, cyl(0.05, 0.06, 0.22, 10), paint("#f3d48a"), { at: [0.45, 0.87, 0] }); // milk bottle
   put(teachTable, rbox(0.4, 0.1, 0.32, 0.02), mat("porcelain"), { at: [0.05, 0.81, 0.05] }); // nappies
   obstacles.push([-2.5, 3.75, 1.85, 0.85]);
@@ -302,7 +309,7 @@ export function buildHospital(): HospitalPlace {
     obstacles.push([cx, 2.92, 1.65, 0.75]);
   };
   practiceTable(-4.25); practiceTable(-2.5); practiceTable(-0.75);
-  babyDoll(group, [-2.5, 0.76, 2.92], PI / 2, "#f3d48a");
+  babyDoll(group, [-2.5, 0.74, 2.92], 0, "#f3d48a");
   // other parents learning too (a pregnant mother's bump is part of her
   // own body, in her top's colour — see extras.ts)
   const classSeats: [number, number, boolean][] = [
@@ -314,8 +321,8 @@ export function buildHospital(): HospitalPlace {
     // back clear of the backrest, belly clear of the table
     person(pregnant ? "patient" : "shopper", x, z + 0.04, 0, "talk", 0.465, "sit");
   });
-  babyDoll(group, [-4.25, 0.76, 2.92], PI / 2, "#9db59a", 0.9);
-  babyDoll(group, [-0.75, 0.76, 2.92], PI / 2, "#b9a8d0", 0.9);
+  babyDoll(group, [-4.25, 0.74, 2.92], 0, "#9db59a", 0.9);
+  babyDoll(group, [-0.75, 0.74, 2.92], 0, "#b9a8d0", 0.9);
 
   /* ---- washroom: pregnancy test ---- */
   const sink = new THREE.Group(); sink.position.set(1.35, 0, 4.5); group.add(sink);
@@ -340,15 +347,54 @@ export function buildHospital(): HospitalPlace {
   put(stick, rbox(0.012, 0.012, 0.07, 0.003), paint("#c22a44"), { at: [-0.016, 0.022, -0.06] });
   const stickLine2 = put(stick, rbox(0.012, 0.012, 0.07, 0.003), paint("#c22a44"), { at: [0.016, 0.022, -0.06] });
 
-  /* ---- rest room + pharmacy ---- */
-  const sofa = new THREE.Group(); sofa.position.set(5.25, 0, 4.25); sofa.rotation.y = PI; group.add(sofa);
+  /* ---- postnatal ward: 小鼠 stays one night after delivery,
+     小團 keeps her company on the companion sofa-bed, the baby in
+     the crib beside her, a nurse doing rounds with meals ---- */
+  const wardBed = new THREE.Group(); wardBed.position.set(4.35, 0, 2.35); group.add(wardBed);
+  put(wardBed, rbox(1.0, 0.5, 2.25, 0.05), paint("#a8ccd4"), { at: [0, 0.32, 0] });
+  put(wardBed, rbox(0.95, 0.16, 2.15, 0.06), mat("porcelain", "fabric"), { at: [0, 0.62, 0] });
+  put(wardBed, rbox(0.58, 0.14, 0.42, 0.06), mat("porcelain", "fabric"), { at: [0, 0.73, 0.85] }); // pillow (head end)
+  put(wardBed, rbox(0.97, 0.09, 1.25, 0.03), paint("#f3c9d4"), { at: [0, 0.69, -0.42] }); // pink blanket
+  put(wardBed, rbox(1.0, 0.55, 0.07, 0.03), paint("#7fb3c0"), { at: [0, 0.62, 1.14] }); // headboard
+  for (const sd of [-1, 1]) put(wardBed, rbox(0.05, 0.05, 1.1, 0.02), mat("steel", "metal"), { at: [sd * 0.52, 0.88, -0.2] }); // side rails
+  obstacles.push([4.35, 2.35, 1.2, 2.45]);
+  // bedside cabinet with flowers, water cup and the meal tray
+  const cabinet = new THREE.Group(); cabinet.position.set(3.85, 0, 1.05); group.add(cabinet);
+  put(cabinet, rbox(0.5, 0.72, 0.45, 0.03), paint("#dfe9ec"), { at: [0, 0.36, 0] });
+  put(cabinet, cyl(0.07, 0.05, 0.16, 12), paint("#e8a0a8"), { at: [-0.12, 0.8, 0] }); // vase
+  put(cabinet, sph(0.09, 10, 8), paint("#f2a8bc"), { at: [-0.12, 0.95, 0] });
+  put(cabinet, sph(0.07, 10, 8), paint("#f6c9d4"), { at: [-0.05, 0.9, 0.07] });
+  put(cabinet, cyl(0.045, 0.04, 0.1, 12), mat("porcelain", "gloss"), { at: [0.13, 0.77, 0.08] }); // cup
+  obstacles.push([3.85, 1.05, 0.62, 0.57]);
+  const tray = new THREE.Group(); tray.position.set(4.35, 0.82, 2.95); group.add(tray);
+  put(tray, rbox(0.7, 0.035, 0.45, 0.015), paint("#f6ead6"), { at: [0, 0, 0] });
+  put(tray, cyl(0.11, 0.08, 0.07, 14), mat("porcelain", "gloss"), { at: [-0.16, 0.05, 0] }); // soup bowl
+  put(tray, sph(0.09, 12, 8), paint("#f3d48a"), { at: [0.15, 0.045, 0.02], scale: [1, 0.55, 1] }); // congee / egg
+  sign(group, "母嬰同室 住院一晚", 1.7, [5.25, 1.8, 4.8], PI, "#fdeef0", "#a03a4a");
+  // the baby's crib beside the bed, same complete baby inside
+  const wardCrib = new THREE.Group(); wardCrib.position.set(5.75, 0, 1.75); group.add(wardCrib);
+  put(wardCrib, rbox(0.78, 0.48, 0.62, 0.04), mat("porcelain", "satin"), { at: [0, 0.52, 0] });
+  put(wardCrib, rbox(0.68, 0.1, 0.52, 0.04), paint("#fdeef0"), { at: [0, 0.78, 0] });
+  for (let b = 0; b < 5; b++)
+    put(wardCrib, cyl(0.014, 0.014, 0.42, 6), mat("steel", "metal"), { at: [-0.3 + b * 0.15, 0.95, 0.29] });
+  put(wardCrib, rbox(0.78, 0.05, 0.05, 0.01), mat("steel", "metal"), { at: [0, 1.17, 0.29] });
+  for (const [lx, lz] of [[-0.32, -0.24], [0.32, -0.24], [-0.32, 0.24], [0.32, 0.24]] as const)
+    put(wardCrib, cyl(0.028, 0.028, 0.3, 8), mat("steel", "metal"), { at: [lx, 0.15, lz] });
+  obstacles.push([5.75, 1.75, 0.92, 0.76]);
+  const wardBaby = babyDoll(group, [5.75, 0.8, 1.8], 0, "#e8a0a8", 0.95);
+  wardBaby.group.visible = false;
+  wardBaby.setMood("sleep");
+  // companion sofa-bed where 小團 stays the night
+  const sofa = new THREE.Group(); sofa.position.set(5.6, 0, 4.25); sofa.rotation.y = PI; group.add(sofa);
   put(sofa, rbox(2.0, 0.42, 0.85, 0.09), paint("#a8ccd4"), { at: [0, 0.32, 0] });
   put(sofa, rbox(2.0, 0.55, 0.22, 0.08), paint("#a8ccd4"), { at: [0, 0.62, -0.34] });
   for (const sd of [-1, 1]) put(sofa, rbox(0.24, 0.3, 0.85, 0.08), paint("#7fb3c0"), { at: [sd * 1.0, 0.58, 0] });
-  obstacles.push([5.25, 4.25, 2.3, 1.05]);
-  chair(4.15, 2.6, 2.6, "#e8a0a8"); chair(6.35, 2.6, -2.6, "#e8a0a8");
-  sign(group, "哺乳休息", 1.0, [5.25, 1.8, 4.8], PI, "#fdeef0", "#a03a4a");
-  plant(3.95, 4.4);
+  put(sofa, rbox(0.5, 0.12, 0.34, 0.05), paint("#fdf6ec"), { at: [-0.65, 0.58, 0.05] }); // his pillow
+  put(sofa, rbox(1.15, 0.07, 0.8, 0.03), paint("#bcd2e4"), { at: [0.35, 0.55, 0] }); // his blanket
+  obstacles.push([5.6, 4.25, 2.3, 1.05]);
+  chair(6.55, 2.85, -2.2, "#e8a0a8");
+  person("nurse", 6.6, 1.15, -PI / 2, "talk"); // rounds: checks mother and baby, brings meals
+  plant(3.85, 4.45);
   const pharm = new THREE.Group(); pharm.position.set(8.7, 0, 3.6); group.add(pharm);
   put(pharm, rbox(2.6, 0.08, 0.75, 0.02), mat("porcelain", "satin"), { at: [0, 0.95, 0] });
   put(pharm, rbox(2.45, 0.92, 0.6, 0.03), paint("#7fb3c0"), { at: [0, 0.46, 0] });
@@ -372,10 +418,11 @@ export function buildHospital(): HospitalPlace {
       stickLine2.visible = result === "positive";
     },
     setBorn: (born, blanket) => {
-      ownBaby.visible = born;
-      ownBaby.traverse((o) => {
-        if (o instanceof THREE.Mesh && o.material === paint("#e8a0a8")) o.material = paint(blanket);
-      });
+      ownBaby.group.visible = born;
+      ownBaby.setBlanket(blanket);
+      wardBaby.group.visible = born;
+      wardBaby.setBlanket(blanket);
     },
+    tick: (t) => { for (const b of hospitalBabies) b.tick(t); },
   };
 }
