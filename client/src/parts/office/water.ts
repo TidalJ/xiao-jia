@@ -37,9 +37,9 @@ export function buildWaterDispenser(): Piece {
   };
   const hot = lever(-TAP, "rose"), cold = lever(TAP, "denim");
   // cup under the cold tap; its water is a mover that is stretched upwards
-  const CUP = 0.4665, cup: [number, number][] = [[0.026, 0], [0.036, 0.088], [0.0325, 0.0885], [0.0245, 0.01], [0, 0.0095]];
-  put(g, lathe(cup, 16), own("glass", "glass", { opacity: 0.5 }), { at: [TAP, CUP, SPOUT] });
-  const fill = mover(g, "fill", [TAP, CUP + 0.0105, SPOUT]), wet = own("water", "gloss", { transparent: true, opacity: 0.85, depthWrite: false });
+  const CUP = 0.4665, tray = mover(g, "cup", [TAP, CUP, SPOUT]), cup: [number, number][] = [[0.026, 0], [0.036, 0.088], [0.0325, 0.0885], [0.0245, 0.01], [0, 0.0095]];
+  put(tray, lathe(cup, 16), own("glass", "glass", { opacity: 0.5 }));
+  const fill = mover(tray, "fill", [0, 0.0105, 0]), wet = own("water", "gloss", { transparent: true, opacity: 0.85, depthWrite: false });
   put(fill, lathe([[0.0238, 0], [0.0305, 0.064], [0, 0.064]], 14), wet);
   // paper cups in a tube on the right side
   const tx = W / 2 + 0.037;

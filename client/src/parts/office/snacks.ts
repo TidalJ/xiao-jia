@@ -121,7 +121,8 @@ export function buildSnackCabinet(lining: ColorName = "pine"): Piece {
   finish(g);
 
   return piece("snack-cabinet", g, { label: "公司零食櫃", footprint: [1.2, 0.5], height: 1.7, anchors: [anchor("use", "stand", [0, 0, 0.84], Math.PI, [0, 1.15])] }, (k) => {
-    doors[0]!.rotation.y = -OPEN * swing(part(k, 0, 0.8)); doors[1]!.rotation.y = OPEN * swing(part(k, 0.2, 1));
+    const one = (g.userData as { one?: boolean }).one; // somebody pulls the right door only
+    doors[0]!.rotation.y = one ? 0 : -OPEN * swing(part(k, 0, 0.8)); doors[1]!.rotation.y = OPEN * swing(one ? k : part(k, 0.2, 1));
     const u = swing(part(k, 0.62, 1)); lidA.position.y = s3 + 0.18 + 0.05 * u; lidA.rotation.z = -0.3 * u; lidA.position.x = 0.2 + 0.02 * u;
     lamp.emissiveIntensity = 0.8 + 0.5 * part(k, 0, 0.5); inside.emissiveIntensity = 0.1 + 0.2 * part(k, 0, 0.5);
   });

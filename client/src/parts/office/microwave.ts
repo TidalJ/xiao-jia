@@ -29,15 +29,16 @@ export function buildMicrowave(): Piece {
   put(g, upright(pad(0.044, 0.026, 0.014, 0.0125, 0.005, { n: 3, edgeSeg: 2 })), mat("apricot", "satin"), { at: [px - 0.03, 0.1, pz + 0.004] });
   put(g, upright(pad(0.044, 0.026, 0.014, 0.0125, 0.005, { n: 3, edgeSeg: 2 })), dark, { at: [px + 0.03, 0.1, pz + 0.004] });
 
-  /* turntable with an open lunch box: rice with a plum, greens, half an egg, carrots */
+  /* turntable with an open lunch box (mv-lunch, can be taken out): rice with a plum, greens, half an egg, carrots */
   const tt = mover(g, "turntable", [CX, CY - 0.113, 0.012]);
   put(tt, lathe([[0.03, -0.003], [0.03, 0.004], [0.125, 0.005], [0.135, 0.012], [0.13, 0.013], [0.12, 0.009], [0, 0.009]], 24), mat("glass", "glass"), { shadow: false });
-  put(tt, loft([[0.17, 0.11, 0.03, 0.0105], [0.2, 0.138, 0.04, 0.02], [0.212, 0.15, 0.044, 0.058], [0.207, 0.145, 0.042, 0.063], [0.198, 0.136, 0.038, 0.06], [0.19, 0.128, 0.034, 0.03]], 4, false, true), mat("rose", "satin"));
+  const meal = mover(tt, "lunch");
+  put(meal, loft([[0.17, 0.11, 0.03, 0.0105], [0.2, 0.138, 0.04, 0.02], [0.212, 0.15, 0.044, 0.058], [0.207, 0.145, 0.042, 0.063], [0.198, 0.136, 0.038, 0.06], [0.19, 0.128, 0.034, 0.03]], 4, false, true), mat("rose", "satin"));
   const white = mat("porcelain", "satin");
-  put(tt, sph(1, 14, 8), white, { at: [-0.048, 0.044, 0], scale: [0.044, 0.034, 0.06] }); put(tt, sph(0.013, 9, 7), mat("rose", "satin"), { at: [-0.048, 0.078, 0] });
-  put(tt, pad(0.006, 0.126, 0.034, 0.002, 0.002, { n: 1, edgeSeg: 1 }), mat("rose", "satin"), { at: [0.004, 0.045, 0] });
-  bits(tt, mat("leaf", "matte"), [[0.03, 0.058, -0.04], [0.055, 0.062, -0.046], [0.045, 0.066, -0.022], [0.076, 0.055, -0.03]], [0.019, 0.017, 0.019], 7, 5);
-  put(tt, sph(1, 12, 8), white, { at: [0.05, 0.052, 0.032], scale: [0.034, 0.021, 0.026], rot: [0.3, 0, 0] }); put(tt, sph(0.0145, 9, 6), mat("butter", "satin"), { at: [0.05, 0.0685, 0.039], scale: [1, 0.6, 1], rot: [0.4, 0, 0] });
+  put(meal, sph(1, 14, 8), white, { at: [-0.048, 0.044, 0], scale: [0.044, 0.034, 0.06] }); put(meal, sph(0.013, 9, 7), mat("rose", "satin"), { at: [-0.048, 0.078, 0] });
+  put(meal, pad(0.006, 0.126, 0.034, 0.002, 0.002, { n: 1, edgeSeg: 1 }), mat("rose", "satin"), { at: [0.004, 0.045, 0] });
+  bits(meal, mat("leaf", "matte"), [[0.03, 0.058, -0.04], [0.055, 0.062, -0.046], [0.045, 0.066, -0.022], [0.076, 0.055, -0.03]], [0.019, 0.017, 0.019], 7, 5);
+  put(meal, sph(1, 12, 8), white, { at: [0.05, 0.052, 0.032], scale: [0.034, 0.021, 0.026], rot: [0.3, 0, 0] }); put(meal, sph(0.0145, 9, 6), mat("butter", "satin"), { at: [0.05, 0.0685, 0.039], scale: [1, 0.6, 1], rot: [0.4, 0, 0] });
 
   /* door: a real frame with a window, on a hinge at the left */
   const door = mover(g, "door", [-0.284, CY, FACE + 0.003]), dw = 0.398, dh = 0.296, dx = dw / 2;
@@ -58,9 +59,9 @@ export function buildMicrowave(): Piece {
       if (!on && k > 0.5) { on = true; t0 = t; } else if (on && k < 0.5) { on = false; ding = t; } // the "ding"
       if (t < t0) t0 = t;
       const u = (t - ding) / 1.2, swing = on || u < 0 || u >= 1 ? 0 : u < 0.4 ? back(u / 0.4) : u < 0.6 ? 1 : 1 - ease((u - 0.6) / 0.4);
-      door.rotation.y = -0.78 * swing;
+      door.rotation.y = -0.78 * Math.max(swing, (g.userData as { held?: number }).held ?? 0); // held: somebody has the handle in the hand
       tt.rotation.y += dt * 1.5 * e;
-      const light = Math.max(e, Math.min(1, swing)), flick = 0.97 + Math.sin(t * 31) * 0.03 * e;
+      const light = Math.max(e, Math.min(1, swing), (g.userData as { held?: number }).held ?? 0), flick = 0.97 + Math.sin(t * 31) * 0.03 * e;
       lit.color.lerpColors(creamC, amber, light * 0.55); lit.emissiveIntensity = light * 0.42 * flick; // warm bulb in the chamber
       pane.color.lerpColors(off, warm, light); pane.emissiveIntensity = light * 0.55 * flick; pane.opacity = 0.55 - light * 0.33;
       const left = on ? Math.max(0, 90 - (Math.floor(t - t0) % 90)) : 0;
