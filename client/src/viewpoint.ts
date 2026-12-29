@@ -44,7 +44,7 @@ const kitchen = (r: string | null) => (r === "hall" ? "kitchen" : r);
 
 export function bestYaw(
   people: readonly Subject[], target: THREE.Vector3, lens: Lens, now: number, clearing: Clearing | null,
-  o: { home: boolean; seen: readonly Seen[]; prefer?: number; using: readonly { x: number; z: number }[] },
+  o: { home: boolean; seen: readonly Seen[]; prefer?: number; using: readonly { x: number; z: number }[]; small?: { x: number; z: number } | null },
 ): { yaw: number; cost: number; nowCost: number } {
   const cam = new THREE.Vector3();
   const here = o.home ? roomAt(target.x, target.z) : null;
@@ -68,6 +68,14 @@ export function bestYaw(
       const across = Math.abs((b.x - a.x) * sz - (b.z - a.z) * sx);
       const deep = Math.abs((b.x - a.x) * sx + (b.z - a.z) * sz);
       if (deep > 0.2) cost += Math.max(0, 1 - across / 0.52) * 1.7;
+    }
+    // libie between them: nobody's back in front of her
+    if (o.small) for (const p of people) {
+      const near = (p.x - o.small.x) * sx + (p.z - o.small.z) * sz;
+      const beside = Math.abs((p.x - o.small.x) * sz - (p.z - o.small.z) * sx);
+      if (near > 0.12) cost += Math.max(0, 1 - beside / 0.62) * 2.6;
+      // bent over her, the head hides her from straight in front as well: a little to the side
+      cost += Math.max(0, 1 - Math.abs(turned(yaw - p.facing / DEG)) / 45) * 0.9;
     }
     if (clearing) cost += clearing.cost(view, o.using) * 0.55;
     if (o.home) {

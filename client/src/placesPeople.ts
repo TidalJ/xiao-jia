@@ -1,7 +1,8 @@
-import type * as THREE from "three";
+import * as THREE from "three";
 import { stays } from "./clearing";
 import { buildExtra, type ExtraKind } from "./parts/characters/extras";
-import type { DrinkVariant, Expression, LimbTargets, PersonAction, PersonCharacter, PersonPose } from "./parts/characters/types";
+import { visitors, type CastNow } from "./placesTypes";
+import type { ActionOptions, DrinkVariant, Expression, LimbTargets, PersonAction, PersonCharacter, PersonPose } from "./parts/characters/types";
 
 /* ------------------------------------------------------------------ */
 /* The other people outside: colleagues, shoppers, a doctor. Built one */
@@ -33,10 +34,11 @@ export interface CastMember {
 }
 
 export class Crowd {
-  private readonly people: { p: PersonCharacter; heading: number; owed: number }[] = [];
+  private readonly people: { p: PersonCharacter; m: CastMember; owed: number; saw: number }[] = [];
   private next = 0;
   private wait = 0;
-  constructor(private readonly group: THREE.Group, private readonly cast: CastMember[], private readonly dress: (root: THREE.Object3D) => void, private readonly perFrame = 3) {}
+  constructor(private readonly group: THREE.Group, private readonly cast: CastMember[], private readonly dress: (root: THREE.Object3D) => void,
+    private readonly ox: number, private readonly oz: number, private readonly now?: (i: number, t: number) => CastNow | null, private readonly perFrame = 3) {}
 
   get ready(): boolean {
     return this.people.length === this.cast.length;
@@ -51,7 +53,7 @@ export class Crowd {
     stays(p.root);
     this.dress(p.root);
     this.group.add(p.root);
-    this.people.push({ p, heading: m.facing, owed: 0 });
+    this.people.push({ p, m, owed: 0, saw: 0 });
   }
   /** One more of them; true when nobody is missing. */
   addNext(): boolean {
@@ -61,7 +63,7 @@ export class Crowd {
   dispose(): void {
     for (const { p } of this.people) p.dispose();
   }
-  update(dt: number): void {
+  update(dt: number, t = 0): void {
     if (!this.ready && --this.wait < 0) {
       this.addNext();
       this.wait = 5;
@@ -69,9 +71,55 @@ export class Crowd {
     const n = this.people.length;
     for (let i = 0; i < n; i++) this.people[i]!.owed += dt;
     for (let i = 0; i < Math.min(n, this.perFrame); i++) {
-      const q = this.people[(this.next = (this.next + 1) % n)]!;
-      q.p.update(Math.min(q.owed, 0.2), 0, q.heading);
+      const k = (this.next = (this.next + 1) % n);
+      const q = this.people[k]!;
+      const now = this.now?.(k, t) ?? null;
+      const { p, m } = q;
+      const pose = now?.pose ?? m.pose;
+      if (p.pose !== pose) p.setPose(pose, { surface: pose === "stand" || pose === "crouch" ? 0 : m.y - m.floor });
+      OPTS.at = this.near(now?.hand, HAND);
+      OPTS.intensity = now?.intensity ?? m.intensity;
+      OPTS.drink = now?.drink ?? m.drink;
+      const held = now?.targets;
+      if (held) {
+        GRIPS.handL = held.handL instanceof THREE.Vector3 ? this.near(held.handL, LEFT)! : held.handL;
+        GRIPS.handR = held.handR instanceof THREE.Vector3 ? this.near(held.handR, RIGHT)! : held.handR;
+      }
+      OPTS.targets = held ? GRIPS : m.targets ?? null;
+      p.setAction(now?.action !== undefined ? now.action : m.action ?? null, OPTS);
+      p.setCarry?.(now?.carry ?? null);
+      p.setExpression(now?.face ?? m.expression ?? null);
+      const heading = now?.heading ?? m.facing;
+      p.setLookAt(this.near(now?.look !== undefined ? now.look : this.guest(q, heading, q.owed), LOOK));
+      p.update(Math.min(q.owed, 0.2), 0, heading);
       q.owed = 0;
     }
   }
+  /** World numbers in the place's axes: the people hang on its group. */
+  private near(v: THREE.Vector3 | null | undefined, out: THREE.Vector3): THREE.Vector3 | null {
+    return v ? out.set(v.x - this.ox, v.y, v.z - this.oz) : null;
+  }
+  /** Whoever of the two comes close is looked at for a moment, now and then again. */
+  private guest(q: { p: PersonCharacter; m: CastMember; saw: number }, heading: number, dt: number): THREE.Vector3 | null {
+    if (q.m.pose === "sleep" || q.m.pose === "prone") return null;
+    let best = 2.1;
+    let found: THREE.Vector3 | null = null;
+    for (const v of visitors) {
+      const dx = v.x - this.ox - q.m.x;
+      const dz = v.z - this.oz - q.m.z;
+      const d = Math.hypot(dx, dz);
+      if (d > best || Math.cos(Math.atan2(dx, dz) - heading) < 0.1) continue;
+      best = d;
+      found = v;
+    }
+    q.saw = found ? q.saw + dt : 0;
+    return found && q.saw % 9 < 3.2 ? EYE.set(found.x, found.y + 1.15, found.z) : null;
+  }
 }
+const EYE = new THREE.Vector3();
+const HAND = new THREE.Vector3();
+const LOOK = new THREE.Vector3();
+const LEFT = new THREE.Vector3();
+const RIGHT = new THREE.Vector3();
+const GRIPS: LimbTargets = {};
+const OPTS: ActionOptions = {};

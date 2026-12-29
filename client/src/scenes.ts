@@ -3,7 +3,7 @@ import { PLACE_ACTS } from "./placeActs";
 import type { Point, RoomId } from "./plan";
 import {
   HOME_CAT_SPOTS, HOME_PEOPLE_SPOTS, QUIET_HOME, isSoup,
-  type ActorScene, type CatCare, type CatScene, type CookStep, type GroomMode, type HomePlace, type HomeThings,
+  type ActorScene, type CatCare, type CatScene, type CookStep, type Errand, type GroomMode, type HomePlace, type HomeThings,
   type LaundryStage, type PlaceId, type Scene3D, type ShowerStage, type SpotId, type ToiletStage, type Who,
 } from "./sceneTypes";
 
@@ -34,7 +34,7 @@ export const ACTIVITIES: { id: ActivityId; label: string; say: string }[] = [
   { id: "sofa", label: "沙發耍廢", say: "兩人窩到大沙發上，libie 趴旁邊" },
   { id: "balcony", label: "陽台喝飲品", say: "兩人去陽台坐著看風景" },
   { id: "spa", label: "泡 SPA", say: "兩人一起泡 SPA" },
-  { id: "cat", label: "擼 libie", say: "兩人去休閒室擼 libie" },
+  { id: "cat", label: "擼 libie", say: "兩人走到 libie 身邊摸摸牠" },
   { id: "phone", label: "刷手機", say: "兩人靠在沙發上刷手機" },
   { id: "workout", label: "健身鍛煉", say: "兩人去健身區鍛煉" },
   { id: "wellness", label: "養生套餐", say: "兩人去沙發坐好，選一個養生項目" },
@@ -167,7 +167,7 @@ export const SOLO: Record<SoloId, {
   toilet: { label: "上廁所", say: "去上廁所", ends: 50 },
   shower: { label: "淋浴", say: "去沖個澡", ends: 60 },
   spa: { label: "泡 SPA", say: "一個人泡 SPA" },
-  cat: { label: "擼 libie", say: "去休閒室擼 libie" },
+  cat: { label: "擼 libie", say: "走到 libie 身邊摸摸牠" },
   dumbbell: { label: "舉啞鈴", say: "去舉啞鈴" },
   hoop: { label: "搖呼啦圈", say: "去搖呼啦圈" },
   scale: { label: "站體重秤", say: "站上體重秤", ends: 45 },
@@ -230,10 +230,6 @@ const at = (place: HomePlace, who: Who, action: Act = null, more: More = {}): Ac
 const pair = (place: HomePlace, [tuan, shu]: readonly [Act, Act], more: More = {}, shuMore: More = more) => ({
   tuan: at(place, "tuan", tuan, more), shu: at(place, "shu", shu, shuMore),
 });
-const away = (place: PlaceId, step: string, [tuan, shu]: readonly [Act, Act], more: More = {}) => ({
-  tuan: { spot: `${place}/${step}.tuan`, action: tuan, ...more } as ActorScene,
-  shu: { spot: `${place}/${step}.shu`, action: shu, ...more } as ActorScene,
-});
 const turn = <T,>(list: readonly T[], beat: number): T => list[((beat % list.length) + list.length) % list.length]!;
 
 const NEST: CatScene = { spot: "nest.cat", pose: "curl", action: null };
@@ -247,21 +243,60 @@ const power = (level: 1 | 2 | 3) => ({ 1: 0.8, 2: 1.1, 3: 1.5 })[level];
 const cups = (hour: number): Record<Who, DrinkVariant> =>
   hour >= 17 || hour < 7 ? { tuan: "tea", shu: "milktea" } : { tuan: "coffee", shu: "latte" };
 
+/* ---- what is fetched before it is used ---- */
+
+/** The machine on the drinks cart that makes it. */
+const MACHINE: Record<DrinkVariant, "use-coffee" | "use-kettle" | "use-milktea"> = {
+  coffee: "use-coffee", latte: "use-coffee", tea: "use-kettle", wellness: "use-kettle", milktea: "use-milktea", pearl: "use-milktea",
+};
+/** Makes a cup at the drinks cart and walks on with it. */
+const brew = (drink: DrinkVariant): Errand => ({ spot: `item:drinks-cart.${MACHINE[drink]}`, action: "press", drink, seconds: 3.4, carry: "cup" });
+/** Takes something and walks on with it. */
+const take = (spot: SpotId, carry: Errand["carry"] = undefined, seconds = 1.1, pose?: Errand["pose"]): Errand =>
+  ({ spot, action: "pickUp", seconds, ...(carry !== undefined && { carry }), ...(pose && { pose }) });
+/** Opens it, takes something out. */
+const open = (spot: SpotId, carry: Errand["carry"] = undefined, seconds = 1.5): Errand =>
+  ({ spot, action: "openDoor", seconds, ...(carry !== undefined && { carry }) });
+const lay = (spot: SpotId, seconds = 0.9): Errand => ({ spot, action: "putDown", seconds, carry: null });
+
+const BOOK = take("item:bookshelf.use", "book");
+const REMOTE = take("item:tv-stand.use", null);
+/** One of the two cups on the tray of the sofa table, or on the little table outside. */
+const TRAY_CUP = take("item:coffee-table.serve-back", "cup");
+const TEA_POT = take("item:tea-table-1.serve", "cup", 1.6);
+const TOWEL: Record<Who, Errand> = { tuan: take("item:towel-ladder.use", "towel"), shu: take("item:towel-ladder.use-side", "towel") };
+const PAJAMAS: Record<Who, Errand> = { tuan: open("wardrobe.tuan", null, 1.8), shu: open("wardrobe.shu", null, 1.8) };
+const NIGHT_BOOK: Record<Who, Errand> = { tuan: take("item:bookshelf-master.use", "book"), shu: take("item:bookshelf-master.use-right", "book") };
+const TO_TABLE: Record<Who, Errand> = {
+  tuan: take("stove.tuan", "plate"), shu: { spot: "item:rice-cooker.use", action: "scoopRice", seconds: 2.4, carry: "bowl" },
+};
+const SPORT: Record<Exclude<FitnessMode, "scale">, Record<Who, Errand>> = {
+  dumbbell: { tuan: take("item:dumbbell-rack.use", null), shu: take("item:dumbbell-rack.use-left", null) },
+  hoop: { tuan: take("item:hoop-stand.use", null), shu: take("item:hoop-stand.use", null) },
+};
+const PLATES = take("item:buffet.doors-use", "bowl");
+const EMPTY_BASKET = take("item:dirty-basket.use", "basket");
+const first = (...errands: Errand[]): More => ({ first: errands });
+
 /* Resting together: one does something, the other leans in, answers or
-   does something else; a new pair of actions every minute. */
+   does something else; a new pair of actions every beat. Whoever drinks
+   or reads here has fetched it (the errands stand beside the scenes). */
 type Pairs = readonly (readonly [Act, Act])[];
-type RestId = "sofaTv" | "sofa" | "eat" | "work" | "balcony" | "spa" | "phone" | "tea" | "chair" | "chairBook" | "beach" | "film" | "pool";
+type RestId = "sofaTv" | "sofa" | "eat" | "work" | "balcony" | "spa" | "phone" | "tea" | "chair" | "chairBook" | "wash" | "dry" | "sip" | "beach" | "film" | "pool";
 const REST: Record<RestId, Pairs> = {
-  sofaTv: [["remote", null], ["talk", "talk"], ["drink", null], ["remote", "phone"]],
-  sofa: [["read", "phone"], ["talk", "talk"], ["phone", "read"], [null, "read"]],
+  sofaTv: [["drink", "remote"], ["talk", "talk"], ["drink", null], ["stretch", "talk"], ["talk", "phone"]],
+  sofa: [["drink", "read"], ["talk", "talk"], ["phone", "read"], ["drink", "talk"], ["stretch", "read"]],
   eat: [["eat", "eat"], ["talk", "eat"], ["eat", "talk"]],
-  work: [["type", "type"], ["type", "drink"], ["talk", "type"], ["type", "read"]],
-  balcony: [["drink", "drink"], ["talk", "drink"], ["drink", "talk"], [null, "drink"]],
-  spa: [[null, null], ["talk", null], [null, "talk"]],
+  work: [["type", "type"], ["type", "drink"], ["talk", "type"], ["writeNote", "type"], ["type", "drink"], ["stretch", "talk"]],
+  balcony: [["drink", "drink"], ["talk", "drink"], ["drink", "talk"], ["stretch", "drink"]],
+  spa: [["talk", "scrubBody"], ["stretch", "talk"], ["scrubBody", null], ["talk", "stretch"]],
   phone: [["phone", "phone"], ["phone", "talk"], ["talk", "phone"]],
-  tea: [["drink", "drink"], ["talk", "drink"], ["drink", "talk"]],
+  tea: [["drink", "drink"], ["talk", "drink"], ["drink", "talk"], ["stretch", "drink"]],
   chair: [["phone", "phone"], ["talk", "phone"], ["phone", "talk"]],
-  chairBook: [["read", "read"], ["read", "talk"], ["talk", "read"]],
+  chairBook: [["read", "read"], ["read", "talk"], ["talk", "read"], ["stretch", "read"]],
+  wash: [["talk", "wipe"], ["talk", "talk"], ["stretch", "talk"]],
+  dry: [["talk", "talk"], ["stretch", "talk"], ["talk", "stretch"]],
+  sip: [["drink", "drink"], ["talk", "drink"], ["drink", "talk"]],
   beach: [["phone", "cheer"], ["cheer", "cheer"], ["talk", "wave"]],
   film: [[null, null], ["talk", null], [null, "talk"]],
   pool: [[null, null], ["cheer", "talk"], ["talk", "cheer"]],
@@ -277,23 +312,30 @@ function activityLane(s: Situation): Lane {
     const home = { cat: shu === "sofa" ? ON_SOFA : NEST, things: { desk: tuan === "desk", tv: shu === "sofa" && s.tv } };
     return {
       tuan: tuan === "office"
-        ? { spot: "it/main.tuan", action: turn<Act>(["type", "type", "talk", "drink"], beat), drink: "coffee" }
-        : at("desk", "tuan", turn<Act>(["type", "type", "talk", "drink"], beat), { drink: "coffee" }),
+        ? { spot: "it/main.tuan", action: "type" }
+        : at("desk", "tuan", turn<Act>(["type", "type", "drink", "writeNote", "stretch"], beat), { drink: "coffee", ...first(brew("coffee")) }),
       shu: shu === "clinic"
-        ? { spot: "clinic/main.shu", action: turn<Act>(["type", "type", "phone", "read"], beat) }
-        : at("sofa", "shu", turn<Act>(s.tv ? ["remote", "phone", "drink"] : ["read", "phone", "drink"], beat), { drink: "latte" }),
+        ? { spot: "clinic/main.shu", action: null }
+        : at("sofa", "shu", turn<Act>(s.tv ? ["remote", "drink", "phone"] : ["read", "drink", "read", "phone"], beat),
+          { drink: "latte", ...first(brew("latte"), s.tv ? REMOTE : BOOK) }),
       ...home,
     };
   }
   switch (s.activity) {
     case "sleep":
-      return { ...pair("bed", [null, null], { effects: ZZZ }), cat: { spot: "bed.cat", pose: "curl", action: null }, things: { sleeping: true } };
-    case "cook": {
-      // 小團 keeps the pan moving while 小鼠 cuts the next vegetables, or comes over to taste and chat.
-      const helps = turn([0, 1], beat) === 0;
       return {
-        tuan: at("stove", "tuan", "stir"),
-        shu: helps ? { spot: "board.tuan", action: "chop" } : at("stove", "shu", "talk"),
+        ...pair("bed", [null, null], { effects: ZZZ, ...first(PAJAMAS.tuan) }, { effects: ZZZ, ...first(PAJAMAS.shu) }),
+        cat: { spot: "bed.cat", pose: "curl", action: null }, things: { sleeping: true },
+      };
+    case "cook": {
+      // 小團 keeps the pan moving; 小鼠 cuts the next vegetables, washes some more, or starts the rice and has a chat.
+      const helps: ActorScene = turn<ActorScene>([
+        { spot: "board.tuan", action: "chop" }, { spot: "sink.tuan", action: "washVeg" },
+        at("stove", "shu", "talk", first({ spot: "stove.shu", action: "press", seconds: 1.8 })),
+      ], beat);
+      return {
+        tuan: at("stove", "tuan", "stir", first(open("fridge.tuan", "bowl"))),
+        shu: helps,
         cat: { spot: "kitchen.cat", pose: "sit", action: "watch" },
         things: { cookStep: "stir", dish: s.dish },
       };
@@ -306,72 +348,105 @@ function activityLane(s: Situation): Lane {
         ? [["breakfast", "breakfast"], ["talk", "breakfast"], ["breakfast", "talk"]] as const
         : REST.eat;
       return {
-        ...pair("dining", turn(pairs, beat)), cat: { spot: "dining.cat", pose: "sit", action: "watch" },
+        ...pair("dining", turn(pairs, beat), first(TO_TABLE.tuan, lay("serve.tuan")), first(TO_TABLE.shu)),
+        cat: { spot: "dining.cat", pose: "sit", action: "watch" },
         things: { cookStep: "eat", dish: s.dish },
       };
     }
     case "work":
       return {
-        ...pair("desk", s.gaming ? ["gamepad", "gamepad"] : turn(REST.work, beat), { drink: cup.shu }),
+        ...(s.gaming ? pair("desk", ["gamepad", "gamepad"]) : pair("desk", turn(REST.work, beat), {}, { drink: cup.shu, ...first(brew(cup.shu)) })),
         cat: { spot: "desk.cat", pose: "loaf", action: null }, things: { desk: true },
       };
     case "sofa":
+      return { ...sofaPair(s.tv, beat, cup.tuan), cat: ON_SOFA, things: { tv: s.tv } };
+    case "balcony": // he brings his cup from the kitchen; she waters the plants and takes tea from the pot out there
       return {
-        ...pair("sofa", turn(s.tv ? REST.sofaTv : REST.sofa, beat), { drink: cup.tuan }), cat: ON_SOFA, things: { tv: s.tv },
-      };
-    case "balcony":
-      return {
-        ...pair("balcony", turn(REST.balcony, beat), { drink: cup.tuan }, { drink: cup.shu }),
+        ...pair("balcony", turn(REST.balcony, beat), { drink: cup.tuan, ...first(brew(cup.tuan)) },
+          { drink: "tea", ...first({ spot: "item:planter-2.use", action: "waterPlant", seconds: 3.4 }, TEA_POT) }),
         cat: { spot: "balcony.cat", pose: "sit", action: "watch" },
       };
     case "spa":
-      return { ...pair("spa", turn(REST.spa, beat), { effects: { headTowel: true } }), cat: NEST, things: { spa: true } };
-    case "cat": {
-      const game = turn(["pet", "brush", "wand"] as const, beat);
-      return catLane(game);
-    }
-    case "phone":
-      return { ...pair("sofa", turn(REST.phone, beat)), cat: ON_SOFA };
-    case "workout": {
-      const more: More = { intensity: power(s.intensity), effects: { sweat: s.fitness !== "scale" && s.intensity > 1 } };
       return {
-        ...(s.fitness === "scale" ? pair("scale", ["scale", "cheer"]) : pair(s.fitness, [s.fitness, s.fitness], more)),
-        cat: { spot: "nest.cat", pose: "loaf", action: null },
+        ...pair("spa", turn(REST.spa, beat), { effects: { headTowel: true }, ...first(TOWEL.tuan) }, { effects: { headTowel: true }, ...first(TOWEL.shu) }),
+        cat: NEST, things: { spa: true },
       };
+    case "cat":
+      return catLane(turn(["pet", "brush", "brush", "wand", "wand", "pet"] as const, beat)); // two minutes each, so that things are not fetched all the time
+    case "phone":
+      return { ...pair("sofa", turn(REST.phone, beat), first(take("item:side-table.use", "phone", 0.8)), first(take("item:coffee-table.serve-back", "phone", 0.8))), cat: ON_SOFA };
+    case "workout": {
+      const cat: CatScene = { spot: "nest.cat", pose: "loaf", action: null };
+      if (s.fitness === "scale") return { ...pair("scale", ["scale", turn<Act>(["cheer", "writeNote", "talk"], beat)]), cat };
+      const more: More = { intensity: power(s.intensity), effects: { sweat: s.intensity > 1 } };
+      const get = SPORT[s.fitness];
+      return { ...pair(s.fitness, [s.fitness, s.fitness], { ...more, ...first(get.tuan) }, { ...more, ...first(get.shu) }), cat };
     }
-    case "wellness":
-      return { ...pair("sofa", turn(REST.tea, beat), { drink: "wellness" }), cat: ON_SOFA };
+    case "wellness": // he makes the tea, she sets out the cups
+      return { ...pair("sofa", turn(REST.tea, beat), { drink: "wellness", ...first(brew("wellness")) }, { drink: "wellness", ...first(TRAY_CUP) }), cat: ON_SOFA };
     default: // an activity this version does not know yet: at home on the sofa rather than an empty page
-      return { ...pair("sofa", turn(REST.sofa, beat), { drink: cup.tuan }), cat: ON_SOFA };
+      return { ...sofaPair(false, beat, cup.tuan), cat: ON_SOFA };
   }
 }
 
-/** Looking after libie, for a moment: one does it, the other keeps it company. */
-function catLane(care: CatCare): Lane {
+/** An evening on the sofa: he brings his cup, she the remote or a book. */
+function sofaPair(tv: boolean, beat: number, drink: DrinkVariant): Pick<Lane, "tuan" | "shu"> {
+  return pair("sofa", turn(tv ? REST.sofaTv : REST.sofa, beat), { drink, ...first(brew(drink)) }, first(tv ? REMOTE : BOOK));
+}
+
+/** Both beside libie, wherever she is just now; what they do waits until they have reached her. */
+const withCat = ([tuan, shu]: readonly [Act, Act], more: More = {}, shuMore: More = more) => ({
+  tuan: { spot: "cat.tuan", action: tuan, needs: "cat", ...more } as ActorScene,
+  shu: { spot: "cat.shu", action: shu, needs: "cat", ...shuMore } as ActorScene,
+});
+/** Looking after libie, for a moment. People go to her; only being called makes her come (to where they are: `base`). */
+function catLane(care: CatCare, base?: Lane): Lane {
   const things = { catCare: care };
-  const near = { spot: "catPlay.cat" } as const;
+  /** She stays where she is. */
+  const stays = (action: CatScene["action"], pose?: CatScene["pose"]): CatScene => ({ spot: "here.cat", action, ...(pose && { pose }) });
   switch (care) {
-    case "feed":
-      return { ...pair("catFeed", ["talk", "feedCat"]), cat: { spot: "catFeed.cat", action: "eat" }, things };
+    case "feed": // the food comes out of the low cabinet, she pours it, both look on while libie eats
+      return {
+        tuan: at("catFeed", "tuan", "talk"),
+        shu: at("catFeed", "shu", null, first(
+          { spot: "item:low-unit-lamp.food", pose: "crouch", action: "openDoor", seconds: 1.3, carry: "catFood" },
+          { spot: "item:food-bowls.pour", pose: "crouch", action: "feedCat", seconds: 2.8, carry: null },
+        )),
+        cat: { spot: "catFeed.cat", action: "eat" }, things,
+      };
     case "pet":
-      return { ...pair("catPlay", ["petCat", "petCat"]), cat: { ...near, pose: "side", action: "pet" }, things };
-    case "brush":
-      return { ...pair("catPlay", ["petCat", "brushCat"]), cat: { ...near, pose: "sit", action: "brush" }, things };
+      return { ...withCat(["petCat", "petCat"]), cat: stays("pet"), things };
+    case "brush": // the brush lies in the toy corner
+      return { ...withCat(["petCat", "brushCat"], {}, first(take("item:cat-toys.use", "catBrush", 1, "crouch"))), cat: stays("brush"), things };
     case "wand":
-      return { ...pair("catPlay", ["cheer", "wand"]), cat: { ...near, action: "wand" }, things };
-    case "scoop":
-      return { ...pair("catScoop", ["scoopLitter", "talk"]), cat: { spot: "nest.cat", pose: "sit", action: "watch" }, things };
-    case "come":
-      return { ...pair("sofa", ["wave", "cheer"]), cat: { spot: "catCome.cat", action: "come" }, things };
+      return { ...withCat(["cheer", "wand"], { pose: "stand" }, { pose: "stand", ...first(take("item:cat-toys.use", null, 1, "crouch")) }), cat: stays("wand"), things };
+    case "knead":
+      return { ...withCat(["petCat", "petCat"]), cat: stays("knead"), things };
+    case "scoop": // he digs, she holds the bag open
+      return {
+        tuan: at("catScoop", "tuan", "scoopLitter"),
+        shu: at("catScoop", "shu", "talk", first({ spot: "catScoop.shu", action: null, seconds: 0.2, carry: "bag" })),
+        cat: { spot: "nest.cat", pose: "sit", action: "watch" }, things,
+      };
+    case "come": { // they stay where they are and call
+      const here = base ?? { ...pair("sofa", [null, null]) };
+      if (here.tuan.spot === "bed.tuan" || here.shu.spot === "bed.shu") return { ...here, cat: { spot: "bed.cat", pose: "sit", action: "come" }, things: { ...here.things, ...things } };
+      const calls = (a: ActorScene, action: Act): ActorScene => (a.spot.includes("/") ? a : { ...a, action, needs: undefined });
+      return { ...here, tuan: calls(here.tuan, "callCat"), shu: calls(here.shu, "wave"), cat: { spot: "catCome.cat", action: "come" }, things: { ...here.things, ...things } };
+    }
     case "tunnel":
-      return { ...pair("catPlay", ["cheer", "wave"]), cat: { spot: "catTunnel.cat", action: "tunnel" }, things };
+      return {
+        tuan: { spot: "item:cat-tunnel.watch-front", action: "cheer" }, shu: { spot: "item:cat-tunnel.watch-back", action: "callCat" },
+        cat: { spot: "catTunnel.cat", action: "tunnel" }, things,
+      };
     case "scratch":
-      return { ...pair("catPlay", ["talk", "cheer"]), cat: { spot: "catScratch.cat", action: "scratch" }, things };
+      return {
+        tuan: { spot: "item:scratch-tree.watch-far", action: "talk" }, shu: { spot: "item:scratch-tree.watch-near", action: "cheer" },
+        cat: { spot: "catScratch.cat", action: "scratch" }, things,
+      };
     case "meow":
       // Sitting up, looking at them, little mouth opening on each meow.
       return { ...pair("sofa", ["wave", "cheer"]), cat: { spot: "catCome.cat", pose: "sit", action: "meow" }, things };
-    case "knead":
-      return { ...pair("catPlay", ["petCat", "petCat"]), cat: { ...near, pose: "side", action: "knead" }, things };
   }
 }
 
@@ -387,20 +462,20 @@ function cookLane(step: CookStep, dish: string | null): Lane {
     ? { spot: "dining.cat", pose: "sit", action: "watch" }
     : { spot: "kitchen.cat", pose: "sit", action: "watch" };
   switch (step) {
-    case "wash": // there is room for one at the sink: 小團 washes, 小鼠 keeps him company
-      return { tuan: at("sink", "tuan", "washVeg"), shu: at("sink", "shu", "talk"), cat, things };
-    case "chop": // 小團 has the knife, 小鼠 rinses what is still to be cut
-      return { tuan: at("board", "tuan", "chop"), shu: at("board", "shu", "talk"), cat, things };
-    case "stir":
-      return { tuan: at("stove", "tuan", "stir"), shu: at("stove", "shu", "talk"), cat, things };
+    case "wash": // she takes the vegetables out of the fridge, he washes them, she keeps the worktop dry
+      return { tuan: at("sink", "tuan", "washVeg"), shu: at("sink", "shu", "wipe", first(open("fridge.shu", "bowl"))), cat, things };
+    case "chop": // he has the knife, she holds the plate for what is cut
+      return { tuan: at("board", "tuan", "chop"), shu: at("board", "shu", "serve", first(PLATES)), cat, things };
+    case "stir": // she starts the rice, then leans over to him
+      return { tuan: at("stove", "tuan", "stir"), shu: at("stove", "shu", "talk", first({ spot: "stove.shu", action: "press", seconds: 1.8 })), cat, things };
     case "rice":
-      return { tuan: at("rice", "tuan", "scoopRice"), shu: at("rice", "shu", "serve"), cat, things };
-    case "serve":
-      return { ...pair("serve", ["serve", "serve"]), cat, things };
+      return { tuan: at("rice", "tuan", "scoopRice"), shu: at("rice", "shu", "serve", first(PLATES)), cat, things };
+    case "serve": // the dish and the rice are carried over and put on the table
+      return { ...pair("serve", ["serve", "serve"], first(TO_TABLE.tuan, lay("serve.tuan")), first(take("item:rice-cooker.use", "bowl"), lay("serve.shu"))), cat, things };
     case "eat":
       return { ...pair("dining", ["eat", "eat"]), cat, things };
-    case "dishes":
-      return { ...pair("sink", ["dishes", "dishes"]), cat, things };
+    case "dishes": // both clear the table; he washes, she wipes
+      return { ...pair("sink", ["dishes", "wipe"], first(take("serve.tuan", "plate")), first(take("serve.shu", "bowl"))), cat, things };
   }
 }
 
@@ -409,145 +484,198 @@ function doingLane(doing: Doing, s: Situation): Lane {
   switch (doing.kind) {
     case "cook":
       return cookLane((COOK_STEPS[doing.step] ?? COOK_STEPS[0]!).id, doing.dish?.id.startsWith("recipe-") ? doing.dish.name : doing.dish?.id ?? null);
-    case "tv":
-      return { ...pair("sofa", s.tv ? turn(REST.sofaTv, beat) : ["remote", "talk"], { drink: cups(s.hour).tuan }), cat: ON_SOFA, things: { tv: true } };
+    case "tv": {
+      const drink = cups(s.hour).tuan;
+      return {
+        ...(s.tv ? sofaPair(true, beat, drink) : pair("sofa", ["talk", "remote"], { drink, ...first(brew(drink)) }, first(REMOTE))),
+        cat: ON_SOFA, things: { tv: true },
+      };
+    }
     case "roundSofa":
       return {
-        ...pair("roundSofa", turn(doing.mode === "book" ? REST.chairBook : REST.chair, beat)),
+        ...(doing.mode === "book"
+          ? pair("roundSofa", turn(REST.chairBook, beat), first(NIGHT_BOOK.tuan), first(NIGHT_BOOK.shu))
+          : pair("roundSofa", turn(REST.chair, beat))),
         cat: doing.cat ? { spot: "roundSofa.cat", pose: "loaf", action: null } : NEST,
         things: { roundSofa: doing.fast ? "fast" : "slow" },
       };
-    case "foot":
+    case "foot": { // each brings a basin to the feet
+      const more: More = { effects: { sweat: s.sweating } };
       return {
-        ...pair("footSoak", ["footSoak", "footSoak"], { effects: { sweat: s.sweating } }), cat: ON_SOFA, things: { footSoak: true },
+        ...pair("footSoak", s.soakDone ? ["talk", "talk"] : ["footSoak", "footSoak"],
+          { ...more, ...first(take("item:foot-basin-tuan.use", null, 1, "crouch")) }, { ...more, ...first(take("item:foot-basin-shu.use", null, 1, "crouch")) }),
+        cat: ON_SOFA, things: { footSoak: true },
       };
-    case "guasha": case "acupuncture":
+    }
+    case "guasha": case "acupuncture": case "cupping": {
+      // she fetches what she needs from the tray and stands at the part of the body it is for; at the end she covers him
+      const { cupPart, cupCount, soakDone } = s;
+      const effects: Effects = doing.kind === "guasha" ? { guasha: !soakDone, shaMarks: true, cupPart }
+        : doing.kind === "acupuncture" ? { needles: true, cupPart }
+        : { cupping: !soakDone, cupMarks: soakDone, cupCount, cupPart };
       return {
-        tuan: at("cupping", "tuan", null, {
-          pose: "prone",
-          effects: doing.kind === "guasha"
-            ? { guasha: !s.soakDone, shaMarks: true, cupPart: s.cupPart }
-            : { needles: true, cupPart: s.cupPart },
-        }),
-        shu: at("cupping", "shu", s.soakDone ? "talk" : doing.kind),
+        tuan: at("cupping", "tuan", null, { pose: "prone", effects }),
+        shu: {
+          spot: `item:bed.care-${cupPart}`, action: soakDone ? "tuckIn" : doing.kind === "cupping" ? "applyCupping" : doing.kind,
+          ...first(take("item:cupping-stand.use", "medicine", 1.3)),
+        },
         cat: NEST, things: { cupping: true },
       };
-    case "cupping":
-      return {
-        tuan: at("cupping", "tuan", null, {
-          pose: "prone",
-          effects: { cupping: !s.soakDone, cupMarks: s.soakDone, cupCount: s.cupCount, cupPart: s.cupPart },
-        }),
-        shu: at("cupping", "shu", s.soakDone ? "talk" : "applyCupping"),
-        cat: NEST, things: { cupping: true },
-      };
+    }
     case "groom": {
       const action = GROOM_ACTION[doing.mode];
       return { ...pair("vanity", [action, action], doing.mode === "mask" ? { effects: { mask: true } } : {}), things: { groom: doing.mode } };
     }
     case "toilet":
       switch (doing.stage) {
-        case "sit": return { ...pair("toilet", ["phone", "talk"]), things: { toilet: "sit" } };
+        case "sit": return { ...pair("toilet", ["phone", "talk"], first(open("flush.tuan", null, 0.8)), first(open("flush.shu", null, 0.8))), things: { toilet: "sit" } };
         case "wipe": return { ...pair("toilet", ["tissue", "tissue"]), things: { toilet: "wipe" } };
         case "flush": return { ...pair("flush", ["press", "press"]), things: { toilet: "flush" } };
         case "wash": return { ...pair("vanity", ["washHands", "washHands"]), things: { toilet: "wash", groom: "hands" } };
       }
     // eslint-disable-next-line no-fallthrough
-    case "shower":
-      return doing.stage === "scrub"
-        ? { ...pair("shower", turn<readonly [Act, Act]>([["washHair", "scrubBody"], ["scrubBody", "washHair"]], beat), { effects: { towel: true, foam: true } }), things: { shower: "scrub" } }
-        : { ...pair("towel", doing.stage === "dry" ? ["towelDry", "towelDry"] : ["talk", null], { effects: { towel: true } }), things: { shower: doing.stage } };
-    case "laundry":
-      switch (s.laundry) {
-        case "open": return pair("laundry", ["loadLaundry", "carry"]); // she holds the basket
-        case "washing": return pair("laundry", ["press", "talk"]);
-        case "hanging": return pair("hang", ["hangLaundry", "hangLaundry"]);
-        case "drying":
-        case "collected": return pair("hang", ["talk", null]);
-        default: return pair("laundry", [null, "talk"]);
+    case "shower": {
+      const wrapped: Effects = { towel: true };
+      switch (doing.stage) {
+        case "undress": // the clothes go in the basket, and there is a clean towel for each
+          return {
+            ...pair("towel", ["stretch", "talk"], { effects: wrapped, ...first(lay("item:dirty-basket.use"), TOWEL.tuan) }, { effects: wrapped, ...first(TOWEL.shu) }),
+            things: { shower: "undress" },
+          };
+        case "scrub":
+          return {
+            ...pair("shower", turn<readonly [Act, Act]>([["washHair", "scrubBody"], ["scrubBody", "washHair"]], beat),
+              { effects: { towel: true, foam: true }, ...first(open("item:shower.open", null, 0.8)) }, { effects: { towel: true, foam: true }, ...first({ spot: "towel.shu", action: "talk", seconds: 3.6 }) }), // she goes in after him
+            things: { shower: "scrub" },
+          };
+        case "dry": // dry off in front of the shower; the used towels go in the basket, then a look in the mirror, and her hair
+          return {
+            tuan: {
+              spot: "item:standing-mirror.use", action: "mirror", effects: wrapped,
+              ...first({ spot: "towel.tuan", action: "towelDry", seconds: 3.6, carry: "towel" }, lay("item:dirty-basket.use")),
+            },
+            shu: { spot: "item:dressing-bench.seat-left", action: "towelDry", effects: wrapped, ...first({ spot: "towel.shu", action: "towelDry", seconds: 4.4 }) },
+            things: { shower: "dry" },
+          };
       }
-    case "microwave":
-      return pair("microwave", s.microwaveOn ? [null, "talk"] : ["openDoor", null]);
+    }
+    // eslint-disable-next-line no-fallthrough
+    case "laundry": {
+      const basket = first(EMPTY_BASKET);
+      switch (s.laundry) {
+        case "open": return pair("laundry", ["loadLaundry", "carry"], {}, basket); // she brings the basket and holds it
+        case "washing": return pair("laundry", turn(REST.wash, beat), first({ spot: "laundry.tuan", action: "press", seconds: 1.5 }), {});
+        case "hanging": // the wet things go to the balcony in the basket
+          return pair("hang", ["hangLaundry", "hangLaundry"], first({ spot: "laundry.tuan", action: "loadLaundry", seconds: 2, carry: "basket" }), {});
+        case "drying": return pair("balcony", turn(REST.dry, beat)); // nobody has to stand by while it dries
+        case "collected": // off the rack and into the wardrobes
+          return pair("wardrobe", ["openDoor", "openDoor"], first(take("hang.tuan", "laundry", 1.5)), first(take("hang.shu", "laundry", 1.5)));
+        case "done": return pair("laundry", ["openDoor", "carry"], {}, basket);
+        default: return pair("laundry", ["openDoor", "talk"], {}, basket);
+      }
+    }
+    case "microwave": // what is left over goes from the fridge into the microwave; she has the plates ready
+      return pair("microwave", s.microwaveOn ? ["talk", "talk"] : ["openDoor", "serve"], first(open("fridge.tuan", "bowl")), first(PLATES));
     case "drink": {
       const variant = s.drink?.variant;
-      if (s.drink?.ready) return pair("drinks", ["drink", "drink"], { drink: variant });
+      if (s.drink?.ready) { // the cup in the hand, turned to each other
+        const [tuan, shu] = turn(REST.sip, beat);
+        const his = variant === "milktea" || variant === "pearl" ? "use-kettle" : MACHINE[variant ?? "tea"]; // room for both at the cart
+        return {
+          tuan: { spot: "item:drinks-cart.sip-left", action: tuan, drink: variant, ...first(take(`item:drinks-cart.${his}`, "cup", 0.9)) },
+          shu: { spot: "item:drinks-cart.sip-right", action: shu, drink: variant, ...first(take("item:drinks-cart.use-milktea", "cup", 0.9)) },
+        };
+      }
+      // nothing chosen yet: he looks for cups in the cabinet
+      if (!variant && !s.kettleOn) return { tuan: at("drinks", "tuan", "openDoor"), shu: { spot: "item:drinks-cart.wait-right", action: "talk" } };
       // whoever stands nearer to the machine works it: the milk tea is on her side, coffee and kettle on his
       const hers = variant === "milktea" || variant === "pearl";
-      return pair("drinks", !s.drink && !s.kettleOn ? ["talk", null] : hers ? ["talk", "press"] : ["press", "talk"], { drink: variant ?? "tea" });
+      const machine: ActorScene = { spot: `item:drinks-cart.${MACHINE[variant ?? "tea"]}`, action: "press", drink: variant ?? "tea" };
+      return hers
+        ? { tuan: { spot: "item:drinks-cart.wait-left", action: "talk" }, shu: machine }
+        : { tuan: machine, shu: { spot: "item:drinks-cart.wait-right", action: "talk" } };
     }
     case "snack":
-      if (!doing.got) return pair("fridge", ["openDoor", null]);
-      return { ...pair("dining", [doing.how, doing.how], doing.how === "drink" ? { drink: "milktea" } : {}), cat: { spot: "dining.cat", pose: "sit", action: "watch" } };
-    case "nap":
-      return activityLane({ ...s, activity: "sleep", workday: null });
+      if (!doing.got) return { tuan: at("fridge", "tuan", "openDoor"), shu: at("serve", "shu", "serve", first(take("item:buffet.doors-use", doing.how === "drink" ? "cup" : "bowl"), lay("serve.shu"))) };
+      return {
+        ...pair("dining", [doing.how, doing.how],
+          { ...(doing.how === "drink" && { drink: "milktea" as const }), ...first(open("fridge.tuan", doing.how === "drink" ? "cup" : "plate", 0.7)) },
+          { ...(doing.how === "drink" && { drink: "milktea" as const }), ...first(take("serve.shu", doing.how === "drink" ? "cup" : "bowl", 0.7)) }),
+        cat: { spot: "dining.cat", pose: "sit", action: "watch" },
+      };
+    case "nap": { // just as they are
+      const bed = activityLane({ ...s, activity: "sleep", workday: null });
+      return { ...bed, tuan: { ...bed.tuan, first: undefined }, shu: { ...bed.shu, first: undefined } };
+    }
     case "outing":
       return outingLane(doing.place, doing.step, beat);
   }
 }
 
-/** The further things to do in a place, both of them together. */
-function placeLane(place: PlaceId, step: number): Lane {
-  const { step: name, tuan, shu } = PLACE_ACTS[place][step] ?? PLACE_ACTS[place][0]!;
+/** What there is to do in a place, both of them together. What they do there one after the other is written down with the places. */
+function placeLane(place: PlaceId, name: string, more: More = {}): Lane {
+  const { tuan, shu } = PLACE_ACTS[place].find((a) => a.step === name) ?? PLACE_ACTS[place][0]!;
   return {
-    tuan: { spot: `${place}/${name}.tuan`, ...tuan, action: tuan.action ?? null },
-    shu: { spot: `${place}/${name}.shu`, ...shu, action: shu.action ?? null },
+    tuan: { spot: `${place}/${name}.tuan`, ...more, ...tuan, action: tuan.action ?? null },
+    shu: { spot: `${place}/${name}.shu`, ...more, ...shu, action: shu.action ?? null },
     cat: NEST,
   };
 }
 function outingLane(place: PlaceId, step: number, beat: number): Lane {
-  if (step > 0 && place !== "market" && place !== "gym") return placeLane(place, step);
-  switch (place) {
-    case "it":
-    case "clinic": // one working day: he is at the office, she is at the clinic
-      return {
-        tuan: { spot: "it/main.tuan", action: turn<Act>(["type", "type", "talk", "drink"], beat), drink: "coffee" },
-        shu: { spot: "clinic/main.shu", action: turn<Act>(["type", "type", "phone", "read"], beat) },
-        cat: NEST,
-      };
-    case "market": {
-      if (step >= MARKET_HOME) return pair("fridge", ["carry", "openDoor"]);
-      const acts: (readonly [Act, Act])[] = [["push", "talk"], ["push", "carry"], ["push", "carry"], ["carry", "phone"]];
-      return { ...away("market", (MARKET_STEPS[step] ?? MARKET_STEPS[0]!).label, acts[step] ?? acts[0]!), cat: NEST };
-    }
-    case "gym": {
-      const acts: (readonly [Act, Act])[] = [["treadmill", "treadmill"], ["yoga", "yoga"], ["dumbbell", "dumbbell"], ["spinBike", "spinBike"]];
-      return {
-        ...away("gym", (GYM_STEPS[step] ?? GYM_STEPS[0]!).label, acts[step] ?? acts[0]!, { intensity: 1.1, effects: { sweat: step !== 1 } }),
-        cat: NEST,
-      };
-    }
-    case "tcm": return { ...placeLane("tcm", 0), cat: NEST };
-    case "clothing": return { ...placeLane("clothing", 0), cat: NEST };
-    case "jewelry": return { ...placeLane("jewelry", 0), cat: NEST };
-    case "estate": return { ...placeLane("estate", 0), cat: NEST };
-    case "hospital": return { ...placeLane("hospital", 0), cat: NEST };
-    case "pool": return { ...away("pool", "main", turn(REST.pool, beat), SWIM), cat: NEST };
-    case "travel": return { ...away("travel", "main", turn(REST.beach, beat), SWIM), cat: NEST };
-    case "play": return { ...away("play", "main", turn(REST.film, beat)), cat: NEST };
+  if (place === "market") {
+    // she fills the fridge, he the cabinet next to it, with the shopping bag in his hand
+    if (step >= MARKET_HOME) return { tuan: { spot: "item:kitchen-run.doors2-use", action: "openDoor", ...first(take("item:island.use-tuan", "bag")) }, shu: { spot: "fridge.tuan", action: "openDoor" } };
+    return placeLane(place, (MARKET_STEPS[step] ?? MARKET_STEPS[0]!).label);
   }
+  if (place === "gym") return placeLane(place, (GYM_STEPS[step] ?? GYM_STEPS[0]!).label, { intensity: 1.1, effects: { sweat: step !== 1 } });
+  if (step === 0 && (place === "it" || place === "clinic")) {
+    // one working day: he is at the office, she is at the clinic
+    return {
+      tuan: { spot: "it/main.tuan", action: turn<Act>(["type", "type", "talk", "drink"], beat), drink: "coffee" },
+      shu: { spot: "clinic/main.shu", action: turn<Act>(["type", "type", "phone", "read"], beat) },
+      cat: NEST,
+    };
+  }
+  if (step === 0 && (place === "pool" || place === "travel" || place === "play")) {
+    // resting together at the main spot, a new pair of actions every beat
+    const rest = place === "pool" ? REST.pool : place === "travel" ? REST.beach : REST.film;
+    const [tuan, shu] = turn(rest, beat);
+    const lane = placeLane(place, "main", place === "play" ? {} : SWIM);
+    return { ...lane, tuan: { ...lane.tuan, action: tuan }, shu: { ...lane.shu, action: shu } };
+  }
+  return placeLane(place, (PLACE_ACTS[place][step] ?? PLACE_ACTS[place][0]!).step, step === 0 ? SWIM : {});
 }
 
 /** What one person does while the other goes on with something else. */
 function soloLane(id: SoloId, who: Who, s: Situation): { actor: ActorScene; cat?: CatScene; things?: Partial<HomeThings> } {
   const more: More = { intensity: power(s.intensity) };
   switch (id) {
-    case "sofa": return { actor: at("sofa", who, turn<Act>(s.tv ? ["remote", null, "drink"] : ["read", "drink", null], s.beat), { drink: "tea" }), things: { tv: s.tv } };
-    case "phone": return { actor: at("sofa", who, "phone") };
+    case "sofa": return {
+      actor: at("sofa", who, turn<Act>(s.tv ? ["remote", "drink", "stretch"] : ["read", "drink", "read", "stretch"], s.beat), { drink: "tea", ...first(brew("tea"), s.tv ? REMOTE : BOOK) }),
+      things: { tv: s.tv },
+    };
+    case "phone": return { actor: at("sofa", who, "phone", first(take("item:side-table.use", "phone", 0.8))) };
     // the button says frying, so no soup in the pot
-    case "cook": return { actor: { spot: "stove.tuan", action: "stir" }, things: { cookStep: "stir", dish: isSoup(s.dish) ? "veg" : s.dish } };
-    case "eat": return { actor: at("dining", who, "eat"), things: { cookStep: "eat", dish: s.dish } };
-    case "sleep": return { actor: at("bed", who, null, { effects: ZZZ }), things: { sleeping: true } };
-    case "book": return { actor: at("roundSofa", who, "read"), things: { roundSofa: "slow" } };
+    case "cook": return { actor: { spot: "stove.tuan", action: "stir", ...first(open("fridge.tuan", "bowl")) }, things: { cookStep: "stir", dish: isSoup(s.dish) ? "veg" : s.dish } };
+    case "eat": return { actor: at("dining", who, "eat", first(TO_TABLE.tuan, lay(`serve.${who}`))), things: { cookStep: "eat", dish: s.dish } };
+    case "sleep": return { actor: at("bed", who, null, { effects: ZZZ, ...first(PAJAMAS[who]) }), things: { sleeping: true } };
+    case "book": return { actor: at("roundSofa", who, "read", first(NIGHT_BOOK[who])), things: { roundSofa: "slow" } };
     case "groom": return { actor: at("vanity", who, "brushTeeth"), things: { groom: "brush" } };
-    case "toilet": return { actor: at("toilet", who, "phone"), things: { toilet: "sit" } };
-    case "shower": return { actor: at("shower", who, "washHair", { effects: { towel: true, foam: true } }), things: { shower: "scrub" } };
-    case "spa": return { actor: at("spa", who, null, { effects: { headTowel: true } }), things: { spa: true } };
-    case "cat": return { actor: at("catPlay", who, "petCat"), cat: { spot: "catPlay.cat", pose: "side", action: "pet" }, things: { catCare: "pet" } };
-    case "dumbbell": return { actor: at("dumbbell", who, "dumbbell", more) };
-    case "hoop": return { actor: at("hoop", who, "hoop", more) };
+    case "toilet": return { actor: at("toilet", who, "phone", first(open(`flush.${who}`, null, 0.8))), things: { toilet: "sit" } };
+    case "shower": return {
+      actor: at("shower", who, turn<Act>(["washHair", "scrubBody"], s.beat), { effects: { towel: true, foam: true }, ...first(TOWEL[who], open("item:shower.open", null, 0.8)) }),
+      things: { shower: "scrub" },
+    };
+    case "spa": return { actor: at("spa", who, turn<Act>(["scrubBody", "stretch"], s.beat), { effects: { headTowel: true }, ...first(TOWEL[who]) }), things: { spa: true } };
+    case "cat": return { actor: { spot: `cat.${who}`, action: "petCat", needs: "cat" }, cat: { spot: "here.cat", action: "pet" }, things: { catCare: "pet" } };
+    case "dumbbell": return { actor: at("dumbbell", who, "dumbbell", { ...more, ...first(SPORT.dumbbell[who]) }) };
+    case "hoop": return { actor: at("hoop", who, "hoop", { ...more, ...first(SPORT.hoop[who]) }) };
     case "scale": return { actor: { spot: "scale.tuan", action: "scale" } };
-    case "work": return { actor: at("desk", who, s.gaming ? "gamepad" : "type"), things: { desk: true } };
-    case "balcony": return { actor: at("balcony", who, turn<Act>(["drink", null], s.beat), { drink: cups(s.hour)[who] }) };
+    case "work": return { actor: at("desk", who, s.gaming ? "gamepad" : turn<Act>(["type", "type", "writeNote"], s.beat)), things: { desk: true } };
+    case "balcony": {
+      const drink = cups(s.hour)[who];
+      return { actor: at("balcony", who, turn<Act>(["drink", "stretch"], s.beat), { drink, ...first(brew(drink)) }) };
+    }
   }
 }
 
@@ -556,11 +684,15 @@ const LAUNDRY_STAGE: Record<Situation["laundry"], LaundryStage | null> = {
 };
 /** Actions that need the other one there. */
 const NEEDS_COMPANY: readonly Act[] = ["talk", "cheer", "wave"];
+/** What somebody does instead while the other one is elsewhere. */
+const alone = (a: ActorScene): Act =>
+  a.drink ? "drink" : a.spot.startsWith("toilet.") ? "phone" : /^(stove|sink|laundry|microwave)\./.test(a.spot) ? "wipe" : "stretch";
 
 export function sceneFor(s: Situation): Scene3D {
   /* Everyone starts from what they do together. Whoever does something on
      their own leaves it, and the other one stays exactly as they were. */
-  const shared = s.catCare ? catLane(s.catCare) : s.doing ? doingLane(s.doing, s) : activityLane(s);
+  const base = s.doing ? doingLane(s.doing, s) : activityLane(s);
+  const shared = s.catCare ? catLane(s.catCare, base) : base;
   const actors: Record<Who, ActorScene> = { tuan: shared.tuan, shu: shared.shu };
   let cat = shared.cat ?? NEST;
   const things: HomeThings = { ...QUIET_HOME };
@@ -580,10 +712,13 @@ export function sceneFor(s: Situation): Scene3D {
   for (const who of ["tuan", "shu"] as const) {
     const mate = other(who);
     const apart = Boolean(s.solo[who] || s.solo[mate] || s.walk[mate]);
-    if (apart && NEEDS_COMPANY.includes(actors[who].action ?? null)) actors[who] = { ...actors[who], action: null };
+    // cheering libie on needs nobody else
+    if (apart && NEEDS_COMPANY.includes(actors[who].action ?? null) && !(s.catCare && !s.solo[who] && actors[who].action !== "talk")) {
+      actors[who] = { ...actors[who], action: alone(actors[who]) };
+    }
   }
   // Two people never get the same place.
-  if (actors.tuan.spot === actors.shu.spot) {
+  if (actors.tuan.spot === actors.shu.spot && !actors.tuan.spot.startsWith("item:")) {
     const place = actors.tuan.spot.replace(/\.\w+$/, "");
     actors.tuan = { ...actors.tuan, spot: `${place}.tuan` as SpotId };
     actors.shu = { ...actors.shu, spot: `${place}.shu` as SpotId };
@@ -610,8 +745,14 @@ const PLACE_ROOM: Record<HomePlace, RoomId> = {
   fridge: "kitchen", microwave: "kitchen", drinks: "kitchen", desk: "guest", guestBed: "guest",
   dumbbell: "leisure", hoop: "leisure", scale: "leisure", catPlay: "leisure", catFeed: "leisure", catScoop: "leisure", entry: "hall",
 };
-/** The room of a spot at home, or the place outside; null for a single piece of furniture. */
+/** Rooms of the pieces that scenes send people to. */
+const ITEM_ROOM: Record<string, RoomId> = {
+  bed: "master", "standing-mirror": "wardrobe", "dressing-bench": "wardrobe", "drinks-cart": "kitchen", buffet: "kitchen",
+  "cat-tunnel": "leisure", "scratch-tree": "leisure",
+};
+/** The room of a spot at home, or the place outside; null for beside somebody, and for most single pieces of furniture. */
 export function roomOfSpot(spot: SpotId): RoomId | PlaceId | null {
+  if (spot.startsWith("item:")) return ITEM_ROOM[spot.slice(5, spot.lastIndexOf("."))] ?? null;
   const outside = /^(\w+)\//.exec(spot);
   if (outside) return outside[1] as PlaceId;
   return PLACE_ROOM[spot.replace(/\.\w+$/, "") as HomePlace] ?? null;

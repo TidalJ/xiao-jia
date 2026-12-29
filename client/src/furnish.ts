@@ -5,7 +5,9 @@ import { PLACES, type Place } from "./furnishTable";
 import { wallFaces, wingOf } from "./furnishWalls";
 import type { Anchor, Piece } from "./parts/shared/kit";
 import { BODY_R } from "./nav";
-import { wallRects, type Point, type Rect, type RoomId } from "./plan";
+import { OPENING_PLACES, OPENINGS, wallRects, type HomeOpening, type Point, type Rect, type RoomId } from "./plan";
+import { ACTS, BESIDE, HANDS, MORE, type HandDef, type MoreDef } from "./furnishHands";
+import type { PersonAction } from "./parts/characters/types";
 import type { CatPlace, HomePlace, Who, WorldSpot } from "./sceneTypes";
 
 /* ------------------------------------------------------------------ */
@@ -45,12 +47,20 @@ export interface HomeItem {
   line?: string;
   /** Moves a little by itself while the camera is near. */
   alive?: boolean;
+  /** Plants and small lamps: can be tapped, but nobody needs their name on the screen when passing by. */
+  quiet?: boolean;
 }
 export interface HomeBuild {
   group: THREE.Group;
   items: Record<string, HomeItem>;
-  /** "sofa.tuan", "sofa.cat", …: every name in HOME_PEOPLE_SPOTS / HOME_CAT_SPOTS. */
+  /** "sofa.tuan", "sofa.cat", …: every name in HOME_PEOPLE_SPOTS / HOME_CAT_SPOTS; "item:<piece>.<anchor>"; "door:<id>", "window:<id>". */
   spots: Record<string, WorldSpot>;
+  /** Where the working hand goes at a spot, by what is done there ("*": whatever it is). World numbers. */
+  hands: Record<string, Partial<Record<PersonAction | "*", V3>>>;
+  /** What a hand does at `item:<id>.use` (plants are watered, lamps switched). */
+  acts: Record<string, PersonAction>;
+  /** Doors and windows that can be opened by hand. */
+  openings: readonly HomeOpening[];
   /** All solid rectangles, for walking. */
   obstacles: Rect[];
   /** Objects to raycast for taps; userData.item holds the item id. */
@@ -62,7 +72,7 @@ export interface HomeBuild {
   wallBase: THREE.Group[];
 }
 
-type V3 = [number, number, number];
+export type V3 = [number, number, number];
 /** Turns a point of a piece's own space into the room's directions. */
 const turn = (x: number, z: number, ry: number): Point =>
   [x * Math.cos(ry) + z * Math.sin(ry), z * Math.cos(ry) - x * Math.sin(ry)];
@@ -110,17 +120,20 @@ type SpotDef = readonly [item: string, where: string | V3, change?: Partial<Pick
 }];
 const stand = (x: number, z: number, look: Point): [V3, { pose: "stand"; look: Point }] => [[x, 0, z], { pose: "stand", look }];
 
+/** From the middle of the pillow to the edge of the mattress. */
+const PRONE = 0.18;
 /** For the foot bath they sit at the front of the sofa, so that the feet reach the basins. */
 const SOAK = 0.07;
 const PEOPLE: Record<HomePlace, Record<Who, SpotDef>> = {
   bed: { tuan: ["bed", "lie-tuan"], shu: ["bed", "lie-shu"] },
   bedside: { tuan: ["bed", ...stand(-1.62, 0.45, [-1.62, 2])], shu: ["bed", ...stand(1.62, 0.45, [1.62, 2])] },
-  cupping: { tuan: ["bed", "prone"], shu: ["bed", "stand-side", { dx: 0.02 }] },
+  // he lies near the edge, so that she reaches his back from where she stands
+  cupping: { tuan: ["bed", "prone", { dx: PRONE, approach: [1.62, 0.35] }], shu: ["bed", "care-back"] },
   roundSofa: { tuan: ["round-sofa", "seat-tuan", { pose: "tuck" }], shu: ["round-sofa", "seat-shu", { pose: "tuck" }] },
   wardrobe: { tuan: ["wardrobe-tuan", "use"], shu: ["wardrobe-shu", "use"] },
   vanity: { tuan: ["vanity", "use-tuan"], shu: ["vanity", "use-shu"] },
   toilet: { tuan: ["toilet-tuan", "sit"], shu: ["toilet-shu", "sit"] },
-  flush: { tuan: ["toilet-tuan", "flush"], shu: ["toilet-shu", "flush"] },
+  flush: { tuan: ["toilet-tuan", "lid"], shu: ["toilet-shu", "lid"] },
   shower: { tuan: ["shower", "shower-tuan"], shu: ["shower", "shower-shu"] },
   towel: { tuan: ["shower", "towel-tuan", { face: 0 }], shu: ["shower", "towel-shu", { face: 0 }] },
   spa: { tuan: ["spa-tub", "spa-tuan"], shu: ["spa-tub", "spa-shu"] },
@@ -131,13 +144,14 @@ const PEOPLE: Record<HomePlace, Record<Who, SpotDef>> = {
   balcony: { tuan: ["lounge-1", "seat", { pose: "lounge" }], shu: ["lounge-2", "seat", { pose: "lounge" }] },
   // the dishwasher's door comes down beside the sink: whoever helps stands at its far side
   sink: { tuan: ["kitchen-run", "sink-use"], shu: ["kitchen-run", ...stand(1.27, 0.57, [0.2, 0.1])] },
-  board: { tuan: ["island", "use-tuan"], shu: ["island", "use-shu", { dx: 0.04 }] },
-  stove: { tuan: ["kitchen-run", "stove-use"], shu: ["rice-cooker", "use"] },
-  rice: { tuan: ["rice-cooker", "use"], shu: ["rice-cooker", "use", { dx: -0.66 }] },
+  // whoever helps is half turned to the one who works
+  board: { tuan: ["island", "use-tuan"], shu: ["island", "use-shu", { dx: 0.04, look: [-0.2, 0.12] }] },
+  stove: { tuan: ["kitchen-run", "stove-use"], shu: ["rice-cooker", "use", { look: [-0.42, 0.14] }] },
+  rice: { tuan: ["rice-cooker", "use"], shu: ["rice-cooker", "use", { dx: -0.66, look: [-0.06, 0.12] }] },
   serve: { tuan: ["dining-set", ...stand(0.5, -0.74, [0.2, 0])], shu: ["dining-set", ...stand(0.5, 0.74, [0.2, 0])] },
   dining: { tuan: ["dining-set", "seat-tuan"], shu: ["dining-set", "seat-shu"] },
-  fridge: { tuan: ["fridge", "use", { dx: -0.32 }], shu: ["fridge", "use", { dx: 0.36 }] },
-  microwave: { tuan: ["microwave", "use"], shu: ["microwave", "use", { dx: 0.68, dz: 0.05 }] },
+  fridge: { tuan: ["fridge", "use"], shu: ["fridge", "use", { dx: 0.4, look: [0.08, 0] }] },
+  microwave: { tuan: ["microwave", "use"], shu: ["microwave", "use", { dx: 0.68, dz: 0.03, look: [0.34, 0.1] }] },
   drinks: { tuan: ["drinks-cart", "use-coffee", { dx: -0.33 }], shu: ["drinks-cart", "use-coffee", { dx: 0.33 }] },
   desk: { tuan: ["desk", "sit-tuan"], shu: ["desk", "sit-shu"] },
   guestBed: { tuan: ["guest-bed", "lie", { dx: -0.31, approach: [-1.02, -0.05] }], shu: ["guest-bed", "lie", { dx: 0.31, approach: [1.0, -0.05] }] },
@@ -145,8 +159,9 @@ const PEOPLE: Record<HomePlace, Record<Who, SpotDef>> = {
   hoop: { tuan: ["yoga-mats", "tuan"], shu: ["yoga-mats", "shu"] },
   scale: { tuan: ["scale", "stand", { approach: [-0.1, -0.78] }], shu: ["scale", "beside", { dx: -0.08 }] },
   catPlay: { tuan: ["cushion-tuan", "sit", { pose: "tuck" }], shu: ["cushion-shu", "sit", { pose: "tuck" }] },
-  catFeed: { tuan: ["food-bowls", "person", { pose: "crouch" }], shu: ["food-bowls", ...stand(-0.72, 1.0, [-0.2, 0.3])] },
-  catScoop: { tuan: ["litter-box", "scoop", { pose: "crouch" }], shu: ["litter-box", ...stand(0.7, 0.85, [0, 0.1])] },
+  // both look on while she eats; the food is poured at "item:food-bowls.pour"
+  catFeed: { tuan: ["food-bowls", "watch-left"], shu: ["food-bowls", "watch-right", { pose: "crouch" }] },
+  catScoop: { tuan: ["litter-box", "scoop", { pose: "crouch" }], shu: ["litter-box", [0.7, 0, 0.85], { pose: "stand", look: [0.05, 0.5] }] },
   entry: { tuan: ["doormat", ...stand(-0.33, -0.42, [-0.33, -3])], shu: ["doormat", ...stand(0.33, -0.42, [0.33, -3])] },
 };
 /** Feet of someone sitting on a seat, in front of the hips. */
@@ -189,7 +204,7 @@ function resolve(items: Record<string, HomeItem>, name: string, [id, where, o = 
   const [ax, az] = o.approach ?? (upright && a.at[1] < 0.02 ? [lx, lz] : [a.approach[0] + dx, a.approach[1]]);
   const [bx, bz] = turn(ax, az, it.ry);
   return {
-    x: r3(it.x + wx), y: r3(it.y > 0.6 && upright ? 0 : it.y + a.at[1]), z: r3(it.z + wz),
+    x: r3(it.x + wx), y: r3(it.y > 0.3 && upright ? 0 : it.y + a.at[1]), z: r3(it.z + wz),
     facing: r3(face + it.ry), pose, approach: [r3(it.x + bx), r3(it.z + bz)],
   };
 }
@@ -267,6 +282,8 @@ export function* furnishSteps(): Generator<number, HomeBuild> {
   };
 
   let done = 0;
+  /** Places where one crouches: the anchors only know standing and sitting. */
+  const bent = new Set<string>();
   for (const p of PLACES) {
     yield (done++ / PLACES.length) * 0.8;
     const piece = atRest(p.make());
@@ -283,6 +300,13 @@ export function* furnishSteps(): Generator<number, HomeBuild> {
     piece.userData.item = p.id;
     if (p.still) delete piece.userData.animate;
     const info = piece.userData.piece;
+    const beside = BESIDE[p.id], places: Record<string, MoreDef> = { ...(beside && { use: [...beside, 0, 0] }), ...MORE[p.id] };
+    for (const [name, [ax, az, lx, lz, pose]] of Object.entries(places)) {
+      const own: Anchor = { name, at: [ax, 0, az], facing: Math.atan2(lx - ax, lz - az), pose: "stand", approach: [ax, az] };
+      const old = info.anchors.findIndex((a) => a.name === name);
+      if (old < 0) info.anchors.push(own); else info.anchors[old] = own;
+      if (pose) bent.add(`item:${p.id}.${name}`);
+    }
     if (p.sit) for (const a of info.anchors) a.pose = (p.sit[a.name] ?? a.pose) as Anchor["pose"];
     const home: RoomPiece = {
       piece, known: MOVES[p.id], make: () => atRest(p.make()), loose: p.loose ?? false, still: p.still ?? false,
@@ -295,8 +319,9 @@ export function* furnishSteps(): Generator<number, HomeBuild> {
       list.push(home);
     }
     const it: HomeItem = {
-      id: p.id, piece, room: p.room, x: r3(x), y: r3(y), z: r3(z), ry, label: p.label ?? "", solid: solidOf(p, piece, [x, z], y, ry), bounds: boundsOf(piece),
+      id: p.id, piece, room: p.room, x: r3(x), y: r3(y), z: r3(z), ry, label: p.label ?? (GREEN.test(p.id) ? "盆栽" : beside || SWITCHED.has(p.id) ? "燈" : ""), solid: solidOf(p, piece, [x, z], y, ry), bounds: boundsOf(piece),
       ...(p.opens && { opens: p.opens }), ...(p.line && { line: p.line }), ...(p.alive && { alive: true }),
+      ...((!p.label && (beside || GREEN.test(p.id))) && { quiet: true }),
     };
     items[p.id] = it;
     if (p.shade !== false && it.solid.length) {
@@ -326,6 +351,35 @@ export function* furnishSteps(): Generator<number, HomeBuild> {
   for (const [place, def] of Object.entries(CAT)) spots[`${place}.cat`] = resolve(items, `${place}.cat`, def);
   for (const it of Object.values(items)) {
     for (const a of it.piece.userData.piece.anchors) spots[`item:${it.id}.${a.name}`] = resolve(items, it.id, [it.id, a.name]);
+  }
+  for (const name of bent) spots[name]!.pose = "crouch";
+  for (const [name, { hand: _hand, ...spot }] of Object.entries(OPENING_PLACES)) spots[name] = { ...spot };
+  const hands: HomeBuild["hands"] = {};
+  for (const [name, { hand }] of Object.entries(OPENING_PLACES)) hands[name] = { "*": hand.map(r3) as V3 };
+  for (const [name, by] of Object.entries(HANDS)) {
+    const own: HomeBuild["hands"][string] = (hands[name] = {});
+    for (const [action, [id, hx, hy, hz]] of Object.entries(by) as [PersonAction, HandDef][]) {
+      const it = items[id]!, [wx, wz] = turn(hx, hz, it.ry);
+      own[action] = [r3(it.x + wx), r3(it.y + hy), r3(it.z + wz)];
+    }
+  }
+  // whatever else one stands at: the hand goes to what is right in front
+  for (const it of Object.values(items)) {
+    const { anchors, height } = it.piece.userData.piece, tall = it.y + (it.bounds.max.y - 0);
+    for (const a of anchors) {
+      const name = `item:${it.id}.${a.name}`, s = spots[name]!;
+      if (hands[name] || s.pose !== "stand" || !/use|flush|open/.test(a.name)) continue;
+      const floor = it.y < 0.1, y = GREEN.test(it.id) ? it.y + Math.min(0.7, tall * 0.45) : floor ? Math.min(0.9, height * 0.72) : it.y + 0.12;
+      const near = GREEN.test(it.id) || BESIDE[it.id] || !floor;
+      hands[name] = { "*": near ? [it.x, r3(y), it.z] : [r3(s.x + Math.sin(s.facing) * 0.36), r3(y), r3(s.z + Math.cos(s.facing) * 0.36)] };
+    }
+  }
+  const acts: Record<string, PersonAction> = { ...ACTS };
+  for (const id of Object.keys(items)) if (GREEN.test(id)) acts[id] = "waterPlant"; else if (BESIDE[id] || SWITCHED.has(id) || id === "floor-lamp") acts[id] = "press";
+  // "use" without a place of that name means the first one a person can take
+  for (const it of Object.values(items)) {
+    const first = it.piece.userData.piece.anchors.find((a) => !a.name.startsWith("cat"));
+    if (first && !hands[`item:${it.id}.use`]) hands[`item:${it.id}.use`] = hands[`item:${it.id}.${first.name}`] ?? {};
   }
   // a chair's own way in may be covered by its neighbour: step further out until there is floor
   const obstacles = Object.values(items).flatMap((i) => i.solid);
@@ -358,7 +412,7 @@ export function* furnishSteps(): Generator<number, HomeBuild> {
   const rugs = Object.values(items).filter((i) => /rug/.test(i.id) && !i.y);
   for (const q of shades) q.y = shadeHeight(rugs, q.x, q.z);
   group.add(softShadows(shades));
-  return { group, items, spots, obstacles, tapTargets, onWall, wallBase };
+  return { group, items, spots, hands, acts, openings: OPENINGS, obstacles, tapTargets, onWall, wallBase };
 }
 
 /** Some pieces show their water or steam until they are told once that they are off. */
@@ -419,6 +473,9 @@ function shadeHeight(rugs: readonly HomeItem[], x: number, z: number): number {
   return y;
 }
 const ROUND_RUG = /round|reading|fitting|leisure/;
+
+/** Everything that wants water, and lamps that have their own place to stand. */
+const GREEN = /^(plant-|planter-|balcony-tree|guest-plant-stand)/, SWITCHED = new Set(["reading-lamp", "console-lamp", "guest-nightstand-lamp"]);
 
 const SEEN = new THREE.Box3(), REL = new THREE.Matrix4();
 function boundsOf(piece: Piece): THREE.Box3 {

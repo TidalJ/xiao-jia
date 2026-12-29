@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { cx, Icon } from "./HomeUI";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import type { ApiResponse } from "./api";
 import type { api } from "./api";
@@ -89,9 +90,64 @@ function timeLabel(event: CalendarEvent): string {
 
 /* These pages are shown inside the one sheet, which has the title, the
    close button and the scrolling. */
-const card = "rounded-[14px] bg-tile px-3 py-2.5";
+const card = "rounded-[18px] bg-tile px-3.5 py-2.5";
 const smallButton =
-  "shrink-0 rounded-[14px] bg-sage px-4 text-[13px] font-semibold text-white disabled:opacity-50";
+  "press shrink-0 rounded-full bg-sage px-4 text-[13px] font-semibold text-white disabled:opacity-50";
+
+const quietButton =
+  "press shrink-0 rounded-full bg-white px-4 text-[13px] font-semibold text-sage-deep disabled:opacity-50";
+
+/** The month with a dot for every day that has something on it. */
+function MonthGrid({ events, picked, onPick }: { events: readonly CalendarEvent[]; picked: string | null; onPick: (day: string | null) => void }) {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Adelaide" }).format(new Date());
+  const [year, month] = today.split("-").map(Number) as [number, number, number];
+  const [step, setStep] = useState(0);
+  const first = new Date(Date.UTC(year, month - 1 + step, 1));
+  const lead = (first.getUTCDay() + 6) % 7;
+  const count = new Date(Date.UTC(year, month + step, 0)).getUTCDate();
+  const key = (d: number) => `${first.toISOString().slice(0, 8)}${String(d).padStart(2, "0")}`;
+  const on = new Map<string, Set<"tuan" | "shu">>();
+  for (const e of events) {
+    const k = dayKey(e);
+    if (!on.has(k)) on.set(k, new Set());
+    on.get(k)!.add(e.person);
+  }
+  const turn = "press flex h-11 w-11 items-center justify-center rounded-full active:bg-white";
+  return (
+    <div className="rounded-[18px] bg-tile px-2 pb-2">
+      <div className="flex items-center">
+        <button type="button" aria-label="上個月" onClick={() => setStep(step - 1)} className={turn}><Icon name="prev" size={18} /></button>
+        <p className="flex-1 text-center text-[15px] font-bold">{`${first.getUTCFullYear()} 年 ${first.getUTCMonth() + 1} 月`}</p>
+        <button type="button" aria-label="下個月" onClick={() => setStep(step + 1)} className={turn}><Icon name="next" size={18} /></button>
+      </div>
+      <div className="grid grid-cols-7 text-center">
+        {["一", "二", "三", "四", "五", "六", "日"].map((d) => <span key={d} className="pb-1 text-[12px] font-semibold text-dim">{d}</span>)}
+        {Array.from({ length: lead }, (_, i) => <span key={`x${i}`} />)}
+        {Array.from({ length: count }, (_, i) => {
+          const k = key(i + 1);
+          const who = on.get(k);
+          return (
+            <button
+              key={k}
+              type="button"
+              disabled={!who}
+              aria-label={`${first.getUTCMonth() + 1} 月 ${i + 1} 日${who ? "，有事項" : ""}`}
+              aria-pressed={picked === k}
+              onClick={() => onPick(picked === k ? null : k)}
+              className="group flex h-11 flex-col items-center justify-center"
+            >
+              <span className={cx("flex h-8 w-8 items-center justify-center rounded-full text-[14px] leading-none group-aria-pressed:bg-sage group-aria-pressed:text-white",
+                k === today && "bg-white font-bold text-sage-deep", who && "font-semibold")}>{i + 1}</span>
+              <span aria-hidden="true" className="mt-0.5 flex h-1.5 gap-0.5">
+                {who && [...who].map((p) => <span key={p} className="h-1.5 w-1.5 rounded-full" style={{ background: PERSON_COLOR[p] }} />)}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 /* ---------------- fridge calendar ---------------- */
 
@@ -119,7 +175,9 @@ export function CalendarPanel({
   const [formError, setFormError] = useState("");
   const viewerPerson = data?.viewerPerson ?? null;
   const events = data?.events ?? [];
-  const days = [...new Set(events.map(dayKey))].sort();
+  const [picked, setPicked] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const days = [...new Set(events.map(dayKey))].sort().filter((d) => !picked || d === picked);
 
   const submit = () => {
     if (!viewerPerson) return;
@@ -141,11 +199,12 @@ export function CalendarPanel({
     setWhen("");
     setLocation("");
     setFormError("");
+    setAdding(false);
   };
 
-  return (
-    <>
-      <div className="grid gap-2">
+  const sync = (
+      <div className="mt-4 grid gap-2">
+        <p className="text-[13px] font-semibold text-dim">同步</p>
         {(["shu", "tuan"] as const).map((person) => {
           const overall = metaFor(data?.meta ?? [], `calendar:${person}`);
           const syncing = overall?.status === "syncing";
@@ -166,7 +225,7 @@ export function CalendarPanel({
                   {syncing
                     ? overall.message
                     : staleSync
-                      ? "上次同步未完成，按立即同步再試一次"
+                      ? "上次同步未完成，再按一次同步"
                       : `${syncTimeLabel(overall?.syncedAt)}${overall?.message ? ` · ${overall.message}` : ""}`}
                 </span>
                 {/* Only 小鼠 starts her own calendar sync (it reads her
@@ -235,6 +294,11 @@ export function CalendarPanel({
           );
         })}
       </div>
+  );
+
+  return (
+    <>
+      <MonthGrid events={events} picked={picked} onPick={setPicked} />
 
       <div className="mt-3">
         {!data ? (
@@ -245,7 +309,7 @@ export function CalendarPanel({
             {viewerPerson && (
               <>
                 <br />
-                按上方「立即同步」取得真實日曆，或在下方手動新增一件。
+                按下面的「立即同步」取得真實日曆，或自己加一件。
               </>
             )}
           </p>
@@ -259,7 +323,7 @@ export function CalendarPanel({
                   .map((event) => (
                     <div
                       key={event.id}
-                      className="flex min-h-12 items-center gap-2.5 rounded-[14px] bg-tile py-1.5 pl-3 pr-1.5"
+                      className="flex min-h-[52px] items-center gap-2.5 rounded-[18px] bg-tile py-1 pl-3.5 pr-1"
                     >
                       <span
                         className="shrink-0 rounded-full px-2.5 py-0.5 text-[13px] font-semibold text-white"
@@ -282,7 +346,7 @@ export function CalendarPanel({
                           type="button"
                           aria-label={`刪除事項：${event.title}`}
                           onClick={() => onDelete(event.id)}
-                          className="shrink-0 rounded-[14px] bg-coral-soft px-3.5 text-[13px] font-semibold text-coral"
+                          className="press shrink-0 rounded-full bg-coral-soft px-4 text-[13px] font-semibold text-coral"
                         >
                           刪除
                         </button>
@@ -295,55 +359,51 @@ export function CalendarPanel({
         )}
       </div>
 
-      {viewerPerson && (
+      {viewerPerson && !adding && (
+        <button type="button" onClick={() => setAdding(true)} className="press mt-1 h-11 w-full rounded-full bg-sage-soft text-[14px] font-semibold text-sage-deep">
+          加一件事
+        </button>
+      )}
+      {viewerPerson && adding && (
         <form
-          className="mt-4"
+          className="mt-2 grid gap-2"
           onSubmit={(e) => {
             e.preventDefault();
             submit();
           }}
         >
-          <p className="text-[13px] font-semibold text-dim">
-            {`手動新增一件（${PERSON_LABEL[viewerPerson]}）`}
-          </p>
-          <div className="mt-1.5 grid grid-cols-[1fr_auto] gap-2">
-            <input
-              aria-label="事項名"
-              {...FIELDS.addCalendarEvent.title}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="例如：與小團吃晚飯"
-              className="field min-w-0"
-            />
-            <button
-              type="submit"
-              className="rounded-[14px] bg-sage px-5 text-[14px] font-semibold text-white"
-            >
-              加
-            </button>
-            <input
-              aria-label="日期時間"
-              type="datetime-local"
-              value={when}
-              onChange={(e) => setWhen(e.target.value)}
-              className="field min-w-0"
-            />
-            <input
-              aria-label="地點（可選）"
-              {...FIELDS.addCalendarEvent.location}
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              placeholder="地點（可選）"
-              className="field w-28 min-w-0"
-            />
+          <p className="text-[13px] font-semibold text-dim">{`加一件${PERSON_LABEL[viewerPerson]}的事`}</p>
+          <input
+            aria-label="事項名"
+            {...FIELDS.addCalendarEvent.title}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="例如：與小團吃晚飯"
+            className="field w-full min-w-0"
+          />
+          <input
+            aria-label="日期時間"
+            type="datetime-local"
+            value={when}
+            onChange={(e) => setWhen(e.target.value)}
+            className="field w-full min-w-0"
+          />
+          <input
+            aria-label="地點（可選）"
+            {...FIELDS.addCalendarEvent.location}
+            value={location}
+            onChange={(e) => setLocation(e.target.value)}
+            placeholder="地點（可選）"
+            className="field w-full min-w-0"
+          />
+          {formError && <p role="status" className="text-[13px] text-coral">{formError}</p>}
+          <div className="flex gap-2">
+            <button type="button" onClick={() => { setAdding(false); setFormError(""); }} className="press h-11 flex-1 rounded-full bg-tile text-[14px] font-semibold">取消</button>
+            <button type="submit" className="press h-11 flex-1 rounded-full bg-sage text-[14px] font-semibold text-white">加進日曆</button>
           </div>
-          {formError && (
-            <p role="status" className="mt-1.5 text-[13px] text-coral">
-              {formError}
-            </p>
-          )}
         </form>
       )}
+      {sync}
     </>
   );
 }
@@ -369,58 +429,49 @@ function RecipeRow({
   onSave: (dayIndex: number, dish: string, detail: string) => void;
   onCook: (dish: string, detail: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
   const [dishText, setDishText] = useState(dish);
   const [detailText, setDetailText] = useState(detail);
-  const dirty = dishText !== dish || detailText !== detail;
+  const name = WEEKDAY_LABELS[dayIndex]!;
   return (
-    <div
-      className={`min-w-0 rounded-[14px] p-2.5 ${isToday ? "bg-sage-soft ring-1 ring-sage" : "bg-tile"}`}
-    >
-      <div className="flex items-center gap-2">
-        <span className="w-12 shrink-0 text-[13px] font-semibold">
-          {WEEKDAY_LABELS[dayIndex]}
-          {isToday && <span className="block font-normal text-sage-deep">今日</span>}
-        </span>
-        <input
-          aria-label={`${WEEKDAY_LABELS[dayIndex]}菜名`}
-          {...FIELDS.setRecipeDay.dish}
-          value={dishText}
-          onChange={(e) => setDishText(e.target.value)}
-          placeholder="未安排，填菜名"
-          className="field min-w-0 flex-1 font-semibold"
-        />
-        {dirty ? (
-          <button
-            type="button"
-            aria-label={`保存${WEEKDAY_LABELS[dayIndex]}菜譜`}
-            onClick={() => onSave(dayIndex, dishText.trim(), detailText.trim())}
-            className="shrink-0 rounded-[14px] bg-sage px-4 text-[14px] font-semibold text-white"
-          >
-            保存
-          </button>
-        ) : (
-          dish && (
-            <button
-              type="button"
-              aria-label={`煮${dish}`}
-              onClick={() => onCook(dish, detail)}
-              className="shrink-0 rounded-[14px] bg-sage px-4 text-[14px] font-semibold text-white"
-            >
-              煮這道
-            </button>
-          )
+    <div className={cx("min-w-0 rounded-[18px] py-1 pr-1 pl-3.5", isToday ? "bg-sage-soft" : "bg-tile")}>
+      <div className="flex min-h-11 items-center gap-2">
+        <button type="button" aria-expanded={open} aria-label={`改${name}菜譜`} onClick={() => setOpen(!open)} className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left">
+          <span className={cx("w-[46px] shrink-0 text-[13px] font-semibold", isToday ? "text-sage-deep" : "text-dim")}>{isToday ? "今天" : name.replace("星期", "週")}</span>
+          <span className="min-w-0 flex-1">
+            <span className={cx("block truncate text-[15px]", dish ? "font-semibold" : "text-dim")}>{dish || "還沒安排"}</span>
+            {detail && !open && <span className="block truncate text-[13px] text-dim">{detail}</span>}
+          </span>
+          <span className="shrink-0 px-1 text-[13px] font-semibold text-sage-deep">{open ? "收起" : "改"}</span>
+        </button>
+        {dish && !open && (
+          <button type="button" aria-label={`煮${dish}`} onClick={() => onCook(dish, detail)} className={isToday ? smallButton : quietButton}>煮這道</button>
         )}
       </div>
-      <input
-        aria-label={`${WEEKDAY_LABELS[dayIndex]}食材做法`}
-        {...FIELDS.setRecipeDay.detail}
-        value={detailText}
-        onChange={(e) => setDetailText(e.target.value)}
-        placeholder="食材 / 做法 / 備註（可選）"
-        className="field mt-2 w-full"
-      />
-      {updatedBy && !dirty && (
-        <p className="mt-1.5 text-[13px] text-dim">{`${updatedBy} 更新`}</p>
+      {open && (
+        <div className="grid gap-2 pt-1 pr-2.5 pb-2.5">
+          <input
+            aria-label={`${name}菜名`}
+            {...FIELDS.setRecipeDay.dish}
+            value={dishText}
+            onChange={(e) => setDishText(e.target.value)}
+            placeholder="菜名"
+            className="field w-full font-semibold"
+          />
+          <input
+            aria-label={`${name}食材做法`}
+            {...FIELDS.setRecipeDay.detail}
+            value={detailText}
+            onChange={(e) => setDetailText(e.target.value)}
+            placeholder="食材、做法、備註（可選）"
+            className="field w-full"
+          />
+          <div className="flex items-center gap-2">
+            <p className="min-w-0 flex-1 truncate text-[13px] text-dim">{updatedBy && `${updatedBy} 更新`}</p>
+            <button type="button" aria-label={`保存${name}菜譜`} disabled={dishText === dish && detailText === detail}
+              onClick={() => onSave(dayIndex, dishText.trim(), detailText.trim())} className={smallButton}>保存</button>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -455,7 +506,7 @@ export function RecipesPanel({
           {recipesSyncing
             ? meta.message
             : meta?.status === "stale"
-              ? "上次同步未完成，按同步菜譜空間再試一次"
+              ? "上次同步未完成，再按一次同步"
               : `${syncTimeLabel(meta?.syncedAt)}${meta?.message ? ` · ${meta.message}` : ""}`}
         </p>
         <button
@@ -463,14 +514,14 @@ export function RecipesPanel({
           aria-label="同步 小團 一周菜譜"
           disabled={refreshing || recipesSyncing}
           onClick={onRefresh}
-          className={smallButton}
+          className="press shrink-0 rounded-full bg-sage-soft px-4 text-[13px] font-semibold text-sage-deep disabled:opacity-50"
         >
           {recipesSyncing || refreshing ? "同步中…" : "同步菜譜空間"}
         </button>
       </div>
       {!hasAny && (
         <p className={`mt-2 text-[13px] text-dim ${card}`}>
-          菜譜尚未同步進來：按「同步菜譜空間」取得 小團 的一周菜譜，或直接在下方填寫，兩個人都看得到、改得到。
+          還沒有菜譜。按「同步菜譜空間」取得小團的一周菜譜，或點下面的一天自己填，兩個人都看得到、改得到。
         </p>
       )}
       <div className="mt-2 grid gap-2">
@@ -636,7 +687,7 @@ export function GameDealsPanel({
       ) : (
         <div className="mt-2 grid grid-cols-2 gap-2">
           {deals.map((deal) => (
-            <div key={deal.appId} className="flex flex-col overflow-hidden rounded-[14px] bg-tile">
+            <div key={deal.appId} className="flex flex-col overflow-hidden rounded-[18px] bg-tile">
             <a
               href={deal.storeUrl}
               target="_blank"
@@ -715,7 +766,7 @@ export function GameDealsPanel({
             type="button"
             aria-label="還原全部已擁有遊戲"
             onClick={() => data?.ownedAppIds.forEach((appId) => onMarkOwned(appId, false))}
-            className="rounded-[14px] bg-tile px-4 text-[13px] font-semibold text-ink"
+            className="press rounded-full bg-tile px-4 text-[13px] font-semibold text-ink"
           >
             全部還原
           </button>

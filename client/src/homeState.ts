@@ -2,7 +2,8 @@ import * as THREE from "three";
 import type { HomeBuild, HomeItem } from "./furnish";
 import { createScreens, drawDishTag, makeSheet, type PcMode, type ScreensInput, type Sheet } from "./screens";
 import { sizzle } from "./parts/effects/effects";
-import { isSoup, type GroomMode, type HomePlace, type Scene3D, type Who } from "./sceneTypes";
+import type { DrinkVariant, Held, PersonAction } from "./parts/characters/types";
+import { isSoup, type HomePlace, type Scene3D, type Using, type Who } from "./sceneTypes";
 
 /* ------------------------------------------------------------------ */
 /* Brings the placed pieces to life: water, fire, steam, doors, lamps, */
@@ -19,6 +20,8 @@ export interface HomeStateInput {
   arrived: { tuan: boolean; shu: boolean; cat: boolean };
   /** The piece or place each was sent to by a tap and has reached ("item:shoe-cabinet.use", "fridge.tuan"). */
   visiting: { tuan: string | null; shu: string | null };
+  /** What each does at this very moment, errands included. Doors, taps and machines follow the hand. Without it `arrived` and `visiting` have to do. */
+  using?: { tuan: Using | null; shu: Using | null };
   night: boolean;
   tvFilm: number;
   tvPlaying: boolean;
@@ -33,8 +36,8 @@ export interface HomeStateInput {
 export interface HomeState {
   /** Every frame. */
   update(dt: number, t: number, input: HomeStateInput): void;
-  /** Tap on a piece (item id, or a game label such as "水槽水龍頭"): opens a door, drawer or lid, which shuts by itself
-      after about five seconds. Returns the line to show, or null. */
+  /** Opens or switches a piece at once (item id, or a game label such as "水槽水龍頭"); doors, drawers and lids shut by themselves
+      after about five seconds. Returns the line to show, or null. Whoever is sent to a piece needs no tap(): it follows their hand. */
   tap(itemId: string): string | null;
   /** Turn of the round chair in radians: people sitting on it turn with it. */
   roundSofaAngle(): number;
@@ -65,7 +68,7 @@ const smooth = (v: number) => v * v * (3 - 2 * v);
 const nothing: Act = () => undefined;
 const TAP_SECONDS = 5;
 /** Their doors would open into the legs of whoever stands there. */
-const DOOR_IN_THE_WAY = new Set(["kitchen-run", "island", "island-2", "vanity", "dirty-basket"]);
+const DOOR_IN_THE_WAY = new Set(["kitchen-run", "vanity", "dirty-basket"]);
 
 /** Something that goes on and off. Eases towards its goal; the piece is called only while it changes (or runs, `loops`). */
 class Switch {
@@ -99,7 +102,7 @@ const WHO: readonly Who[] = ["tuan", "shu"];
 const AT = {
   bed: pair("bed"), guestBed: pair("guestBed"), cupping: pair("cupping"), roundSofa: pair("roundSofa"), wardrobe: pair("wardrobe"),
   vanity: pair("vanity"), toilet: pair("toilet"), flush: pair("flush"), shower: pair("shower"), towel: pair("towel"), spa: pair("spa"),
-  laundry: pair("laundry"), hang: pair("hang"), sofa: pair("sofa"), footSoak: pair("footSoak"), sink: pair("sink"), board: pair("board"),
+  laundry: pair("laundry"), hang: pair("hang"), desk: pair("desk"), sofa: pair("sofa"), footSoak: pair("footSoak"), sink: pair("sink"), board: pair("board"),
   stove: pair("stove"), rice: pair("rice"), serve: pair("serve"), dining: pair("dining"), fridge: pair("fridge"),
   microwave: pair("microwave"), catFeed: pair("catFeed"), catScoop: pair("catScoop"), catPlay: pair("catPlay"),
 } as const;
@@ -108,11 +111,19 @@ const DISH_NAME: Record<string, string> = { "tomato-egg": "番茄炒蛋", "brais
 const SPIN = { slow: 0.38, fast: 1.5 } as const;
 
 /** How far the tap over a basin is open. Brushing teeth only needs a rinse now and then. */
-function basinWater(mode: GroomMode | null, washing: boolean, t: number): number {
-  if (washing || mode === "wash" || mode === "hands") return 1;
-  if (mode === "brush") return t % 7 < 2.2 ? 0.8 : 0;
+function basinWater(action: PersonAction | null, t: number): number {
+  if (action === "washHands" || action === "washFace") return 1;
+  if (action === "brushTeeth") return t % 7 < 2.2 ? 0.8 : 0;
   return 0;
 }
+/** What the drinks cart calls each cup. */
+const CUP_KIND: Record<DrinkVariant, string> = {
+  coffee: "coffee-americano", latte: "coffee-latte", milktea: "milktea", pearl: "milktea-pearl", tea: "tea", wellness: "wellness-tea",
+};
+/** Pressing at these switches the lamp on them. */
+const LAMP_OF: Record<string, string> = { "nightstand-l": "bed-lamp-l", "nightstand-r": "bed-lamp-r" };
+/** Acts of a hand that opens something, takes something out or puts something in. */
+const REACHES = new Set<PersonAction>(["openDoor", "pickUp", "putDown", "loadLaundry", "tuckIn"]);
 
 /** Lines for things that have no moving part. */
 const LINES: Record<string, string> = {
@@ -193,9 +204,11 @@ export function createHomeState(home: HomeBuild): HomeState {
     fire(Math.min(k, 0.45), t);
     for (let i = 0; i < rings.length; i++) rings[i]!.flame(rings[i]!.under === inUse ? k : 0, t);
   }), 0.5, 0.4, RUNS);
-  const cabinets = make(run["廚房櫃子"], 0.6, 0.6);
+  /** Each cabinet by itself, by the place in front of it ("kitchen-run.doors2-use"). */
+  const cabinets: Record<string, Switch> = {};
+  for (const id of ["kitchen-run", "buffet"]) for (const [name, act] of Object.entries((data(id) as Loose & { cabinets?: Record<string, Act> }).cabinets ?? {})) cabinets[`${id}.${name}`] = make(act, 0.6, 0.6);
   const islandDoors = ["island", "island-2"].map((id) => make(data(id).acts?.["廚房櫃子"] ?? data(id).animate, 0.6, 0.6));
-  onTap(["kitchen-run", "island", "island-2", "廚房櫃子"], [cabinets, ...islandDoors], "櫥櫃門全打開，餐具在裡面", "櫥櫃門關上了");
+  onTap(["kitchen-run", "island", "island-2", "廚房櫃子"], [...Object.entries(cabinets).flatMap(([name, s]) => (name.startsWith("kitchen-run") ? [s] : [])), ...islandDoors], "櫥櫃門打開，餐具在裡面", "櫥櫃門關上了");
   onTap(["水槽水龍頭"], [faucet], "水龍頭出水了", "水龍頭關了");
   onTap(["洗菜"], [washVeg, faucet], "洗菜啦，青菜沖乾淨", "菜洗好瀝水");
   onTap(["洗碗"], [washDish, faucet], "水槽洗碗，泡沫多多", "碗洗乾淨瀝水");
@@ -257,7 +270,8 @@ export function createHomeState(home: HomeBuild): HomeState {
   onTap(["燒水器"], [kettle], "燒水器開始燒水，指示燈亮了", "燒水器關了");
   onTap(["咖啡機"], [make(drinks.acts?.["咖啡機"], 3.2, 0.5, LONG)], "泡咖啡", "咖啡好了");
   onTap(["奶茶站"], [make(drinks.acts?.["奶茶站"], 0.6, 0.6, RUNS)], "做奶茶", "奶茶好了");
-  onTap(["drinks-cart", "茶水櫃門"], [make(drinks.acts?.["茶水櫃門"], 0.6, 0.6)], "茶水櫃打開，杯子排排站", "茶水櫃關上了");
+  const cupDoors = make(drinks.acts?.["茶水櫃門"], 0.6, 0.6);
+  onTap(["drinks-cart", "茶水櫃門"], [cupDoors], "茶水櫃打開，杯子排排站", "茶水櫃關上了");
 
   /* ================= bathroom ================= */
   const vanity = data("vanity");
@@ -271,6 +285,7 @@ export function createHomeState(home: HomeBuild): HomeState {
   const mirror = make(data("vanity-mirror").animate, 0.5, 0.8);
   onTap(["vanity-mirror", "衛浴鏡子"], [mirror], "鏡子裡照到小團小鼠，洗漱護膚都在這裡", "鏡燈調暗了");
 
+  const bowls: Record<string, { lid: Switch; flush: Switch }> = {};
   /** Both kinds of toilet: lid 0 shut .. 1 open, whatever the piece itself counts. */
   const toilet = (id: string) => {
     const u = data(id);
@@ -279,7 +294,8 @@ export function createHomeState(home: HomeBuild): HomeState {
     const lid = make(lidE ? (k) => lidE(1 - k) : lidP ? (k) => lidP(k) : undefined, 0.5, 0.7);
     const flush = make((part(id, "flush") as Act | undefined) ?? u.animate, 0.35, 0.6, RUNS);
     onTap(id === "guest-toilet" ? [id] : [id, "馬桶沖水"], [lid, flush], "沖水啦", "沖好了", 3.6);
-    return { lid, flush };
+    bowls[id] = { lid, flush };
+    return bowls[id]!;
   };
   const toilets: Record<Who, { lid: Switch; flush: Switch }> = { tuan: toilet("toilet-tuan"), shu: toilet("toilet-shu") };
   toilet("guest-toilet");
@@ -345,12 +361,14 @@ export function createHomeState(home: HomeBuild): HomeState {
 
   /* ================= living room, hall, guest ================= */
   const led = make(data("tv-stand").acts?.["客廳電視"], 0.3, 0.3);
-  onTap(["電視櫃門"], [make(data("tv-stand").acts?.["電視櫃門"], 0.6, 0.6)], "電視櫃打開了", "電視櫃關上了");
+  const tvDoors = make(data("tv-stand").acts?.["電視櫃門"], 0.6, 0.6);
+  onTap(["電視櫃門"], [tvDoors], "電視櫃打開了", "電視櫃關上了");
   onTap(["shoe-cabinet", "鞋櫃"], [make(data("shoe-cabinet").animate, 0.6, 0.6)], "鞋櫃打開，鞋子排排站", "鞋櫃關上了");
   onTap(["leisure-shelf", "休閒室書櫃"], [make(data("leisure-shelf").animate, 0.45, 0.45)], "抽出一本書", "書放回去了");
   onTap(["guest-wardrobe", "客房衣櫃"], [make(data("guest-wardrobe").animate, 0.7, 0.7)], "客房衣櫃打開，衣物整齊", "客房衣櫃關上了");
   onTap(["guest-shower", "淋浴"], [make(data("guest-shower").animate, 0.4, 0.4, RUNS)], "淋浴出水了", "淋浴關了");
-  onTap(["guest-vanity"], [make(data("guest-vanity").animate, 0.35, 0.3, RUNS)], "水龍頭出水了", "水龍頭關了");
+  const guestTap = make(data("guest-vanity").animate, 0.35, 0.3, RUNS);
+  onTap(["guest-vanity"], [guestTap], "水龍頭出水了", "水龍頭關了");
 
   /* ---- dressers, towel cabinets, the dressing island: the furniture table says what may be opened ---- */
   for (const it of Object.values(items)) if (it.opens) onTap([it.id], [make(it.piece.userData.animate, 0.6, 0.55)], ...it.opens);
@@ -464,16 +482,62 @@ export function createHomeState(home: HomeBuild): HomeState {
   /** Still on the way to this place. */
   const walking = (w: Who, place: Pair) => at(w, place) && !cur.arrived[w] && !cur.scene.walk?.[w];
   const coming = (place: Pair) => walking("tuan", place) || walking("shu", place);
-  const doing = (w: Who, action: string) => settled(w) && cur.scene[w].action === action;
 
-  const visited: Record<Who, string | null> = { tuan: null, shu: null };
+  /* ---- the hand ---- */
+  interface Use { key: string; /** Piece or place ("fridge" for "fridge.tuan" and "item:fridge.use"). */ id: string; /** Rest of the name. */ name: string; action: PersonAction | null; carry: Held | null; /** Seconds of this act. */ t: number }
+  const use: Record<Who, Use> = {
+    tuan: { key: "", id: "", name: "", action: null, carry: null, t: 0 }, shu: { key: "", id: "", name: "", action: null, carry: null, t: 0 },
+  };
+  const readHands = (dt: number) => {
+    for (const w of WHO) {
+      const u = use[w];
+      let key = "", action: PersonAction | null = null, carry: Held | null = null;
+      if (cur.using) {
+        const now = cur.using[w];
+        if (now) { key = now.key; action = now.action; carry = now.carry; }
+      } else if (cur.visiting[w]) { key = cur.visiting[w]!; action = "openDoor"; }
+      else if (settled(w)) { key = cur.scene[w].spot; action = cur.scene[w].action ?? null; }
+      if (key !== u.key) {
+        const from = key.startsWith("item:") ? 5 : 0, dot = key.indexOf(".", from);
+        u.key = key;
+        u.id = dot < 0 ? key.slice(from) : key.slice(from, dot);
+        u.name = dot < 0 ? "" : key.slice(dot + 1);
+        u.t = 0;
+      } else if (action !== u.action) u.t = 0;
+      else u.t += dt;
+      u.action = action;
+      u.carry = carry;
+    }
+  };
+  /** Who does this at that piece or place just now. */
+  const by = (id: string, action: PersonAction): Who | null =>
+    use.tuan.id === id && use.tuan.action === action ? "tuan" : use.shu.id === id && use.shu.action === action ? "shu" : null;
+  /** Somebody reaches into it. */
+  const reached = (id: string): boolean => {
+    for (const w of WHO) if (use[w].id === id && use[w].action !== null && REACHES.has(use[w].action!)) return true;
+    return false;
+  };
+  /** It stands on somebody's way to what they are going to do. */
+  const planned = (place: string): boolean => {
+    for (const w of WHO) if (cur.scene[w].first?.some((e) => e.spot.startsWith(place))) return true;
+    return false;
+  };
+
+  const seen: Record<Who, string> = { tuan: "", shu: "" };
   const opened: Record<Who, Tap | null> = { tuan: null, shu: null };
+  const switched: Record<Who, boolean> = { tuan: false, shu: false };
   let lastStep: string | null = null;
   let lastDish = "";
   let tagName = "";
   let loadT = 0;
-  let riceT = 0, fridgeT = 0, microT = 0, microOut = 0, flushT = 0, dryT = 0, openT = 0, hangT = 0;
+  let riceT = 0, fridgeT = 0, microT = 0, microOut = 0, dryT = 0, openT = 0, hangT = 0;
   let drinkKind: string | null = null, drinkPhase = 0;
+  let boardDish: string | null | undefined, riceOn = false;
+  let brewT = 0, brewer: Who | null = null;
+  const lidUp: Record<Who, boolean> = { tuan: false, shu: false };
+  let showerHeld = false, pressed = false, washT = 0, takeT = 0;
+  const fetched: Record<Who, boolean> = { tuan: false, shu: false };
+  const taken: Record<Who, boolean> = { tuan: false, shu: false };
 
   const cook = (dt: number) => {
     const step = cur.scene.things.cookStep;
@@ -481,17 +545,20 @@ export function createHomeState(home: HomeBuild): HomeState {
     if (step !== lastStep || dish !== lastDish) {
       if (dish !== lastDish) { servedU.setDish?.(dish); lastDish = dish; }
       // what has been cut goes into the pan, so the board is empty until everything is over
-      const cut = step === "stir" || step === "rice" || step === "serve" || step === "eat" || step === "dishes";
-      board.setDish?.(cut ? null : dish);
       const hot = step === "stir" || step === "rice";
       const soup = pot !== null && isSoup(dish);
       pan.set?.(hot && !soup ? dish : null);
       pot?.set?.(hot && soup ? dish : null);
       if (step === "eat" && lastStep !== "eat") eat.restart();
       riceT = 0;
+      riceOn = false;
       lastStep = step;
     }
-    const wash = step === "wash" && anyone(AT.sink), rinse = step === "dishes" && anyone(AT.sink);
+    const cuts = by("board", "chop") !== null;
+    const gone = step === "stir" || step === "rice" || step === "serve" || step === "eat" || step === "dishes";
+    const onBoard = gone && !cuts ? null : dish;
+    if (onBoard !== boardDish) { boardDish = onBoard; board.setDish?.(onBoard); }
+    const wash = by("sink", "washVeg") !== null, rinse = by("sink", "dishes") !== null;
     washVeg.goal = wash ? 1 : 0;
     washDish.goal = rinse ? 1 : 0;
     // the dishwasher's door comes down where they stand: it is loaded when they step back
@@ -499,10 +566,9 @@ export function createHomeState(home: HomeBuild): HomeState {
     else if (loadT > 0) loadT -= dt;
     dishwasher.goal = !rinse && loadT > 0.6 && loadT < 4.3 ? 1 : 0;
     dirtyShow.goal = rinse || loadT > 3.6 ? 1 : 0;
-    faucet.goal = wash || rinse ? 1 : 0;
-    const chopping = step === "chop";
-    chop.goal = chopping ? (anyone(AT.board) ? 1 : chop.at) : 0;
-    if (board.knife) board.knife.visible = !(doing("tuan", "chop") || doing("shu", "chop"));
+    faucet.goal = wash || rinse || by("sink", "washHands") ? 1 : 0;
+    chop.goal = cuts ? 1 : step === "chop" ? chop.at : 0;
+    if (board.knife) board.knife.visible = !cuts;
     const hot = step === "stir" ? anyone(AT.stove) || stove.at > 0 : step === "rice";
     stove.goal = hot ? 1 : 0;
     const soup = pot !== null && isSoup(dish);
@@ -515,11 +581,16 @@ export function createHomeState(home: HomeBuild): HomeState {
       spitting = fries;
       if (fries) spit?.start(); else spit?.stop();
     }
-    // the rice cooks beside the frying; when it is served the lid opens for the scoop
+    // the rice cooks beside the frying, once somebody has switched it on; the lid opens for the scoop
     if (step === "rice" && anyone(AT.rice)) riceT += dt;
-    riceCook.goal = step === "stir" || step === "rice" ? 1 : 0;
-    riceLid.goal = step === "rice" && riceT > 2.4 ? 1 : 0;
-    const onTable = step === "eat" || (step === "serve" && (table.at > 0 || anyone(AT.serve, AT.dining)));
+    if (step === "rice" || (step === "stir" && (by("stove", "press") || by("rice-cooker", "press") || (!planned("stove.") && stove.at > 0.9)))) riceOn = true;
+    riceCook.goal = riceOn && step !== null ? 1 : 0;
+    const scoops = by("rice", "scoopRice") ?? by("rice-cooker", "scoopRice");
+    riceLid.goal = scoops && use[scoops].t > (step === "rice" ? 1.6 : 0.2) ? 1 : 0;
+    // nothing is on the table before somebody has put it there
+    const laid = by("serve", "putDown");
+    const onTable = (step === "eat" || step === "serve")
+      && (table.at > 0 || (laid ? use[laid].t > 0.35 : anyone(AT.dining) || (!cur.using && anyone(AT.serve))));
     table.goal = onTable ? 1 : 0;
     eat.goal = step === "eat" ? (anyone(AT.dining) ? 1 : eat.at) : table.at > 0 ? eat.at : 0;
     servedSteam.goal = onTable ? 1 - 0.9 * eat.at : 0;
@@ -534,16 +605,22 @@ export function createHomeState(home: HomeBuild): HomeState {
 
   const kitchen = (dt: number, t: number) => {
     const { things } = cur.scene;
-    fridgeT = here("tuan", AT.fridge) || here("shu", AT.fridge) ? fridgeT + dt : 0;
-    // something is taken out, then the door shuts; it stays open while someone looks what there is
-    const { walk } = cur.scene;
-    const sent = walk?.tuan === AT.fridge.tuan || walk?.shu === AT.fridge.shu;
-    const looks = things.fridge && (!sent || cur.visiting.tuan === AT.fridge.tuan || cur.visiting.shu === AT.fridge.shu);
-    fridge.goal = looks || (fridgeT > 0.1 && fridgeT < 4) ? 1 : 0;
+    // the door is open as long as somebody holds it; an old game without `using` only shuts it after a while
+    if (cur.using) fridge.goal = reached("fridge") ? 1 : 0;
+    else {
+      fridgeT = here("tuan", AT.fridge) || here("shu", AT.fridge) ? fridgeT + dt : 0;
+      fridge.goal = (things.fridge && reached("fridge")) || (fridgeT > 0.1 && fridgeT < 4) ? 1 : 0;
+    }
     if (things.microwave && (microT > 0 || anyone(AT.microwave))) { microT += dt; microOut = 2; }
     else if (!things.microwave) { microT = 0; microOut = Math.max(0, microOut - dt); }
     // food in, door shut, run; at the end the door opens for a moment
-    microDoor.goal = things.microwave ? (microT > 0.1 && microT < 1.1 ? 1 : 0) : microOut > 0.4 ? 1 : 0;
+    microDoor.goal = things.microwave ? (microT > 0.1 && microT < 1.1 ? 1 : 0) : microOut > 0.4 || (cur.using && reached("microwave")) ? 1 : 0;
+    cupDoors.goal = by("drinks", "openDoor") ? 1 : 0;
+    for (const name in cabinets) cabinets[name]!.goal = 0;
+    for (const w of WHO) {
+      const u = use[w], door = u.action !== null && REACHES.has(u.action) ? cabinets[`${u.id}.${u.name}`] : undefined;
+      if (door) door.goal = 1;
+    }
     microRun.goal = things.microwave && microT > 1.6 ? 1 : 0;
 
     const d = cur.drink;
@@ -554,42 +631,67 @@ export function createHomeState(home: HomeBuild): HomeState {
       drinkPhase += (d.phase - drinkPhase) * Math.min(1, dt * 8); // the game counts in steps, the pots move smoothly
       if (d.phase - drinkPhase < 0.002) drinkPhase = d.phase;
       drinks.setDrink?.(drinkKind, drinkPhase, t);
-    } else if (drinkKind !== null) {
-      drinkKind = null; drinkPhase = 0;
-      drinks.setDrink?.(null, 0, t);
+    } else {
+      // a cup made on the way to the sofa, the balcony or the desk
+      const who = by("drinks-cart", "press");
+      if (who !== brewer) { brewer = who; brewT = 0; }
+      const errand = who ? cur.scene[who].first?.find((e) => e.spot === use[who].key) : undefined;
+      if (who && errand) {
+        brewT += dt;
+        drinkKind = CUP_KIND[errand.drink ?? "tea"];
+        drinks.setDrink?.(drinkKind, Math.min(1, brewT / (errand.seconds * 0.92)), t);
+      } else if (drinkKind !== null) {
+        drinkKind = null; drinkPhase = 0;
+        drinks.setDrink?.(null, 0, t);
+      }
     }
   };
 
   const bathroom = (dt: number, t: number) => {
-    const { groom, toilet: stage, shower, spa: bath, laundry } = cur.scene.things;
-    const washing = stage === "wash";
+    const { toilet: stage, shower, spa: bath, laundry } = cur.scene.things;
     let atBasin = false;
+    basin.tuan.goal = basin.shu.goal = 0;
     for (const w of WHO) {
-      const there = here(w, AT.vanity) || (settled(w) && !at("tuan", AT.vanity) && !at("shu", AT.vanity));
-      const busy = there && (groom !== null || washing);
-      atBasin ||= busy;
-      basin[w].goal = busy ? basinWater(groom, washing, t + (w === "shu" ? 1.6 : 0)) : 0;
+      const u = use[w];
+      if (u.id !== "vanity") continue;
+      const side: Who = u.name.endsWith("shu") ? "shu" : "tuan";
+      atBasin ||= u.action !== null;
+      basin[side].goal = basinWater(u.action, t + (w === "shu" ? 1.6 : 0));
     }
     if (atBasin) vanityDoors.tap = 0; // an open door would stand in their legs
     mirror.goal = atBasin ? 1 : cur.night ? 0.5 : 0;
+    guestTap.goal = by("guest-vanity", "washHands") || by("guest-vanity", "washFace") ? 1 : 0;
 
-    const used = stage === "sit" || stage === "wipe" || stage === "flush";
-    flushT = stage === "flush" && (flushT > 0 || anyone(AT.flush, AT.toilet)) ? flushT + dt : 0;
+    // the lid goes up by hand, and down again with the flush
     for (const w of WHO) {
-      toilets[w].lid.goal = used ? 1 : 0;
-      toilets[w].flush.goal = flushT > 0.2 && flushT < 5 ? 1 : 0;
+      const u = use[w];
+      const sits = here(w, AT.toilet) && stage !== null && stage !== "flush" && stage !== "wash";
+      if (sits || (u.id === "flush" && u.action === "openDoor")) lidUp[w] = true;
+      else if ((u.id === "flush" && u.action === "press" && u.t > 0.4) || (stage === null && !walking(w, AT.toilet))) lidUp[w] = false;
+      toilets[w].lid.goal = lidUp[w] ? 1 : 0;
+      toilets[w].flush.goal = u.id === "flush" && u.action === "press" && u.t > 0.6 && u.t < 5 ? 1 : 0;
     }
-    paper.goal = stage === "wipe" && anyone(AT.toilet) ? 1 : 0;
+    paper.goal = by("toilet", "tissue") ? 1 : 0;
 
     const inside = shower === "scrub" && anyone(AT.shower);
     rain.goal = inside ? 1 : 0;
     dryT = shower === "dry" ? dryT + dt : 0;
-    showerDoor.goal = (shower === "scrub" && (coming(AT.shower) || !inside)) || (dryT > 0 && dryT < 5) ? 1 : 0;
+    if (by("shower", "openDoor")) showerHeld = true;
+    else if (shower !== "scrub" || (inside && !coming(AT.shower))) showerHeld = false;
+    const byItself = !cur.using && shower === "scrub" && (coming(AT.shower) || !inside);
+    showerDoor.goal = showerHeld || byItself || (dryT > 0 && dryT < 5) ? 1 : 0;
     spa.goal = bath ? (spa.at > 0.6 || anyone(AT.spa) ? 1 : 0.4) : 0;
 
     openT = laundry === "open" ? openT + dt : 0;
-    washerDoor.goal = laundry === "open" && (washerDoor.at > 0 || openT > 8 || anyone(AT.laundry)) ? 1 : 0;
-    const turning = laundry === "washing" && washerDoor.at < 0.05;
+    const atWasher = cur.using ? reached("laundry") || reached("washer") : laundry === "open" && (openT > 8 || anyone(AT.laundry));
+    washerDoor.goal = atWasher || (laundry === "open" && washerDoor.at > 0) ? 1 : 0;
+    // it starts when the button is pressed; if nobody comes to do that, by itself
+    if (laundry !== "washing") { pressed = false; washT = 0; }
+    else {
+      washT += dt;
+      if (by("laundry", "press") || washT > 14 || !(at("tuan", AT.laundry) || at("shu", AT.laundry))) pressed = true;
+    }
+    const turning = laundry === "washing" && pressed && washerDoor.at < 0.05;
     drumSpeed += ((turning ? 3.4 : 0) - drumSpeed) * Math.min(1, dt * (turning ? 1 : 2.2));
     if (drumSpeed > 0.04) {
       drumAngle += drumSpeed * dt;
@@ -608,8 +710,15 @@ export function createHomeState(home: HomeBuild): HomeState {
       if (basketN >= 0) { basketPuff.restart(); basketPuff.goal = 1; }
       basketN = n;
     }
-    hangT = laundry === "hanging" && (hangT > 0 || anyone(AT.hang)) ? hangT + dt : 0;
-    for (let i = 0; i < garments.length; i++) garments[i]!.goal = hangT > 0.5 + i * 1.1 ? 1 : 0;
+    if (laundry === "hanging") { if (hangT > 0 || anyone(AT.hang)) hangT += dt; takeT = 0; }
+    else if (hangT > 0) {
+      // dry: it hangs there until they have come to take it off
+      const waits = laundry === null && planned("hang.") && takeT === 0 && openT < 25;
+      if (waits) openT += dt;
+      if (by("hang", "pickUp") || !waits) takeT += dt;
+      if (takeT > garments.length * 0.3 + 0.5) { hangT = 0; openT = 0; }
+    }
+    for (let i = 0; i < garments.length; i++) garments[i]!.goal = hangT > 0.5 + i * 1.1 && (takeT === 0 || takeT < 0.3 + i * 0.3) ? 1 : 0;
     wind.goal = hangT > 0.5 ? 1 : 0;
   };
 
@@ -628,7 +737,7 @@ export function createHomeState(home: HomeBuild): HomeState {
     if (inBed || cupping) duvet.tap = 0;
     cushionsAway.goal = cupping ? 1 : 0;
     flame.goal = cupping && anyone(AT.cupping) ? 1 : 0;
-    for (const w of WHO) wardrobes[w].goal = here(w, AT.wardrobe) || cur.visiting[w] === AT.wardrobe[w] ? 1 : 0;
+    for (const w of WHO) wardrobes[w].goal = use[w].id === "wardrobe" ? 1 : 0;
 
     if (!spinTo) return;
     const seated = here("tuan", AT.roundSofa) || here("shu", AT.roundSofa);
@@ -649,31 +758,52 @@ export function createHomeState(home: HomeBuild): HomeState {
     spinTo(chairAngle);
   };
 
-  /** Whoever was sent to a piece opens it, and it stays open as long as they stand there. */
+  const isLampId = (id: string) => lamps.some((l) => l.id === id && l.id !== "guest-nightstand") || LAMP_OF[id] !== undefined;
+  /** Whoever reaches for a piece opens it, and it stays open as long as they stand there with a hand on it. Lamps are switched once. */
   const visits = () => {
     for (const w of WHO) {
-      const at = cur.visiting[w];
-      if (at !== visited[w]) {
-        visited[w] = at;
-        const id = at?.startsWith("item:") ? at.slice(5, at.lastIndexOf(".")) : null;
-        const entry = id ? taps[id] ?? (items[id]?.label ? taps[items[id]!.label] : undefined) : undefined;
+      const u = use[w];
+      if (u.key !== seen[w]) {
+        const left = bowls[seen[w].startsWith("item:") ? seen[w].slice(5, seen[w].lastIndexOf(".")) : ""];
+        if (left) { left.flush.tap = 3.2; left.lid.tap = 0.6; } // up from the toilet
+        seen[w] = u.key;
+        const id = u.key.startsWith("item:") ? u.id : null;
+        const entry = id && !bowls[id] && id !== "drinks-cart" && id !== "shower" ? taps[id] ?? (items[id]?.label ? taps[items[id]!.label] : undefined) : undefined;
         opened[w] = entry && !DOOR_IN_THE_WAY.has(id!) ? entry : null;
         if (entry && !opened[w]) for (const s of entry.switches) s.tap = 0;
+        switched[w] = false;
       }
+      if (!switched[w] && u.action === "press" && u.t > 0.45 && u.key.startsWith("item:")) {
+        switched[w] = true;
+        if (isLampId(u.id)) flipLamp(LAMP_OF[u.id] ?? u.id);
+      }
+      if (bowls[u.id] && u.key.startsWith("item:")) bowls[u.id]!.lid.tap = Math.max(bowls[u.id]!.lid.tap, 0.4);
       const entry = opened[w];
-      if (entry) for (const s of entry.switches) s.tap = Math.max(s.tap, 0.4);
+      // sitting on a bed or a chair opens nothing
+      if (entry && (u.action !== null || !cur.using)) for (const s of entry.switches) s.tap = Math.max(s.tap, 0.4);
     }
   };
 
   const living = () => {
+    tvDoors.goal = by("tv-stand", "openDoor") ? 1 : 0;
     const { footSoak } = cur.scene.things;
     for (const b of basins) {
       const soaking = footSoak && (here(b.who, AT.footSoak) || here(b.who, AT.sofa));
-      b.move.goal = soaking ? 1 : 0;
+      if (!footSoak) fetched[b.who] = false;
+      else if (use[b.who].id === `foot-basin-${b.who}` && use[b.who].t > 0.3) fetched[b.who] = true;
+      b.move.goal = soaking || fetched[b.who] ? 1 : 0;
       b.steam.goal = soaking && b.move.at > 0.9 ? 1 : 0;
     }
   };
 
+  /** Switches a lamp; both bed lamps go together. Returns whether it is on now. */
+  const flipLamp = (id: string): boolean => {
+    const it = lamps.find((l) => l.id === id);
+    if (!it) return false;
+    const flip = !it.flip, bed = id.startsWith("bed-lamp");
+    for (const l of lamps) if (l === it || (bed && l.id.startsWith("bed-lamp"))) l.flip = flip;
+    return (wasNight ?? false) !== flip;
+  };
   const lights = () => {
     const { night } = cur;
     if (night !== wasNight) { for (const l of lamps) l.flip = false; wasNight = night; }
@@ -683,7 +813,7 @@ export function createHomeState(home: HomeBuild): HomeState {
       const dark = (bedDark && l.room === "master") || (guestDark && l.room === "guest");
       l.sw.goal = (night && !dark) !== l.flip ? l.level : 0;
     }
-    deskLamp.goal = cur.scene.things.desk ? 1 : night && !guestDark ? 0.7 : 0;
+    deskLamp.goal = cur.scene.things.desk && (here("tuan", AT.desk) || here("shu", AT.desk)) ? 1 : night && !guestDark ? 0.7 : 0;
     guestMirror.goal = night ? 0.6 : 0;
   };
 
@@ -692,7 +822,7 @@ export function createHomeState(home: HomeBuild): HomeState {
     // the bowl is nearly empty, somebody fills it, then libie eats
     if (catCare !== "feed") feedStep = 0;
     else if (feedStep === 0) feedStep = 1;
-    else if (feedStep === 1 && foodLevel < 0.2 && anyone(AT.catFeed, AT.catPlay)) feedStep = 2;
+    else if (feedStep === 1 && foodLevel < 0.2 && (cur.using ? by("food-bowls", "feedCat") !== null : anyone(AT.catFeed, AT.catPlay))) feedStep = 2;
     else if (feedStep === 2 && foodLevel === 1 && cur.arrived.cat) feedStep = 3;
     const level = feedStep === 1 ? 0.12 : feedStep === 3 ? 0.3 : 1;
     if (foodLevel !== level) {
@@ -700,7 +830,7 @@ export function createHomeState(home: HomeBuild): HomeState {
       foodLevel = foodLevel < level ? Math.min(level, foodLevel + step) : Math.max(level, foodLevel - step);
       food?.(foodLevel);
     }
-    const scooping = catCare === "scoop" && anyone(AT.catScoop, AT.catPlay);
+    const scooping = catCare === "scoop" && by("catScoop", "scoopLitter") !== null;
     scoopT = catCare === "scoop" ? (scooping ? scoopT + dt : scoopT) : 0;
     const left = catCare === "scoop" ? clamp01(1 - (scoopT - 1) / 4.5) : litterClean ? 0 : 1;
     if (left !== moundK) {
@@ -716,9 +846,14 @@ export function createHomeState(home: HomeBuild): HomeState {
     if (brushLies) brushLies.visible = !(catCare === "brush" && anyone(AT.catPlay));
     let hoop = false;
     for (const w of WHO) {
-      const lifts = doing(w, "dumbbell");
+      const { action } = cur.scene[w];
+      const { id, t: held } = use[w];
+      const wants = action === "dumbbell" || action === "hoop";
+      // out of the rack from the moment it is taken until they do something else
+      taken[w] = wants && (taken[w] || use[w].action === action || (held > 0.4 && (id === "dumbbell-rack" || id === "hoop-stand")));
+      const lifts = taken[w] && action === "dumbbell";
       if (lifts !== lifted[w]) { lifted[w] = lifts; pairOff?.(w, !lifts); }
-      hoop ||= doing(w, "hoop");
+      hoop ||= taken[w] && action === "hoop";
     }
     if (hoop !== hooping) { hooping = hoop; hoopOff?.(!hoop); }
   };
@@ -727,6 +862,7 @@ export function createHomeState(home: HomeBuild): HomeState {
     update(rawDt, t, input) {
       const dt = Math.min(0.1, Math.max(0, rawDt)); // a phone that slept must not skip through everything
       cur = input;
+      readHands(dt);
       visits();
       cook(dt);
       if (spit?.active) spit.update(t, dt);
@@ -761,13 +897,10 @@ export function createHomeState(home: HomeBuild): HomeState {
 
     tap(id) {
       const item = items[id];
-      const isLamp = lamps.find((l) => l.id === id && id !== "guest-nightstand") ?? (id === "床頭燈" ? lamps.find((l) => l.id.startsWith("bed-lamp")) : undefined);
-      if (isLamp) {
-        // both bed lamps go together, as they did before
-        const flip = !isLamp.flip;
-        for (const l of lamps) if (l === isLamp || (isLamp.id.startsWith("bed-lamp") && l.id.startsWith("bed-lamp"))) l.flip = flip;
-        const on = (wasNight ?? false) !== flip;
-        return isLamp.id.startsWith("bed-lamp") ? (on ? "床頭燈亮了" : "床頭燈關了") : on ? "燈亮了，暖暖的" : "燈關了";
+      const lampId = lamps.find((l) => l.id === id && id !== "guest-nightstand")?.id ?? (id === "床頭燈" ? "bed-lamp-l" : undefined);
+      if (lampId) {
+        const on = flipLamp(lampId);
+        return lampId.startsWith("bed-lamp") ? (on ? "床頭燈亮了" : "床頭燈關了") : on ? "燈亮了，暖暖的" : "燈關了";
       }
       const entry = taps[id] ?? (item?.label ? taps[item.label] : undefined);
       if (entry) {

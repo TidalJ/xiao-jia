@@ -224,7 +224,7 @@ export const PLACES: readonly Place[] = [
   { id: "rug-dining", room: "kitchen", make: () => K.buildRugRect(3.5, 3.3, "sage"), x: 1.0, z: 8.55, ry: EAST },
   { id: "dining-set", room: "kitchen", make: K.buildDiningSet, x: 1.0, z: 8.55, ry: EAST, label: "餐桌", rects: DINING, shade: [1.25, 0.75], round: true },
   { id: "served-table", room: "kitchen", make: () => K.buildServedTable("tomato-egg"), x: 1.0, z: 8.55, y: 0.645, ry: EAST, label: "上菜", loose: true, hidden: true },
-  { id: "buffet", room: "kitchen", x: -4.09, z: 8.55, ry: EAST, label: "餐具櫃", line: "餐具櫃裡的碗盤排排站", still: true, make: () => K.buildKitchenRun({
+  { id: "buffet", room: "kitchen", x: -4.09, z: 8.55, ry: EAST, label: "餐具櫃", line: "餐具櫃裡的碗盤排排站", make: () => K.buildKitchenRun({
     units: [{ type: "doors", w: 0.6, slot: "a" }, { type: "drawers", w: 0.6, slot: "b" }, { type: "doors", w: 0.6, slot: "c" }], splash: 0, color: "cream", rack: false }) },
   { id: "buffet-lamp", room: "kitchen", make: () => K.buildTableLamp("butter"), x: -4.1, z: 7.95, y: 0.78 },
   { id: "buffet-dishes", room: "kitchen", make: K.buildDishRack, x: -4.1, z: 9.05, y: 0.78, ry: EAST },

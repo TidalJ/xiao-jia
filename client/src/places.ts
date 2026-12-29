@@ -4,10 +4,12 @@ import { NavGrid } from "./nav";
 import { ROWS, type Ref } from "./placeActs";
 import { buildClinicPlace } from "./placesClinic";
 import { cutWide, joinStill } from "./placesJoin";
-import { extras, grips, nearest, nodes, WHO } from "./placesLive";
+import { grips, nearest, nodes, WHO } from "./placesKit";
+import { extras } from "./placesLive";
 import { placeLamps } from "./placesNight";
 import { Crowd, type CastMember, type Look } from "./placesPeople";
-import { visitors, type Drive, type RawPlace, type SpotLive } from "./placesTypes";
+import { Rounds } from "./placesRounds";
+import { visitors, type Drive, type Now, type RawPlace, type SpotLive } from "./placesTypes";
 import { buildPlace as buildBeach } from "./parts/beach/place";
 import { buildPlace as buildGym } from "./parts/gym/place";
 import { buildPlace as buildMarket } from "./parts/market/place";
@@ -25,7 +27,7 @@ import type { PlaceId, WorldSpot } from "./sceneTypes";
 import { SKY } from "./stage";
 
 export { PLACE_ACTS } from "./placeActs";
-export { visitors, type Drive, type SpotLive } from "./placesTypes";
+export { visitors, type Drive, type Now, type SpotLive } from "./placesTypes";
 
 /* ------------------------------------------------------------------ */
 /* The seven places outside. Each one comes finished from its part;    */
@@ -69,8 +71,12 @@ export interface PlaceBuild {
   /** What the couple does here now (a step of PLACE_ACTS, null = nothing): starts their machines, the swing, the shopping
       round. `now` skips the way there. Call it when they arrive; at the supermarket when they set out. */
   begin(step: string | null, now?: boolean): void;
-  /** Not null while the place itself moves this person: use it instead of walking. */
-  drive(who: "tuan" | "shu"): Drive | null;
+  /** Not null while the place itself leads this person through `step`: use it instead of walking. `there` = they have reached the spot. */
+  drive(who: "tuan" | "shu", step?: string, there?: boolean): Drive | null;
+  /** What somebody who has arrived at `step` does at this moment, null = what the scene says. */
+  now(who: "tuan" | "shu", step: string): Now | null;
+  /** The single thing somebody is busy with inside that step, null = on the way or nothing scripted. */
+  doing(who: "tuan" | "shu"): { step: string; id: string; t: number } | null;
   /** The best first view on somebody at a spot ("跑步機.tuan"), where the usual one from the front is not good enough. */
   view(key: string): PlaceView | null;
   taps: PlaceTap[];
@@ -105,14 +111,14 @@ const SOURCE: Record<PlaceId, () => RawPlace> = {
 /** Good sides to look from, where the view would not find them by itself (it only knows the two and what stands in front of them,
     not the doctor, the screens or the sea). Degrees, 0 = from the front. */
 const LOOK: Partial<Record<PlaceId, Record<string, PlaceView>>> = {
-  it: { main: { yawDeg: 108 }, meeting: { yawDeg: 12, dist: 1.1 }, coffee: { yawDeg: 38 }, snacks: { yawDeg: 38 }, water: { yawDeg: 34 } },
+  it: { main: { yawDeg: -112 }, meeting: { yawDeg: 12, dist: 1.1 }, coffee: { yawDeg: 38 }, snacks: { yawDeg: 38 }, water: { yawDeg: 34 } },
   clinic: { main: { yawDeg: 10 }, desk: { yawDeg: 48 }, consult: { yawDeg: -30, dist: 1.1 }, bp: { yawDeg: -38 }, inject: { yawDeg: -14 }, wait: { yawDeg: 44 }, water: { yawDeg: -38 }, wash: { yawDeg: 48 }, read: { yawDeg: -36 } },
   tcm: { main: { yawDeg: 24, dist: 1.15 }, wait: { yawDeg: 30 }, consult: { yawDeg: -26, dist: 1.05 }, herbs: { yawDeg: 22, dist: 1.1 }, treat: { yawDeg: 52 } },
-  market: { main: { yawDeg: 36, dist: 1.15 }, "推車入場": { yawDeg: 36, dist: 1.15 }, "蔬菜水果": { yawDeg: 40 }, "肉零食": { yawDeg: 82 }, "收銀付錢": { yawDeg: 28 } },
-  pool: { main: { yawDeg: 12 }, swim: { yawDeg: 74, dist: 1.1 } },
-  gym: { "跑步機": { yawDeg: -32 }, rest: { yawDeg: -34 } },
-  travel: { sea: { yawDeg: 0, dist: 1.15 }, stall: { yawDeg: -35 }, sandcastle: { yawDeg: 14 }, lighthouse: { yawDeg: -28, dist: 1.35 } },
-  play: { main: { yawDeg: 150, pitchDeg: 26, dist: 1.1 }, swing: { yawDeg: -14, pitchDeg: 23, dist: 1.1 }, slide: { yawDeg: 68, pitchDeg: 24, dist: 1.15 }, snack: { yawDeg: 24 } },
+  market: { main: { yawDeg: 36, dist: 1.15 }, "推車入場": { yawDeg: 36, dist: 1.15 }, "蔬菜水果": { yawDeg: 98 }, "肉零食": { yawDeg: 104 }, "收銀付錢": { yawDeg: 206, pitchDeg: 27 } },
+  pool: { main: { yawDeg: 12 }, swim: { yawDeg: 74, dist: 1.1 }, entry: { yawDeg: 40 } },
+  gym: { main: { yawDeg: 60 }, "啞鈴": { yawDeg: 60 }, "跑步機": { yawDeg: -32 }, rest: { yawDeg: -34 } },
+  travel: { sea: { yawDeg: 170, dist: 1.15 }, stall: { yawDeg: -35 }, sandcastle: { yawDeg: -105, pitchDeg: 24 }, lighthouse: { yawDeg: -28, dist: 1.35 } },
+  play: { main: { yawDeg: 150, pitchDeg: 26, dist: 1.1 }, swing: { yawDeg: -14, pitchDeg: 23, dist: 1.1 }, slide: { yawDeg: 40, pitchDeg: 16, dist: 1.15 }, snack: { yawDeg: 24 } },
 };
 
 /** What the two are busy with is never cleared out of the way, even when it covers their knees. */
@@ -147,7 +153,7 @@ const AREA: Partial<Record<PlaceId, Rect>> = { market: [-10, -7.5, 10, 9.4], cli
 /* The other people                                                    */
 /* ------------------------------------------------------------------ */
 
-type Role = Look & { /** index in the part's `people` */ i: number; /** another place than the part's */ at?: Ref } & Partial<Pick<CastMember, "pose" | "action" | "intensity" | "drink" | "expression">>;
+type Role = Look & { /** index in the part's `people` */ i: number; /** number of the contact in social.ts, when it is not the place in this list */ npc?: number; /** another place than the part's */ at?: Ref } & Partial<Pick<CastMember, "pose" | "action" | "intensity" | "drink" | "expression">>;
 /** Who stands where; places in the part's list that are not named here stay empty. */
 const CAST: Record<PlaceId, readonly Role[]> = {
   it: [
@@ -158,7 +164,8 @@ const CAST: Record<PlaceId, readonly Role[]> = {
     { i: 6, kind: "officeColleague", seed: 5 },
     { i: 10, kind: "officeColleague", seed: 6, action: "eat", at: "午休餐桌·旁邊" }, // the two sit across, facing the room
   ],
-  clinic: [], // the staff and the patients belong to the clinic itself
+  // the staff and the patients belong to the clinic itself; these two are the Chinese medicine corner
+  clinic: [{ i: 0, npc: 12, kind: "doctor", seed: 4, build: "tuan" }, { i: 1, npc: 13, kind: "doctor", seed: 3, build: "shu" }],
   tcm: [], // 陳醫師, the nurse, the pharmacist and the patients belong to the 中醫院 itself
   market: [
     { i: 0, kind: "cashier", seed: 1, action: "talk" },
@@ -322,7 +329,7 @@ function* construct(id: PlaceId): Generator<"long" | void, PlaceBuild> {
     const bike = r.action === "spinBike" ? nearest(nodes(raw.group, "spin-bike"), x, z) : undefined;
     const standing = pose === "stand" || pose === "floor" || y < 0;
     taken.push([x, z]);
-    castAt.push({ id: `npc-${id}-${ri}`, at: [x, y, z] });
+    castAt.push({ id: `npc-${id}-${r.npc ?? ri}`, at: [x, y, z] });
     return [{ x, y, z, facing: a.facing, pose, floor: standing ? y : 0, look: r, action: r.action, intensity: r.intensity, drink: r.drink, expression: r.expression, targets: bike && grips(bike) }];
   });
   // nobody is left sitting in the air: what they are on never goes out of the way
@@ -342,7 +349,10 @@ function* construct(id: PlaceId): Generator<"long" | void, PlaceBuild> {
   const lamps = yield* placeLamps(id, raw.group, bounds);
   animate?.(350.3, false);
   yield;
-  const crowd = new Crowd(raw.group, cast, (root) => lamps.light(root));
+  const castNo = CAST[id].filter((r) => raw.people[r.i]).map((r) => r.i);
+  const crowd = new Crowd(raw.group, cast, (root) => lamps.light(root), ox, oz, extra.cast && ((k, t) => extra.cast!(castNo[k]!, t)));
+  const rounds = new Rounds(raw, nav, ox, oz, extra.scripts ?? {}, extra.bodies, extra.floorAt);
+  extra.meet?.(rounds);
   /* Everyone here can be tapped to talk (and added on WeChat): a box
      around each person, following the ones who move. */
   const personBox = (at: [number, number, number] | null): THREE.Box3 => at
@@ -363,9 +373,16 @@ function* construct(id: PlaceId): Generator<"long" | void, PlaceBuild> {
     framing: { target: new THREE.Vector3(ox + v.x, 0.6, oz + v.z), dist: v.dist, yawDeg: 15, pitchDeg: 42 },
     view: (key) => views[key] ?? null,
     floorAt: extra.floorAt,
-    prepare: () => (extra.people ? more() : crowd.addNext()),
+    prepare: () => {
+      for (const until = performance.now() + 14; ;) {
+        if (more() && crowd.addNext()) return true;
+        if (performance.now() >= until) return false;
+      }
+    },
     begin: (step, now = false) => extra.begin?.(step, now),
-    drive: (who) => extra.drive?.(who) ?? null,
+    drive: (who, step, there = false) => extra.drive?.(who, step) ?? rounds.drive(who, step, there),
+    now: (who, step) => rounds.now(who, step),
+    doing: (who) => rounds.doing(who),
     taps: [
       ...(extra.taps ?? []).map(({ label, step, box: [x, y, z, a, b, c] }) => ({
         label, step, box: new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(ox + x, y, oz + z), new THREE.Vector3(a, b, c)),
@@ -375,16 +392,18 @@ function* construct(id: PlaceId): Generator<"long" | void, PlaceBuild> {
     tap: (label) => extra.tap?.(label) ?? extra.taps?.find((q) => q.label === label)?.line ?? "",
     update(dt, t, night) {
       if (!raw.group.visible) return;
+      rounds.update(Math.min(dt, 0.1));
       // whoever is still missing comes one by one, with time to breathe in between
       if (!complete && --wait < 0) {
+        const from = performance.now();
         more();
-        wait = 5;
+        wait = performance.now() - from < 5 ? 0 : 5; // a small piece costs nothing, after a big one the picture comes first
       }
       animate?.(t, night);
       for (const m of moving) m.tap.box.copy(personBox(m.q.at()));
       extra.tick?.(t);
       lamps.update(t, SKY.night.value);
-      crowd.update(dt);
+      crowd.update(dt, t);
     },
     dispose() {
       crowd.dispose();
