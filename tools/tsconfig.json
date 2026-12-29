@@ -1,0 +1,22 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "types": ["react", "react-dom"],
+    "typeRoots": ["./node_modules/@types"],
+    "tsBuildInfoFile": "./.out/types.tsbuildinfo",
+    "paths": {
+      "@app/*": ["../client/src/*"],
+      "@hatch/space-sdk/client": ["./stand-in/client.ts"],
+      "@hatch/space-sdk/fields": ["./stand-in/fields.ts"],
+      "@hatch/space-sdk": ["./stand-in/server.ts"],
+      "three/addons/*": ["./node_modules/@types/three/examples/jsm/*"],
+      "*": ["./node_modules/@types/*", "./node_modules/*"]
+    }
+  },
+  "exclude": [],
+  "include": ["../client/src/**/*"]
+}
