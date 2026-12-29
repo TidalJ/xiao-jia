@@ -121,7 +121,7 @@ const USED_FOR: Partial<Record<AnyIcon, string>> = {
   scratch: "抓柱子",
   office: "上班",
   clinic: "診所|中醫院",
-  market: "超市|繼續買菜|衣服店|挑衣服|去超市買生活用品",
+  market: "超市|繼續買菜|衣服店|挑衣服|去超市買生活用品|母嬰店|逛母嬰店",
   pool: "游泳池",
   gym: "健身房",
   travel: "去旅遊",
