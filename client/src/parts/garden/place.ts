@@ -35,9 +35,15 @@ function plantMesh(cropId: string, stage: number): THREE.Group {
   const g = new THREE.Group();
   const crop = cropById(cropId) ?? CROPS[0]!;
   if (stage <= 1) {
-    for (let i = 0; i < 6; i++)
-      put(g, sph(0.045, 8, 6), paint("#e8dcc4", 0.9),
-        { at: [-0.85 + (i % 3) * 0.85, 0.4, -0.28 + Math.floor(i / 3) * 0.56], shadow: false });
+    // just sown: little sprouts already poking out, two seed leaves each
+    for (let i = 0; i < 6; i++) {
+      const x = -0.85 + (i % 3) * 0.85, z = -0.28 + Math.floor(i / 3) * 0.56;
+      put(g, sph(0.09, 9, 7), paint("#6e4a2b", 0.98), { at: [x, 0.38, z], scale: [1.2, 0.45, 1.2], shadow: false });
+      put(g, cyl(0.012, 0.018, 0.16, 6), leafMat("#7ab87f"), { at: [x, 0.46, z] });
+      for (const sd of [-1, 1])
+        put(g, sph(0.07, 9, 7), leafMat(crop.leaf), { at: [x + sd * 0.07, 0.56, z], scale: [1.25, 0.45, 0.8], rot: [0, sd * 0.4, sd * -0.5], shadow: false });
+      put(g, sph(0.035, 8, 6), leafMat("#a8d8a0"), { at: [x, 0.58, z], shadow: false });
+    }
     return g;
   }
   const h = [0, 0, 0.22, 0.48, 0.72, 0.82][stage]!;
@@ -45,7 +51,26 @@ function plantMesh(cropId: string, stage: number): THREE.Group {
   for (let i = 0; i < 6; i++) {
     const x = -0.85 + (i % 3) * 0.85, z = -0.28 + Math.floor(i / 3) * 0.56;
     put(g, cyl(0.02, 0.03, h, 7), leafMat("#4b7a44"), { at: [x, 0.36 + h / 2, z] });
-    put(g, sph(spread, 12, 9), leafMat(crop.leaf), { at: [x, 0.4 + h, z], scale: [1.15, 0.8, 1] });
+    if (cropId === "carrot") { // feathery tops, orange shoulder peeking out
+      for (let j = 0; j < 5; j++)
+        put(g, cyl(0.008, 0.016, h * 1.15, 5), leafMat(crop.leaf),
+          { at: [x + Math.cos(j * 1.26) * 0.09, 0.4 + h * 0.55, z + Math.sin(j * 1.26) * 0.09], rot: [Math.sin(j * 1.26) * 0.45, 0, Math.cos(j * 1.26) * -0.45] });
+      if (stage >= 3) put(g, sph(0.075, 9, 7), paint(crop.fruit, 0.8), { at: [x, 0.4, z], scale: [1, 0.6, 1] });
+    } else if (cropId === "greens" || cropId === "strawberry") { // leafy rosette
+      for (let j = 0; j < 6; j++) {
+        const a = j * 1.05 + i;
+        put(g, sph(spread * 0.62, 10, 7), leafMat(crop.leaf),
+          { at: [x + Math.cos(a) * spread * 0.55, 0.42 + h * 0.5, z + Math.sin(a) * spread * 0.55], scale: [1.3, 0.4, 0.85], rot: [0, -a, 0.35] });
+      }
+      put(g, sph(spread * 0.55, 10, 8), leafMat("#a8d8a0"), { at: [x, 0.46 + h * 0.62, z], scale: [1, 0.75, 1] });
+    } else {
+      put(g, sph(spread, 12, 9), leafMat(crop.leaf), { at: [x, 0.4 + h, z], scale: [1.15, 0.8, 1] });
+      for (let j = 0; j < 4; j++) {
+        const a = j * 1.57 + i * 0.7;
+        put(g, sph(spread * 0.5, 9, 7), leafMat(crop.leaf),
+          { at: [x + Math.cos(a) * spread * 0.8, 0.36 + h * 0.75, z + Math.sin(a) * spread * 0.8], scale: [1.2, 0.45, 0.8], rot: [0, -a, 0.3], shadow: false });
+      }
+    }
     if (stage >= 4) {
       const n = stage === 5 ? 4 : 2;
       for (let j = 0; j < n; j++) {
@@ -137,6 +162,34 @@ export function buildGarden(): GardenPlace {
     put(coop, cyl(0.05, 0.06, 0.5, 8), woodMat("#7a5a3a"), { at: [sd * 1.05, 0.25, fz * 0.7] });
   const ramp = put(coop, rbox(0.55, 0.05, 1.25, 0.02), woodMat("#c9a06a"), { at: [-0.55, 0.28, 1.45], rot: [0.5, 0, 0] });
   void ramp;
+  // plank siding, shingled roof, framed window, perch, nest boxes, run
+  for (let i = 0; i < 9; i++)
+    put(coop, rbox(0.24, 1.2, 0.03, 0.01), woodMat(i % 2 ? "#c49a68" : "#b98a5a"), { at: [-1.08 + i * 0.27, 0.85, 0.915] });
+  for (const sd of [-1, 1]) for (let r = 0; r < 4; r++)
+    put(coop, rbox(1.62, 0.045, 2.2, 0.015), paint(r % 2 ? "#a8442f" : "#b34f38", 0.9),
+      { at: [sd * (0.2 + r * 0.3), 2.02 - r * 0.17, 0], rot: [0, 0, -sd * 0.52] });
+  put(coop, cyl(0.055, 0.055, 2.25, 9), woodMat("#6e4a2b"), { at: [0, 2.12, 0], rot: [PI / 2, 0, 0] });
+  put(coop, rbox(0.84, 0.62, 0.04, 0.015), woodMat("#fdf6ec"), { at: [0.62, 1.05, 0.93] });
+  put(coop, rbox(0.05, 0.5, 0.03, 0.01), woodMat("#fdf6ec"), { at: [0.62, 1.05, 0.955] });
+  put(coop, rbox(0.72, 0.05, 0.03, 0.01), woodMat("#fdf6ec"), { at: [0.62, 1.05, 0.955] });
+  for (let i = 0; i < 3; i++)
+    put(coop, rbox(0.17, 0.68, 0.03, 0.01), woodMat("#7a5230"), { at: [-0.74 + i * 0.19, 0.72, 0.955] });
+  put(coop, sph(0.035, 9, 7), paint("#d8a541", 0.35), { at: [-0.32, 0.72, 0.99] });
+  put(coop, cyl(0.03, 0.03, 1.7, 8), woodMat("#8a5a3c"), { at: [0.1, 0.42, 1.55], rot: [0, 0, PI / 2] }); // perch
+  for (const sd of [-1, 1]) put(coop, cyl(0.025, 0.03, 0.42, 7), woodMat("#7a5a3a"), { at: [0.1 + sd * 0.75, 0.21, 1.55] });
+  for (let i = 0; i < 2; i++) { // nest boxes with straw + eggs on the side
+    const nb = new THREE.Group(); nb.position.set(1.42, 0.62, -0.45 + i * 0.9); coop.add(nb);
+    put(nb, rbox(0.42, 0.4, 0.72, 0.03), woodMat("#a97f4e"), {});
+    put(nb, rbox(0.5, 0.06, 0.8, 0.02), paint("#b34f38", 0.85), { at: [0.04, 0.26, 0], rot: [0, 0, -0.3] });
+    put(nb, cyl(0.24, 0.19, 0.12, 12), paint("#e8cf8a", 0.98), { at: [0.05, 0.2, 0] });
+    put(nb, sph(0.055, 10, 8), paint("#fdf6ec", 0.6), { at: [0.02, 0.28, -0.1], scale: [1, 1.25, 1] });
+    put(nb, sph(0.055, 10, 8), paint("#f3e2c2", 0.6), { at: [0.1, 0.28, 0.12], scale: [1, 1.25, 1] });
+  }
+  put(coop, cyl(1.55, 1.65, 0.05, 20), paint("#e8cf8a", 0.98), { at: [0, 0.025, 2.3] }); // straw run
+  for (let i = 0; i < 10; i++) { // run fence posts + rails
+    const a = (i / 10) * PI * 2;
+    put(coop, cyl(0.028, 0.033, 0.62, 7), woodMat("#8a5a3c"), { at: [Math.cos(a) * 1.85, 0.31, 2.3 + Math.sin(a) * 1.35] });
+  }
   sign(coop, "雞舍", 0.95, [0, 1.62, 0.95], 0, "#b34f38", "#fdf6ec");
   solid(6.6, -4.1, 2.9, 2.2);
   // nest box with eggs, feed trough, water bowl
