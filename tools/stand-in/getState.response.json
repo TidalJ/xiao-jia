@@ -1,0 +1,24 @@
+{
+  "_note": "假数据样本，形状与 actions.ts getState response 一致",
+  "activity": "auto",
+  "vacuum": {
+    "mode": "docked",
+    "room": "hall",
+    "x": 858,
+    "y": 742
+  },
+  "fitness": {
+    "tuan": 3,
+    "shu": 5
+  },
+  "outfits": {
+    "tuan": "auto",
+    "shu": "auto"
+  },
+  "outfitSetAt": {
+    "tuan": 0,
+    "shu": 0
+  },
+  "dirtyCount": 6,
+  "updated_at": "2000-01-01T00:00:00.000Z"
+}
