@@ -1,0 +1,24 @@
+{
+  "_note": "假資料示例：只示範 saveCalendarEvents 的數據形狀，不是任何人的真實日曆。",
+  "person": "shu",
+  "source": "google_calendar",
+  "status": "ok",
+  "message": "示例同步",
+  "events": [
+    {
+      "title": "示例：買菜",
+      "start": "2030-01-01T10:00:00+10:30",
+      "end": "2030-01-01T11:00:00+10:30",
+      "allDay": false,
+      "location": "示例超市",
+      "externalId": "example-1"
+    },
+    {
+      "title": "示例：休息日",
+      "start": "2030-01-02",
+      "allDay": true,
+      "location": "",
+      "externalId": "example-2"
+    }
+  ]
+}
