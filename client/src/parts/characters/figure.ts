@@ -1,0 +1,152 @@
+/* Generated people. `node tools/xj.mjs bind` makes the file: `body` bound to the bones of skeleton.ts, `head`, `lids`
+   and `mask` around the head joint. It is kept as text, so that it travels with the code; reading it needs no web request. */
+import * as THREE from "three";
+import shu from "../../models/shu.glb.txt";
+import shuOuting from "../../models/shu-outing.glb.txt";
+import tuan from "../../models/tuan.glb.txt";
+import tuanOuting from "../../models/tuan-outing.glb.txt";
+import { SKIN } from "./head";
+import type { PersonKind } from "./types";
+
+export interface Figure {
+  /** whole clothed body without the head */ body: THREE.BufferGeometry;
+  /** head with hair, around the head joint: goes on any body */ head: THREE.BufferGeometry;
+  /** where the points of the head are without any expression */ rest: Float32Array;
+  /** closed eyes, lying over the open ones of the picture */ lids: THREE.BufferGeometry | null;
+  /** sheet mask that fits the face */ mask: THREE.BufferGeometry | null;
+  skin: THREE.MeshStandardMaterial;
+  marks: Marks;
+}
+type RGB = [number, number, number];
+/** found on the face, around the head joint: middle and half size of the eyes, the mouth, the colour of the skin */
+export interface Marks {
+  scale: number;
+  eyes: { x: number; y: number; w: number; h: number }[];
+  mouth: THREE.Vector3Like;
+  skin: RGB;
+  /** over the belly */ cloth: RGB;
+  /** points of the head that move: number, how near a corner of the mouth, the inner end of a brow, a brow (0 to 1) */ soft: [
+    number,
+    number,
+    number,
+    number,
+  ][];
+}
+/** clothes that have a generated body of their own besides "home"; one more = a file, an import, a word here */
+export const SEWN = ["outing"] as const;
+type FigureName = PersonKind | `${PersonKind}-${(typeof SEWN)[number]}`;
+/** an empty file = no figure yet */
+const FILES: Record<FigureName, string> = { shu, tuan, "shu-outing": shuOuting, "tuan-outing": tuanOuting };
+const loaded = new Map<string, Promise<Figure | null>>();
+
+/** The generated figure of a person, read once. Null when there is none or it can't be read: then the drawn figure stays. */
+export function figureOf(name: FigureName, file = FILES[name]): Promise<Figure | null> {
+  if (!file || typeof createImageBitmap === "undefined") return Promise.resolve(null);
+  if (!loaded.has(file))
+    loaded.set(
+      file,
+      read(file).catch((e: unknown) => {
+        console.warn("figure", name, e);
+        return null;
+      }),
+    );
+  return loaded.get(file)!;
+}
+
+const NUMBERS = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array } as const;
+const WIDTH = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 } as const;
+interface Accessor {
+  bufferView: number;
+  byteOffset?: number;
+  componentType: keyof typeof NUMBERS;
+  count: number;
+  type: keyof typeof WIDTH;
+  normalized?: boolean;
+}
+interface Primitive {
+  attributes: Record<string, number>;
+  indices: number;
+}
+interface Gltf {
+  accessors: Accessor[];
+  bufferViews: { byteOffset?: number; byteLength: number; byteStride?: number }[];
+  meshes: { name: string; primitives: Primitive[] }[];
+  images: { bufferView: number; mimeType: string }[];
+  asset: unknown;
+  extras?: Marks;
+}
+const NAMES: Record<string, string> = {
+  POSITION: "position",
+  NORMAL: "normal",
+  TEXCOORD_0: "uv",
+  JOINTS_0: "skinIndex",
+  WEIGHTS_0: "skinWeight",
+  COLOR_0: "color",
+};
+
+async function read(file: string): Promise<Figure> {
+  const bytes = Uint8Array.from(atob(file.replace(/\s/g, "")), (c) => c.charCodeAt(0)),
+    long = new DataView(bytes.buffer).getUint32(12, true);
+  const gltf = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + long))) as Gltf,
+    start = 28 + long;
+  const shape = (name: string) => {
+    const m = gltf.meshes.find((q) => q.name === name);
+    return m ? shapeOf(gltf, m.primitives[0]!, bytes, start) : null;
+  };
+  const image = gltf.images[0]!,
+    view = gltf.bufferViews[image.bufferView]!,
+    from = start + (view.byteOffset ?? 0);
+  const map = new THREE.Texture(await createImageBitmap(new Blob([bytes.slice(from, from + view.byteLength)], { type: image.mimeType })));
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.flipY = false;
+  map.anisotropy = 4;
+  map.needsUpdate = true;
+  const head = shape("head")!,
+    marks = gltf.extras!,
+    skin = new THREE.MeshStandardMaterial({ map, roughness: 0.8, name: "figure" });
+  brighten(skin, marks);
+  return {
+    body: shape("body")!,
+    head,
+    rest: head.attributes.position!.array.slice() as Float32Array,
+    lids: shape("lids"),
+    mask: shape("mask"),
+    marks,
+    skin,
+  };
+}
+/** Pictures of the generator are darker than our own colours: the face gets as light as the drawn faces, all the rest with it. */
+function brighten(m: THREE.MeshStandardMaterial, marks: Marks): void {
+  const light = (c: THREE.Color) => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
+  m.color.setScalar(Math.min(1.5, Math.max(1, light(new THREE.Color(SKIN)) / light(painted(marks.skin)))));
+}
+/** a colour of the picture; with the figure: as it looks on her */
+export function painted([r, g, b]: RGB, f?: Figure): THREE.Color {
+  const c = new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+  return f ? c.multiply(f.skin.color) : c;
+}
+function shapeOf(gltf: Gltf, p: Primitive, bytes: Uint8Array, start: number): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry(),
+    { scale } = gltf.extras!;
+  for (const [name, i] of Object.entries(p.attributes))
+    if (NAMES[name]) {
+      const a = numbers(gltf, i, bytes, start);
+      if (name === "POSITION") a.array = Float32Array.from(a.array, (v) => (v / 32767) * scale); // the camera's box and the taps want real lengths
+      g.setAttribute(NAMES[name], new THREE.BufferAttribute(a.array, a.width, name !== "POSITION" && a.normalized));
+    }
+  g.setIndex(new THREE.BufferAttribute(numbers(gltf, p.indices, bytes, start).array, 1));
+  return g;
+}
+/** one list of numbers, close together (in the file they may stand in steps of four bytes) */
+function numbers(gltf: Gltf, i: number, bytes: Uint8Array, start: number) {
+  const a = gltf.accessors[i]!,
+    v = gltf.bufferViews[a.bufferView]!,
+    Kind = NUMBERS[a.componentType],
+    width = WIDTH[a.type],
+    size = width * Kind.BYTES_PER_ELEMENT;
+  const step = v.byteStride ?? size,
+    from = start + (v.byteOffset ?? 0) + (a.byteOffset ?? 0),
+    tight = new Uint8Array(a.count * size);
+  for (let k = 0; k < a.count; k++) tight.set(bytes.subarray(from + k * step, from + k * step + size), k * size);
+  return { array: new Kind(tight.buffer) as THREE.TypedArray, width, normalized: !!a.normalized };
+}

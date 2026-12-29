@@ -24,7 +24,7 @@ export function serve(dir, port, before) {
 }
 
 /** Chrome or Edge of this computer; on Linux without one, a packed Chromium is fetched once into tools/node_modules. */
-async function launch() {
+export async function launch() {
   const { chromium } = await import("playwright-core");
   const args = ["--ignore-gpu-blocklist", "--enable-unsafe-swiftshader", ...(process.platform === "linux" ? ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader"] : [])];
   const tries = process.env.XJ_BROWSER ? [{ executablePath: process.env.XJ_BROWSER }] : [{ channel: "chrome" }, { channel: "msedge" }];
@@ -100,6 +100,8 @@ export async function openPage(dir, { at = "sat 15:00", width = 411, height = 75
     },
     shut: () => run(() => document.querySelector("[data-sheet] [aria-label^='關閉']")?.click()),
     /** Lets seconds pass without drawing. */
+    /** waits until the veil of the start or of a change of place has gone */
+    open: () => page.waitForFunction(() => !__HOME_DEBUG__.veil, null, { timeout: 15000 }).then(() => page.waitForTimeout(450), () => {}),
     skip: async (s) => { await run((s) => __HOME_DEBUG__.skip(s), s); await page.waitForTimeout(120); },
     picture: async (file) => {
       const cost = await run(() => { __HOME_DEBUG__.draw(); Object.assign(__COST__, { blind: false, calls: 0, triangles: 0 }); __HOME_DEBUG__.draw(); return { ...__COST__ }; });

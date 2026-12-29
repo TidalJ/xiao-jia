@@ -18,6 +18,10 @@ node tools/xj.mjs walk [place ...]    sends them there and home again, says who 
                                         walk clinic market     walk all     walk minds (changes of mind, one alone)
 node tools/xj.mjs model <in.glb> <out.glb> [--triangles 20000] [--texture 1024]
                                         a generated model: says what is wrong with it and makes it small enough for a phone
+node tools/xj.mjs bind <in.glb> <out.glb> --as shu|tuan [--use yes] [--outfit outing]
+                                        a generated person on our bones; --use yes puts it into the app  (docs/ai/add-model.md)
+node tools/xj.mjs poses [bound.glb] [--as shu] [--out a.png] [--only "sit,walk 1"]
+                                        one sheet: standing, walking, sitting, asleep, all clothes; without a file what the app has
 node tools/xj.mjs types               TypeScript over client/
 node tools/xj.mjs guide [--write]     do AGENTS.md, docs/ai and the skill still name things that exist?
 node tools/xj.mjs rules [branch]      your change against that branch (origin/main): copies, shapes written in code, new packages
@@ -54,6 +58,12 @@ const RUN = {
   act: () => play("act", rest),
   map: () => play("map", rest),
   model: async () => list("model", (await (await import("./lib/model.mjs")).makeSmall(rest[0], rest[1], flags)).faults),
+  bind: async () => list("bind", (await (await import("./lib/bind.mjs")).bind(rest[0], rest[1], flags)).faults),
+  poses: async () => {
+    const r = await (await import("./lib/poses.mjs")).poses(rest[0], flags);
+    if (r.skipped) { console.log("no Chrome or Edge found: set XJ_BROWSER to the program"); return 2; }
+    return list("poses", r.faults);
+  },
   rules: async () => list("rules", (await import("./lib/rules.mjs")).rules(rest[0])),
   guide, types,
   check: async () => (await guide()) + (await types()) + (await build()),

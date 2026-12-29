@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { NodeIO, getBounds } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { dedup, meshopt, prune, simplify, textureCompress, weld } from "@gltf-transform/functions";
-import { MeshoptEncoder, MeshoptSimplifier } from "meshoptimizer";
+import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from "meshoptimizer";
 import sharp from "sharp";
 
 const triangles = (doc) => doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())
@@ -12,8 +12,9 @@ const triangles = (doc) => doc.getRoot().listMeshes().flatMap((m) => m.listPrimi
 export async function makeSmall(from, to, flags = {}) {
   if (!from || !to) return { faults: ["say which file and where to: model in.glb out.glb"] };
   const want = Number(flags.triangles ?? 20000), size = Number(flags.texture ?? 1024), faults = [];
-  await Promise.all([MeshoptEncoder.ready, MeshoptSimplifier.ready]);
-  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.encoder": MeshoptEncoder });
+  await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
+  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS)
+    .registerDependencies({ "meshopt.decoder": MeshoptDecoder, "meshopt.encoder": MeshoptEncoder });
   const doc = await io.read(from), root = doc.getRoot(), before = triangles(doc);
   if (!root.listTextures().length) faults.push("no colours in it: export with textures");
   const { min, max } = getBounds(root.getDefaultScene() ?? root.listScenes()[0]);

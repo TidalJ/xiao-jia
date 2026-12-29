@@ -74,8 +74,8 @@ export function rules(base = "origin/main") {
   let shapes = 0;
   const where = [];
   for (const [plus, f] of files) {
-    if (/\.(glb|gltf)$/.test(f)) {
-      const kb = Math.round(fs.statSync(here(f)).size / 1024);
+    if (/\.(glb|gltf)(\.txt)?$/.test(f)) {
+      const kb = Math.round((fs.statSync(here(f)).size / 1024) * (f.endsWith(".txt") ? 0.75 : 1)); // as text a third longer
       if (kb > MOST.modelKB) faults.push(`${f}: ${kb} KB, at most ${MOST.modelKB}. Make it small: node tools/xj.mjs model`);
     }
     if (!isCode(f) || !/client\/src\/parts\/(?!characters\/|icons\/|effects\/)/.test(f)) continue;

@@ -956,7 +956,7 @@ export class Motion implements Doer {
     const q = min(1, dt * 12); this.smileNow += (smile - this.smileNow) * q; this.openNow += (open - this.openNow) * min(1, dt * 14); this.mouthNow += (mouth - this.mouthNow) * min(1, dt * 22); this.browNow += (brow - this.browNow) * q;
     this.face?.set(this.openNow * (this.openNow > 0.3 ? bl : 1), this.smileNow, this.mouthNow, this.browNow, clamp(this.eyeX + an[19]! + this.eyeLead * 0.7, -1, 1), clamp(this.eyeY + an[20]!, -1, 1));
   }
-  mouthPoint(out: V) { return out.set(0, -0.097, 0.178); }
+  mouthPoint(out: V) { return this.face?.mouth ? out.copy(this.face.mouth) : out.set(0, -0.097, 0.178); }
 
   /* ---- props that follow more than one hand ---- */
   private placeProps(t: number) {
