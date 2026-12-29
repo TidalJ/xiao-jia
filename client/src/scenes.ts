@@ -118,11 +118,16 @@ export const CUP_MARKS: readonly { color: string; name: string; meaning: string 
 export const OUTINGS: { id: PlaceId; label: string; at: string }[] = [
   { id: "it", label: "上班", at: "公司" },
   { id: "clinic", label: "診所", at: "診所" },
+  { id: "tcm", label: "中醫院", at: "中醫院" },
   { id: "market", label: "超市", at: "超市" },
   { id: "pool", label: "游泳池", at: "泳池" },
   { id: "gym", label: "健身房", at: "健身房" },
   { id: "travel", label: "去旅遊", at: "海邊" },
   { id: "play", label: "去玩", at: "公園" },
+  { id: "clothing", label: "衣服店", at: "衣服店" },
+  { id: "jewelry", label: "首飾店", at: "首飾店" },
+  { id: "estate", label: "地產商", at: "地產商" },
+  { id: "hospital", label: "醫院", at: "醫院" },
 ];
 /** The labels are also the names of the spots: "gym/跑步機.tuan". */
 export const GYM_STEPS: { label: string; say: string }[] = [
@@ -335,12 +340,19 @@ function activityLane(s: Situation): Lane {
         things: { cookStep: "stir", dish: s.dish },
       };
     }
-    case "eat":
+    case "eat": {
+      /* Milk and bread is eaten by hand with a cup, never bowl and
+         chopsticks. */
+      const breakfast = s.dish === "牛奶麵包";
+      const pairs = breakfast
+        ? [["breakfast", "breakfast"], ["talk", "breakfast"], ["breakfast", "talk"]] as const
+        : REST.eat;
       return {
-        ...pair("dining", turn(REST.eat, beat), first(TO_TABLE.tuan, lay("serve.tuan")), first(TO_TABLE.shu)),
+        ...pair("dining", turn(pairs, beat), first(TO_TABLE.tuan, lay("serve.tuan")), first(TO_TABLE.shu)),
         cat: { spot: "dining.cat", pose: "sit", action: "watch" },
         things: { cookStep: "eat", dish: s.dish },
       };
+    }
     case "work":
       return {
         ...(s.gaming ? pair("desk", ["gamepad", "gamepad"]) : pair("desk", turn(REST.work, beat), {}, { drink: cup.shu, ...first(brew(cup.shu)) })),
@@ -432,6 +444,9 @@ function catLane(care: CatCare, base?: Lane): Lane {
         tuan: { spot: "item:scratch-tree.watch-far", action: "talk" }, shu: { spot: "item:scratch-tree.watch-near", action: "cheer" },
         cat: { spot: "catScratch.cat", action: "scratch" }, things,
       };
+    case "meow":
+      // Sitting up, looking at them, little mouth opening on each meow.
+      return { ...pair("sofa", ["wave", "cheer"]), cat: { spot: "catCome.cat", pose: "sit", action: "meow" }, things };
   }
 }
 
@@ -593,7 +608,7 @@ function doingLane(doing: Doing, s: Situation): Lane {
       return { ...bed, tuan: { ...bed.tuan, first: undefined }, shu: { ...bed.shu, first: undefined } };
     }
     case "outing":
-      return outingLane(doing.place, doing.step);
+      return outingLane(doing.place, doing.step, beat);
   }
 }
 
@@ -606,14 +621,29 @@ function placeLane(place: PlaceId, name: string, more: More = {}): Lane {
     cat: NEST,
   };
 }
-function outingLane(place: PlaceId, step: number): Lane {
+function outingLane(place: PlaceId, step: number, beat: number): Lane {
   if (place === "market") {
     // she fills the fridge, he the cabinet next to it, with the shopping bag in his hand
     if (step >= MARKET_HOME) return { tuan: { spot: "item:kitchen-run.doors2-use", action: "openDoor", ...first(take("item:island.use-tuan", "bag")) }, shu: { spot: "fridge.tuan", action: "openDoor" } };
     return placeLane(place, (MARKET_STEPS[step] ?? MARKET_STEPS[0]!).label);
   }
-  if (place === "gym") return placeLane(place, (GYM_STEPS[step] ?? GYM_STEPS[0]!).label, { intensity: 1.1 });
-  return placeLane(place, (PLACE_ACTS[place][step] ?? PLACE_ACTS[place][0]!).step, step === 0 && (place === "pool" || place === "travel") ? SWIM : {});
+  if (place === "gym") return placeLane(place, (GYM_STEPS[step] ?? GYM_STEPS[0]!).label, { intensity: 1.1, effects: { sweat: step !== 1 } });
+  if (step === 0 && (place === "it" || place === "clinic")) {
+    // one working day: he is at the office, she is at the clinic
+    return {
+      tuan: { spot: "it/main.tuan", action: turn<Act>(["type", "type", "talk", "drink"], beat), drink: "coffee" },
+      shu: { spot: "clinic/main.shu", action: turn<Act>(["type", "type", "phone", "read"], beat) },
+      cat: NEST,
+    };
+  }
+  if (step === 0 && (place === "pool" || place === "travel" || place === "play")) {
+    // resting together at the main spot, a new pair of actions every beat
+    const rest = place === "pool" ? REST.pool : place === "travel" ? REST.beach : REST.film;
+    const [tuan, shu] = turn(rest, beat);
+    const lane = placeLane(place, "main", place === "play" ? {} : SWIM);
+    return { ...lane, tuan: { ...lane.tuan, action: tuan }, shu: { ...lane.shu, action: shu } };
+  }
+  return placeLane(place, (PLACE_ACTS[place][step] ?? PLACE_ACTS[place][0]!).step, step === 0 ? SWIM : {});
 }
 
 /** What one person does while the other goes on with something else. */

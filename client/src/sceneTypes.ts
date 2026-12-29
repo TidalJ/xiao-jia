@@ -14,7 +14,7 @@ export type CookStep = "wash" | "chop" | "stir" | "rice" | "serve" | "eat" | "di
 export type GroomMode = "brush" | "wash" | "toner" | "cream" | "mask" | "hands";
 export type ToiletStage = "sit" | "wipe" | "flush" | "wash";
 export type ShowerStage = "undress" | "scrub" | "dry";
-export type CatCare = "feed" | "pet" | "wand" | "brush" | "scoop" | "come" | "tunnel" | "scratch" | "knead";
+export type CatCare = "feed" | "pet" | "wand" | "brush" | "scoop" | "come" | "meow" | "tunnel" | "scratch" | "knead";
 export type LaundryStage = "open" | "washing" | "hanging";
 
 /** Places in the home where two people do something together: each has a `.tuan` and a `.shu` spot. */
@@ -60,7 +60,7 @@ export const HOME_CAT_SPOTS = [
 export type CatPlace = (typeof HOME_CAT_SPOTS)[number];
 
 /** Going out. The names are the ones the focus and the outing buttons use. */
-export type PlaceId = "it" | "clinic" | "market" | "pool" | "gym" | "travel" | "play";
+export type PlaceId = "it" | "clinic" | "tcm" | "market" | "pool" | "gym" | "travel" | "play" | "clothing" | "jewelry" | "estate" | "hospital";
 
 /** Beside libie, wherever she happens to be; "here.cat": she stays where she is. In front of the other one, an arm's length away. */
 export type LiveSpot = `cat.${Who}` | "here.cat" | `mate.${Who}`;

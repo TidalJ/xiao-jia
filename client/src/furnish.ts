@@ -173,7 +173,7 @@ const CAT: Record<CatPlace, SpotDef> = {
   roundSofa: ["round-sofa", "seat-cat", { pose: "sit" }],
   bed: ["bed", [0, 0.56, 0.72], { pose: "side", approach: [0, 1.6] }],
   nest: ["cat-bed", "cat", { pose: "side" }],
-  dining: ["dining-set", [1.45, 0, 0.55], { pose: "sit", look: [0, 0] }],
+  dining: ["dining-set", [0.95, 0, -0.55], { pose: "sit", look: [0, 0] }],
   kitchen: ["island", [1.15, 0, 0.5], { pose: "sit", look: [-0.3, 0.6] }],
   desk: ["desk", [0, 0, 1.05], { pose: "sit", look: [0, 3] }],
   balcony: ["tea-table-1", [0, 0, -0.85], { pose: "sit", look: [0, -3] }],

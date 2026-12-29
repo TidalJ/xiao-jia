@@ -37,36 +37,6 @@ function fillIn(p: Clinic): void {
     x += w + 0.003;
   }
   p.group.add(row);
-  /* TCM department in the rest area: herb cabinet (drawer grid), counter,
-     brass scale, herb piles and finished packets in different paper colours. */
-  const tcm = new THREE.Group();
-  const cab = new THREE.Group(); cab.position.set(11.45, 0, -0.6); cab.rotation.y = -Math.PI / 2;
-  put(cab, rbox(3.2, 1.9, 0.42, 0.02), mat("walnut", "satin"), { at: [0, 0.95, 0] });
-  for (let r = 0; r < 6; r++) for (let c = 0; c < 8; c++) {
-    put(cab, rbox(0.34, 0.24, 0.03, 0.008), mat(r % 2 ? "honey" : "oak", "satin"), { at: [-1.4 + c * 0.4, 0.28 + r * 0.29, 0.22] });
-    put(cab, rbox(0.1, 0.05, 0.012, 0.004), mat("cream"), { at: [-1.4 + c * 0.4, 0.31 + r * 0.29, 0.24] });
-    put(cab, rbox(0.05, 0.02, 0.02, 0.006), mat("brass", "metal"), { at: [-1.4 + c * 0.4, 0.22 + r * 0.29, 0.245] });
-  }
-  put(cab, rbox(1.1, 0.3, 0.04, 0.01), mat("pine", "satin"), { at: [0, 2.08, 0.1] });
-  tcm.add(cab);
-  const counter = new THREE.Group(); counter.position.set(10.35, 0, -0.6); counter.rotation.y = -Math.PI / 2;
-  put(counter, rbox(2.6, 0.08, 0.62, 0.015), mat("oak", "satin"), { at: [0, 0.8, 0] });
-  put(counter, rbox(2.5, 0.72, 0.52, 0.015), mat("honey", "satin"), { at: [0, 0.4, 0] });
-  /* brass scale: post, beam, two pans */
-  put(counter, rbox(0.05, 0.42, 0.05, 0.01), mat("brass", "metal"), { at: [-0.8, 1.05, 0] });
-  put(counter, rbox(0.62, 0.025, 0.025, 0.008), mat("brass", "metal"), { at: [-0.8, 1.27, 0], rot: [0, 0, 0.06] });
-  for (const dx of [-1.08, -0.52]) put(counter, rbox(0.24, 0.03, 0.24, 0.01), mat("brass", "metal"), { at: [dx, dx < -0.8 ? 1.12 : 1.16, 0] });
-  /* herb piles, each a different colour/size */
-  const piles: [number, ColorName, number][] = [[-0.25, "leaf", 0.16], [0.05, "terracotta", 0.12], [0.32, "butter", 0.2], [0.62, "rose", 0.1]];
-  for (const [x, color, r] of piles) put(counter, rbox(r * 2, 0.07, r * 2, r * 0.8), mat(color), { at: [x, 0.875, 0.05] });
-  /* finished packets: paper colour differs per constitution */
-  const papers: ColorName[] = ["butter", "cream", "terracotta", "sage", "lilac"];
-  papers.forEach((color, i) => put(counter, rbox(0.24, 0.09, 0.3, 0.02), mat(color, "satin"), { at: [0.95, 0.89 + i * 0.095, -0.05], rot: [0, i % 2 ? 0.12 : -0.08, 0] }));
-  /* cupping jars + needle case on the counter */
-  for (let i = 0; i < 4; i++) put(counter, rbox(0.11, 0.13, 0.11, 0.04), mat("glass", "glass"), { at: [-1.15 + i * 0.16, 0.905, -0.18] });
-  put(counter, rbox(0.34, 0.04, 0.12, 0.01), mat("walnut", "satin"), { at: [0.35, 0.86, -0.2] });
-  tcm.add(counter);
-  p.group.add(tcm);
 }
 
 export function buildClinicPlace(): ClinicRaw {

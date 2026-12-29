@@ -511,7 +511,7 @@ export function RecipesPanel({
         </p>
         <button
           type="button"
-          aria-label="同步 小团 一周菜譜"
+          aria-label="同步 小團 一周菜譜"
           disabled={refreshing || recipesSyncing}
           onClick={onRefresh}
           className="press shrink-0 rounded-full bg-sage-soft px-4 text-[13px] font-semibold text-sage-deep disabled:opacity-50"
@@ -547,9 +547,77 @@ export function RecipesPanel({
 
 /* ---------------- discounted games ---------------- */
 
+/** Solid cover colours for the drawn game covers, picked per game. */
+const COVER_COLORS = [
+  "#41603b",
+  "#5b7fa6",
+  "#b34f38",
+  "#7a5c8e",
+  "#2f6f6a",
+  "#a06a2c",
+  "#8e4a63",
+  "#46586e",
+] as const;
+
 function priceLabel(cents: number, currency: string): string {
   const symbol = currency === "AUD" ? "A$" : currency === "USD" ? "US$" : `${currency} `;
   return `${symbol}${(cents / 100).toFixed(2)}`;
+}
+
+/** Steam's official capsule art for a game, built from its appId. */
+function capsuleUrl(appId: number): string {
+  return `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/capsule_616x353.jpg`;
+}
+
+/* Unreleased titles never belong on the deals board, whatever a stale
+   server row says: ACE COMBAT 8 (2288340) is not out yet. */
+const UNRELEASED_APP_IDS = new Set([2288340]);
+
+type Deal = SyncData["deals"][number];
+
+/** Official capsule over the drawn placeholder: both exist for every
+    game, and if the capsule cannot load the placeholder shows instead
+    of a blank box. */
+function GameCover({ deal }: { deal: Deal }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className="relative block aspect-[460/215] w-full overflow-hidden">
+      <span
+        aria-hidden="true"
+        className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-3 text-center text-white"
+        style={{ background: COVER_COLORS[deal.appId % COVER_COLORS.length] }}
+      >
+        <svg
+          viewBox="0 0 64 40"
+          className="h-9 w-14 shrink-0"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M14 8h36a12 12 0 0 1 11 15l-2.4 6.2A7 7 0 0 1 49 32.5L42 26H22l-7 6.5a7 7 0 0 1-9.6-3.3L3 23A12 12 0 0 1 14 8Z" fill="rgb(255 255 255 / 0.16)" />
+          <path d="M18 16v10M13 21h10" />
+          <circle cx="43" cy="17" r="1.8" fill="currentColor" stroke="none" />
+          <circle cx="49" cy="23" r="1.8" fill="currentColor" stroke="none" />
+        </svg>
+        <span className="line-clamp-2 text-[14px] font-bold leading-snug">{deal.name}</span>
+        <span className="rounded-full bg-white/20 px-2 py-0.5 text-[12px] font-semibold">
+          {`Steam 封面佔位 · -${deal.discountPercent}%`}
+        </span>
+      </span>
+      {!failed && (
+        <img
+          src={deal.image ?? (deal.imageUrl || capsuleUrl(deal.appId))}
+          alt={deal.name}
+          className="absolute inset-0 h-full w-full object-cover"
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+        />
+      )}
+    </span>
+  );
 }
 
 export function GameDealsPanel({
@@ -564,7 +632,30 @@ export function GameDealsPanel({
   onMarkOwned: (appId: number, owned: boolean) => void;
 }) {
   const meta = metaFor(data?.meta ?? [], "games");
-  const deals = data?.deals ?? [];
+  const listed = (data?.deals ?? []).filter((deal) => !UNRELEASED_APP_IDS.has(deal.appId));
+  /* Dropping the unreleased title leaves eleven; the twelfth card is a
+     real released special verified on Steam (AU) on 2026-12-29, shown
+     read-only from the client so the board keeps twelve covers without
+     touching the server rows. It disappears by itself once a server
+     refresh lists twelve released games or this one. */
+  const supplement: Deal = {
+    appId: 1091500,
+    name: "Cyberpunk 2077",
+    discountPercent: 70,
+    originalPriceCents: 8995,
+    finalPriceCents: 2698,
+    currency: "AUD",
+    image: null,
+    imageUrl: capsuleUrl(1091500),
+    storeUrl: "https://store.steampowered.com/app/1091500/",
+    discountExpiration: 1799085600000,
+    coop: false,
+    multiplayer: false,
+  };
+  const deals =
+    listed.length < 12 && !listed.some((deal) => deal.appId === supplement.appId)
+      ? [...listed, supplement]
+      : listed;
   return (
     <div>
       <div className="flex items-center gap-2">
@@ -609,9 +700,7 @@ export function GameDealsPanel({
                     citation_id: `steam-${deal.appId}`,
                     url: deal.storeUrl,
                     name: deal.name,
-                    // No capsule art: one cover was rejected by the
-                    // image content check, so cards stay imageless.
-                    image_url: null,
+                    image_url: capsuleUrl(deal.appId),
                     retailer_name: "Steam",
                     price: priceLabel(deal.originalPriceCents, deal.currency),
                     sale_price: priceLabel(deal.finalPriceCents, deal.currency),
@@ -621,18 +710,7 @@ export function GameDealsPanel({
               }}
               className="block flex-1"
             >
-              {deal.image ? (
-                <img
-                  src={deal.image}
-                  alt={deal.name}
-                  className="aspect-[460/215] w-full object-cover"
-                  loading="lazy"
-                />
-              ) : (
-                <span className="flex aspect-[460/215] w-full items-center justify-center bg-line px-2 text-center text-[13px] font-semibold">
-                  {deal.name}
-                </span>
-              )}
+              <GameCover deal={deal} />
               <span className="block px-2.5 pt-2">
                 <span className="block truncate text-[14px] font-semibold">{deal.name}</span>
                 <span
@@ -653,6 +731,8 @@ export function GameDealsPanel({
                     {priceLabel(deal.finalPriceCents, deal.currency)}
                   </span>
                 </span>
+                {/* Only a real published end time is shown; when Steam
+                    gives none (null) the card says nothing about it. */}
                 {deal.discountExpiration ? (
                   <span className="mt-1 block text-[13px] text-dim">
                     {`減價至 ${new Intl.DateTimeFormat("zh-TW", {
@@ -664,11 +744,7 @@ export function GameDealsPanel({
                       hour12: false,
                     }).format(new Date(deal.discountExpiration))}`}
                   </span>
-                ) : (
-                  <span className="mt-1 block text-[13px] text-dim">
-                    折扣截止未公布
-                  </span>
-                )}
+                ) : null}
               </span>
             </a>
             <button

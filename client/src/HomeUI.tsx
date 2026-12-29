@@ -2,8 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { iconPath, type AnyIcon } from "./buttonIcons";
 import { INSPECT_MODE, drawPcScreen, drawTvScreen, type PcMode } from "./House3D";
 import { WeChatPage, type OpenChat, type PhoneEventHandler } from "./WeChat";
-import { PhotoArt, allPhotos, photoById, savePhoto, type Photo, type PhotoKind } from "./photos";
-import { postMoment, useSocial } from "./social";
+import { PhotoArt, allPhotos, deletePhoto, photoById, photoTime, savePhoto, type Photo, type PhotoKind } from "./photos";
+import { OWNER_NAME, postMoment, useSocial, type PhoneOwner } from "./social";
+import {
+  BLOGGERS, FEED_NOTES, XHS_AD_LIKES, XHS_INFLUENCER_LIKES, bloggerById, currentOffer, formatCount,
+  followerCount, loadXhs, recordAd, saveSocial, saveXhs, scaledLikes, seedNotices,
+  type FeedNote, type XhsNote, type XhsNotice, type XhsSocial
+} from "./xhs";
 import { SONG_TITLES, playShutter, setMasterVolume, startMusic, unlockAudio, type MusicHandle } from "./sound";
 import type { Tint } from "./interact";
 
@@ -217,12 +222,12 @@ export function TopBar({ time, date, mood, onMood, who, following, onWho, house,
   );
 }
 
-/* The home belongs to 小鼠 and 小团 only, through 小团's
+/* The home belongs to 小鼠 and 小團 only, through 小團的
    collaborator entry — no public share link. The two of them can check
    at a glance that they opened the same version (small, under the clock;
    with the date in the phone's settings); bump it on every publish. */
-export const HOME_VERSION = "v39";
-export const HOME_UPDATED = "2026-12-29 03:10 更新";
+export const HOME_VERSION = "v58";
+export const HOME_UPDATED = "2026-12-29 更新";
 
 export function VersionBadge() {
   return (
@@ -283,7 +288,7 @@ export function BottomBar({ now, items }: {
   items: readonly { icon: AnyIcon; label: string; phone?: boolean; onClick: () => void }[];
 }) {
   const social = useSocial();
-  const unread = Object.values(social.unread).reduce((a, b) => a + b, 0);
+  const unread = (Object.values(social.accounts.tuan.unread) as number[]).concat(Object.values(social.accounts.shu.unread)).reduce((a, b) => a + b, 0);
   return (
     <div className="home-bottom pointer-events-none absolute inset-x-0 z-20 px-3 [&_button]:pointer-events-auto">
       {now && <NowLine key={now.label} now={now} />}
@@ -495,6 +500,71 @@ export function Section({ title, children }: { title?: string; children: ReactNo
   );
 }
 
+
+const COLS = { 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4", 5: "grid-cols-5" } as const;
+export function Grid({ cols = 3, children }: { cols?: 2 | 3 | 4 | 5; children: ReactNode }) {
+  return <div className={cx("grid gap-2", COLS[cols])}>{children}</div>;
+}
+
+type Tone = "plain" | "main" | "end";
+const TONE: Record<Tone, string> = {
+  plain: "bg-tile active:bg-line aria-pressed:bg-sage-soft aria-pressed:text-sage-deep aria-pressed:ring-[1.5px] aria-pressed:ring-sage aria-pressed:ring-inset",
+  main: "bg-sage text-white active:bg-sage-deep",
+  end: "bg-coral-soft text-coral active:bg-line",
+};
+
+/** A button for one thing to do or one choice; `on` shows it is chosen or going on. */
+export function Tile({ label, sub, icon, row, dot, on, tone = "plain", disabled, wide, aria, onClick }: {
+  label: string;
+  sub?: string;
+  icon?: AnyIcon | null;
+  row?: boolean;
+  dot?: string;
+  on?: boolean;
+  tone?: Tone;
+  disabled?: boolean;
+  wide?: boolean;
+  aria?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={aria}
+      aria-pressed={on}
+      disabled={disabled}
+      onClick={onClick}
+      className={cx(
+        "tile flex min-w-0 items-center rounded-[14px] py-1 text-[14px] leading-tight font-semibold disabled:opacity-45",
+        row ? "min-h-12 gap-1.5 px-2.5 text-left" : cx("flex-col justify-center gap-0.5 px-1 text-center", icon && label ? "min-h-[54px]" : "min-h-11"),
+        TONE[tone], wide && "w-full",
+      )}
+    >
+      {icon && <span className={cx("shrink-0", label && tone === "plain" && !on && "text-sage")}><Icon name={icon} size={row ? 20 : 22} /></span>}
+      {label && (
+        <span className={icon && !row ? "text-[13px] whitespace-nowrap" : undefined}>
+          {dot && <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full" style={{ background: dot }} />}
+          {label}
+          {sub && icon && <span className="ml-1 font-medium text-dim">{sub}</span>}
+        </span>
+      )}
+      {sub && !icon && <span className="text-[13px] font-medium opacity-75">{sub}</span>}
+    </button>
+  );
+}
+
+export function Meter({ label, value, color }: { label: string; value: number; color: string }) {
+  return (
+    <div className="flex items-center gap-2 text-[13px] font-medium">
+      <span className="min-w-[2.1rem] shrink-0">{label}</span>
+      <span className="h-2 flex-1 overflow-hidden rounded-full bg-line">
+        <span className="block h-full rounded-full transition-[width] duration-500" style={{ width: `${value}%`, background: color }} />
+      </span>
+      <span className="w-6 shrink-0 text-right tabular-nums">{Math.round(value)}</span>
+    </div>
+  );
+}
+
 /** How much of something there is, and the one thing that helps. */
 export function MeterRow({ label, value, color, help }: { label: string; value: number; color: string; help?: { label: string; onClick: () => void } }) {
   return (
@@ -593,16 +663,6 @@ export function ScreenCanvas({ kind, film, playing, pcMode }: {
 
 /* ---------------- phone ---------------- */
 
-const NOTES = [
-  { id: 1, title: "阿德萊德週末去哪玩？海邊日落絕了", author: "小鼠的日常", likes: 1288, hue: "linear-gradient(150deg,#f7b733,#e07a3f)", tall: true, body: "傍晚去海邊散步，天空從金色變成粉色，隨手拍都是大片。記得帶外套，海風有點涼。" },
-  { id: 2, title: "小戶型廚房收納，島台這樣用最順手", author: "家居研究所", likes: 964, hue: "linear-gradient(150deg,#a8c3a0,#5c9463)", tall: false, body: "島台一邊備菜一邊當餐桌，餐椅放兩側，走動不打架。常用調料放手邊，檯面立刻清爽。" },
-  { id: 3, title: "橘貓的十個睡姿，第九個笑死我", author: "貓奴日記", likes: 3421, hue: "linear-gradient(150deg,#f2c14e,#e8933f)", tall: false, body: "從攤成一張餅到抱著尾巴睡，橘貓的睡姿永遠有新花樣。你家貓最愛哪一種？" },
-  { id: 4, title: "雙人床這樣鋪，睡覺幸福感拉滿", author: "慢生活", likes: 756, hue: "linear-gradient(150deg,#8fb2cc,#5b7fa6)", tall: true, body: "枕頭蓬鬆、被子輕軟，床頭燈暖光一開，整個房間都安靜下來了。" },
-  { id: 5, title: "SPA 大浴缸泡澡儀式感清單", author: "放鬆時刻", likes: 1102, hue: "linear-gradient(150deg,#bfe0ea,#3fa7c9)", tall: false, body: "水溫剛好、泡泡綿密，再放一點音樂，泡完直接鑽被窩，睡得特別香。" },
-  { id: 6, title: "滿天星插瓶小技巧，花期翻倍", author: "花藝新手", likes: 689, hue: "linear-gradient(150deg,#f5d7e0,#e58aa5)", tall: true, body: "斜剪花莖、勤換水、避開直曬，茶几上的滿天星能開好久。" },
-  { id: 7, title: "掃拖機選房間清掃，懶人福音", author: "智能家居控", likes: 843, hue: "linear-gradient(150deg,#d9c3a0,#a9743f)", tall: false, body: "指定房間它自己去掃，掃完回充電座，地板每天都是乾淨的。" },
-  { id: 8, title: "陽台吹風的傍晚，什麼都不想做", author: "小團的日常", likes: 927, hue: "linear-gradient(150deg,#cfe0c2,#7d9b76)", tall: false, body: "推開落地窗，風裡有草木香。兩個人並排站著，日子慢慢的就很好。" },
-];
 
 export type PhoneApp = "wechat" | "calendar" | "recipes" | "notices" | "camera" | "album" | "music" | "xhs" | "map" | "weather" | "settings";
 export const APP_LABEL: Record<PhoneApp, string> = {
@@ -634,17 +694,23 @@ const MAP_PLACES = [
   { id: "market", label: "超市", x: 24, y: 40, km: 0.8, min: 10 },
   { id: "park", label: "公園", x: 72, y: 34, km: 1.2, min: 15 },
   { id: "clinic", label: "診所", x: 82, y: 66, km: 2.4, min: 8 },
+  { id: "tcm", label: "中醫院", x: 64, y: 82, km: 2.9, min: 9 },
+  { id: "clothing", label: "衣服店", x: 42, y: 30, km: 1.6, min: 7 },
+  { id: "jewelry", label: "首飾店", x: 56, y: 44, km: 1.8, min: 8 },
+  { id: "estate", label: "地產商", x: 34, y: 56, km: 2.1, min: 9 },
+  { id: "hospital", label: "醫院", x: 46, y: 70, km: 2.6, min: 8 },
   { id: "it", label: "IT 公司", x: 18, y: 74, km: 3.1, min: 12 },
   { id: "beach", label: "海邊", x: 88, y: 14, km: 9.5, min: 22 },
 ] as const;
 
-const toggled = (set: Set<number>, id: number): Set<number> => {
-  const next = new Set(set);
-  if (!next.delete(id)) next.add(id);
-  return next;
+const XHS_ACCOUNT: Record<PhoneOwner, { id: string; avatar: string; bg: string }> = {
+  tuan: { id: "xiaotuan_ade", avatar: "團", bg: "#5b7fa6" },
+  shu: { id: "xiaoshu_ade", avatar: "鼠", bg: "#c9859b" },
 };
 
-export function PhonePage({ app, onApp, slots, chat, onChat, back, onPhoneEvent, notices }: {
+export function PhonePage({ owner, app, onApp, slots, chat, onChat, back, onPhoneEvent, notices, onEarn }: {
+  /** Whose phone it is: their WeChat, album and 小紅書 account. */
+  owner: PhoneOwner;
   /** Null: the first page with all the apps. */
   app: PhoneApp | null;
   onApp: (app: PhoneApp) => void;
@@ -657,9 +723,11 @@ export function PhonePage({ app, onApp, slots, chat, onChat, back, onPhoneEvent,
   onPhoneEvent?: PhoneEventHandler;
   /** Messages nobody has answered yet. */
   notices?: number;
+  /** 小紅書廣告酬勞進錢包。 */
+  onEarn?: (amount: number, label: string) => void;
 }) {
   const social = useSocial();
-  const unread = Object.values(social.unread).reduce((a, b) => a + b, 0);
+  const unread = Object.values(social.accounts[owner].unread).reduce((a, b) => a + b, 0);
   const [scene, setScene] = useState(0);
   const [flash, setFlash] = useState(false);
   const [lastShot, setLastShot] = useState<Photo | null>(null);
@@ -683,7 +751,7 @@ export function PhonePage({ app, onApp, slots, chat, onChat, back, onPhoneEvent,
     playShutter();
     setFlash(true);
     window.setTimeout(() => setFlash(false), 260);
-    const shot = savePhoto(CAMERA_SCENES[scene]!.kind, CAMERA_SCENES[scene]!.label);
+    const shot = savePhoto(owner, CAMERA_SCENES[scene]!.kind, CAMERA_SCENES[scene]!.label);
     setLastShot(shot);
     setAlbumTick((n) => n + 1);
   };
@@ -695,31 +763,180 @@ export function PhonePage({ app, onApp, slots, chat, onChat, back, onPhoneEvent,
     musicRef.current = startMusic(title);
     setSong(title);
   };
-  const [openNote, setOpenNote] = useState<number | null>(null);
-  const [liked, setLiked] = useState<Set<number>>(new Set());
-  const [saved, setSaved] = useState<Set<number>>(new Set());
-  const note = NOTES.find((n) => n.id === openNote);
+  const [xhsTab, setXhsTab] = useState<"discover" | "following" | "messages" | "saved" | "mine">("discover");
+  const [openFeed, setOpenFeed] = useState<FeedNote | null>(null);
+  const [dmBlogger, setDmBlogger] = useState<string | null>(null);
+  const [dmDraft, setDmDraft] = useState("");
+  const [xhsSocial, setXhsSocial] = useState<XhsSocial>(() => seedNotices(owner));
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [myNotes, setMyNotes] = useState<XhsNote[]>(() => loadXhs(owner));
+  const [xhsDraft, setXhsDraft] = useState<{ photo: Photo; title: string; caption: string } | null>(null);
+  const [xhsComment, setXhsComment] = useState<Record<string, string>>({});
+  const [xhsNotice, setXhsNotice] = useState("");
+  const [adTick, setAdTick] = useState(0);
+  void adTick;
+  const startXhsPost = (photo: Photo) => {
+    setXhsDraft({
+      photo,
+      title: photo.place ? `${photo.place}打卡成功` : photo.label,
+      caption: photo.place
+        ? `來${photo.place}打卡啦，${photo.label}。天氣好，心情也好，和 libie 一起慢慢過日子。`
+        : `${photo.label}，記錄一下小家的日常。`,
+    });
+    onApp("xhs");
+    setOpenFeed(null); setXhsTab("mine");
+  };
+  const publishXhs = () => {
+    if (!xhsDraft) return;
+    const partner = owner === "tuan" ? "小鼠" : "小團";
+    const place = xhsDraft.photo.place ?? "我們的小家";
+    const note: XhsNote = {
+      id: `xhs-${owner}-${Date.now()}`,
+      photoId: xhsDraft.photo.id,
+      title: xhsDraft.title.trim() || xhsDraft.photo.label,
+      caption: xhsDraft.caption.trim(),
+      place,
+      at: Date.now(),
+      likes: scaledLikes(place, myNotes.reduce((sum, n) => sum + n.likes, 0)),
+      liked: false,
+      comments: [{ who: partner, text: "打卡成功，照片拍得真好看！" }],
+    };
+    const next = [note, ...myNotes];
+    setMyNotes(next);
+    saveXhs(owner, next);
+    setXhsDraft(null);
+    const total = next.reduce((sum, n) => sum + n.likes, 0);
+    window.setTimeout(() => {
+      updateXhsSocial((s) => ({
+        ...s,
+        notices: [
+          { id: `n-tag-${Date.now()}`, kind: "tag" as const, who: "貓奴日記", text: `@${OWNER_NAME[owner]}的日常 新筆記太好看了，libie 出鏡了嗎？`, noteTitle: note.title, bloggerId: "catdiary", at: Date.now(), read: false },
+          { id: `n-like-${Date.now() + 1}`, kind: "like" as const, who: "海邊日落收集者", text: `讚了你的筆記《${note.title}》`, noteTitle: note.title, at: Date.now(), read: false },
+          { id: `n-comment-${Date.now() + 2}`, kind: "comment" as const, who: "穿搭小May", text: `評論了你的筆記《${note.title}》：打卡成功，照片拍得真好看！`, noteTitle: note.title, at: Date.now(), read: false },
+          ...s.notices,
+        ],
+      }));
+      try {
+        window.dispatchEvent(new CustomEvent("xhs-notice", {
+          detail: { owner, text: `小紅書消息：有人 @${OWNER_NAME[owner]}、點讚和評論了新筆記` },
+        }));
+      } catch { /* ignore */ }
+    }, 3000);
+    setXhsNotice(total > XHS_INFLUENCER_LIKES
+      ? `已發到${OWNER_NAME[owner]}的小紅書：${note.title}。總點讚 ${total}，超過 ${XHS_INFLUENCER_LIKES}，${OWNER_NAME[owner]}成為網紅啦！`
+      : `已發到${OWNER_NAME[owner]}的小紅書：${note.title}（${note.place}打卡），總點讚 ${total} / ${XHS_INFLUENCER_LIKES}`);
+  };
+  const updateMyNote = (id: string, fn: (n: XhsNote) => XhsNote) => {
+    const next = myNotes.map((n) => (n.id === id ? fn(n) : n));
+    setMyNotes(next);
+    saveXhs(owner, next);
+  };
+  const myTotalLikes = myNotes.reduce((sum, n) => sum + n.likes, 0);
+  const unreadNotices = xhsSocial.notices.filter((n) => !n.read).length;
+  const updateXhsSocial = (fn: (s: XhsSocial) => XhsSocial) => {
+    setXhsSocial((prev) => { const next = fn(prev); saveSocial(owner, next); return next; });
+  };
+  const toggleIn = (list: string[], id: string) => list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+  const followButton = (bloggerId: string, small = false) => {
+    const on = xhsSocial.following.includes(bloggerId);
+    return (
+      <button type="button" aria-label={`${on ? "取消關注" : "關注"}${bloggerById(bloggerId).name}`} aria-pressed={on}
+        onClick={() => updateXhsSocial((s) => ({ ...s, following: toggleIn(s.following, bloggerId) }))}
+        className={cx("min-h-11 shrink-0 rounded-full font-bold",
+          small ? "flex-1 px-2 text-[13px]" : "px-3.5 text-[14px]",
+          on ? "bg-tile text-dim" : "bg-[#ff2442] text-white")}>
+        {on ? "已關注" : "關注"}
+      </button>
+    );
+  };
+  const feedLikeButton = (n: FeedNote, small = false) => {
+    const on = xhsSocial.likedFeed.includes(n.id);
+    return (
+      <button type="button" aria-label={`點贊筆記：${n.title}`} aria-pressed={on}
+        onClick={() => updateXhsSocial((s) => ({ ...s, likedFeed: toggleIn(s.likedFeed, n.id) }))}
+        className={cx("flex min-h-11 items-center gap-1 font-semibold tabular-nums",
+          small ? "px-1.5 text-[13px]" : "rounded-full bg-tile px-4 text-[14px]",
+          on ? "text-[#ff2442]" : "text-dim")}>
+        <Icon name="heart" size={16} filled={on} />{formatCount(n.likes + (on ? 1 : 0))}
+      </button>
+    );
+  };
+  const feedSaveButton = (n: FeedNote, small = false) => {
+    const on = xhsSocial.savedFeed.includes(n.id);
+    return (
+      <button type="button" aria-label={`${on ? "取消收藏" : "收藏"}筆記：${n.title}`} aria-pressed={on}
+        onClick={() => updateXhsSocial((s) => ({ ...s, savedFeed: toggleIn(s.savedFeed, n.id) }))}
+        className={cx("flex min-h-11 items-center justify-center gap-1 rounded-full font-semibold",
+          small ? "flex-1 px-2 text-[13px]" : "px-4 text-[14px]",
+          on ? "bg-sage-soft text-sage-deep" : "bg-tile text-dim")}>
+        <Icon name="star" size={16} filled={on} />{on ? "已收藏" : "收藏"}
+      </button>
+    );
+  };
+  const commentFeed = (n: FeedNote) => {
+    const text = (xhsComment[n.id] ?? "").trim();
+    if (!text) return;
+    updateXhsSocial((s) => ({
+      ...s,
+      feedComments: { ...s.feedComments, [n.id]: [...(s.feedComments[n.id] ?? []), { who: OWNER_NAME[owner], text }] },
+    }));
+    setXhsComment({ ...xhsComment, [n.id]: "" });
+    // the blogger replies, and it lands in messages
+    window.setTimeout(() => {
+      updateXhsSocial((s) => ({
+        ...s,
+        feedComments: { ...s.feedComments, [n.id]: [...(s.feedComments[n.id] ?? []), { who: bloggerById(n.bloggerId).name, text: "謝謝你的評論！" }] },
+        notices: [{
+          id: `n-reply-${Date.now()}`, kind: "comment" as const, who: bloggerById(n.bloggerId).name,
+          text: `回覆了你在《${n.title}》的評論`, noteTitle: n.title, feedId: n.id, bloggerId: n.bloggerId,
+          at: Date.now(), read: false,
+        }, ...s.notices],
+      }));
+    }, 2500);
+  };
+  const sendDm = () => {
+    const text = dmDraft.trim();
+    if (!text || !dmBlogger) return;
+    const blogger = bloggerById(dmBlogger);
+    setDmDraft("");
+    updateXhsSocial((s) => ({
+      ...s,
+      dms: { ...s.dms, [dmBlogger]: [...(s.dms[dmBlogger] ?? []), { from: "me" as const, text, at: Date.now() }] },
+    }));
+    window.setTimeout(() => {
+      updateXhsSocial((s) => {
+        const thread = s.dms[dmBlogger] ?? [];
+        const reply = blogger.replies[thread.filter((m) => m.from === "them").length % blogger.replies.length]!;
+        return {
+          ...s,
+          dms: { ...s.dms, [dmBlogger]: [...thread, { from: "them" as const, text: reply, at: Date.now() }] },
+          notices: [{
+            id: `n-dm-${Date.now()}`, kind: "dm" as const, who: blogger.name,
+            text: `私信你：${reply}`, bloggerId: dmBlogger, at: Date.now(), read: false,
+          }, ...s.notices],
+        };
+      });
+    }, 2200);
+  };
+  const openNotice = (n: XhsNotice) => {
+    updateXhsSocial((s) => ({ ...s, notices: s.notices.map((x) => x.id === n.id ? { ...x, read: true } : x) }));
+    if (n.kind === "dm" && n.bloggerId) { setDmBlogger(n.bloggerId); return; }
+    const feed = n.feedId ? FEED_NOTES.find((f) => f.id === n.feedId) : undefined;
+    if (feed) { setOpenFeed(feed); return; }
+    setXhsTab("mine");
+  };
+  const feedList = xhsTab === "following"
+    ? FEED_NOTES.filter((n) => xhsSocial.following.includes(n.bloggerId))
+    : xhsTab === "saved"
+      ? FEED_NOTES.filter((n) => xhsSocial.savedFeed.includes(n.id))
+      : FEED_NOTES;
   back.current = () => {
-    if (app === "xhs" && note) setOpenNote(null);
+    if (app === "xhs" && dmBlogger) setDmBlogger(null);
+    else if (app === "xhs" && openFeed) setOpenFeed(null);
     else if (app === "album" && viewPhoto) setViewPhoto(null);
     else return false;
     return true;
   };
-  const like = (n: (typeof NOTES)[number], plain = false) => (
-    <button
-      type="button"
-      aria-label={`點贊：${n.title}`}
-      aria-pressed={liked.has(n.id)}
-      onClick={() => setLiked((set) => toggled(set, n.id))}
-      className={cx(
-        "px-3 text-[13px] font-semibold tabular-nums",
-        !plain && "rounded-full bg-tile px-4 text-[14px]",
-        liked.has(n.id) ? "text-[#e0304a]" : "text-dim",
-      )}
-    >
-      <span className="flex items-center gap-1"><Icon name="heart" size={16} filled={liked.has(n.id)} />{n.likes + (liked.has(n.id) ? 1 : 0)}</span>
-    </button>
-  );
   return (
     <div className="flex h-full min-h-0 flex-col">
       {app === null && (() => {
@@ -741,42 +958,311 @@ export function PhonePage({ app, onApp, slots, chat, onChat, back, onPhoneEvent,
         );
       })()}
       {app !== null && slots[app]}
-      {app === "wechat" && <WeChatPage open={chat} onChat={onChat} onPhoneEvent={onPhoneEvent} />}
-      {app === "xhs" && !note && (
-        <div className="grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 overflow-y-auto pb-4">
-          {NOTES.map((n) => (
-            <article key={n.id} className="overflow-hidden rounded-[18px] bg-tile">
-              <button type="button" aria-label={`打開筆記：${n.title}`} onClick={() => setOpenNote(n.id)} className="block w-full text-left">
-                <span className="block" style={{ background: n.hue, height: n.tall ? 118 : 84 }} />
-                <span className="block px-2.5 pt-2 text-[14px] leading-snug font-semibold">{n.title}</span>
+      {app === "wechat" && <WeChatPage owner={owner} open={chat} onChat={onChat} onPhoneEvent={onPhoneEvent} />}
+      {app === "xhs" && (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {/* tabs: discover feed of other bloggers first, then following,
+              messages (tag/comment/like/DM notices), saved, and mine */}
+          <div role="tablist" aria-label="小紅書分頁" className="mb-3 grid grid-cols-5 gap-1.5">
+            {([
+              ["discover", "發現"], ["following", "關注"],
+              ["messages", `消息${unreadNotices > 0 ? ` ${unreadNotices}` : ""}`],
+              ["saved", "收藏"], ["mine", "我的"],
+            ] as const).map(([id, label]) => (
+              <button key={id} type="button" role="tab" aria-selected={xhsTab === id}
+                aria-label={`小紅書${label}`}
+                onClick={() => { setXhsTab(id); setOpenFeed(null); setDmBlogger(null); }}
+                className={cx("min-h-11 rounded-full px-1 text-[14px] font-bold",
+                  xhsTab === id ? "bg-[#ff2442] text-white" : "bg-tile text-dim")}>
+                {label}
               </button>
-              <div className="flex items-center justify-between pl-2.5">
-                <span className="min-w-0 truncate text-[13px] text-dim">{n.author}</span>
-                {like(n, true)}
+            ))}
+          </div>
+          {xhsNotice && <p role="status" className="mb-3 rounded-[10px] bg-sage-soft px-3 py-2 text-[14px] text-sage-deep">{xhsNotice}</p>}
+
+          {dmBlogger ? (
+            /* ---- DM chat with a blogger ---- */
+            <section aria-label={`私信${bloggerById(dmBlogger).name}`}>
+              <div className="mb-2 flex items-center gap-2">
+                <button type="button" aria-label="返回小紅書消息" onClick={() => setDmBlogger(null)}
+                  className="min-h-11 rounded-full bg-tile px-3.5 text-[14px] font-semibold">返回</button>
+                <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-full font-bold text-white"
+                  style={{ background: bloggerById(dmBlogger).bg }}>{bloggerById(dmBlogger).avatar}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-bold">{bloggerById(dmBlogger).name}</span>
+                  <span className="block text-[12px] text-dim">{bloggerById(dmBlogger).bio} · 粉絲 {formatCount(bloggerById(dmBlogger).followers)}</span>
+                </span>
+                {followButton(dmBlogger)}
+              </div>
+              <div className="space-y-2 rounded-[14px] bg-tile p-3">
+                {(xhsSocial.dms[dmBlogger] ?? []).length === 0 && (
+                  <p className="text-[14px] text-dim">和{bloggerById(dmBlogger).name}打個招呼吧</p>
+                )}
+                {(xhsSocial.dms[dmBlogger] ?? []).map((m, i) => (
+                  <p key={i} className={cx("max-w-[82%] rounded-2xl px-3 py-2 text-[14px] leading-relaxed",
+                    m.from === "me" ? "ml-auto bg-[#ff2442] text-white" : "bg-white")}>
+                    {m.text}
+                  </p>
+                ))}
+              </div>
+              <div className="mt-2 flex gap-1.5">
+                <input aria-label={`私信${bloggerById(dmBlogger).name}`} value={dmDraft}
+                  onChange={(e) => setDmDraft(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") sendDm(); }}
+                  placeholder="發私信…" className="field min-w-0 flex-1" />
+                <button type="button" aria-label="發送私信" disabled={!dmDraft.trim()} onClick={sendDm}
+                  className="shrink-0 rounded-[10px] bg-[#ff2442] px-4 text-[14px] font-bold text-white disabled:opacity-40">發送</button>
+              </div>
+            </section>
+          ) : openFeed ? (
+            /* ---- one blogger note, opened ---- */
+            <article aria-label={`筆記：${openFeed.title}`}>
+              <button type="button" aria-label="返回小紅書發現" onClick={() => setOpenFeed(null)}
+                className="mb-2 min-h-11 rounded-full bg-tile px-3.5 text-[14px] font-semibold">返回</button>
+              <PhotoArt photo={{ id: openFeed.id, kind: openFeed.kind, label: openFeed.title, place: openFeed.place, at: 0 }}
+                className="block h-52 w-full rounded-[14px]" />
+              <div className="mt-2 flex items-center gap-2">
+                <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-full font-bold text-white"
+                  style={{ background: bloggerById(openFeed.bloggerId).bg }}>{bloggerById(openFeed.bloggerId).avatar}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-bold">{bloggerById(openFeed.bloggerId).name}</span>
+                  <span className="block text-[12px] text-dim">{bloggerById(openFeed.bloggerId).bio} · 粉絲 {formatCount(bloggerById(openFeed.bloggerId).followers)}</span>
+                </span>
+                {followButton(openFeed.bloggerId)}
+                <button type="button" aria-label={`私信${bloggerById(openFeed.bloggerId).name}`}
+                  onClick={() => setDmBlogger(openFeed.bloggerId)}
+                  className="min-h-11 shrink-0 rounded-full bg-tile px-3.5 text-[14px] font-semibold">私信</button>
+              </div>
+              <h3 className="mt-2 text-[17px] font-bold">{openFeed.title}</h3>
+              <p className="text-[13px] font-semibold text-[#ff2442]">#{openFeed.topic} · 📍 {openFeed.place}</p>
+              <p className="mt-1 text-[14px] leading-relaxed">{openFeed.caption}</p>
+              <div className="mt-2 flex gap-2">
+                {feedLikeButton(openFeed)}
+                {feedSaveButton(openFeed)}
+              </div>
+              <ul className="mt-3 space-y-1.5 rounded-[10px] bg-tile px-3 py-2 text-[13px]">
+                {[...openFeed.comments, ...(xhsSocial.feedComments[openFeed.id] ?? [])].map((cm, i) => (
+                  <li key={i}><span className="font-semibold">{cm.who}：</span>{cm.text}</li>
+                ))}
+              </ul>
+              <div className="mt-2 flex gap-1.5">
+                <input aria-label={`評論筆記：${openFeed.title}`} value={xhsComment[openFeed.id] ?? ""}
+                  onChange={(e) => setXhsComment({ ...xhsComment, [openFeed.id]: e.target.value })}
+                  placeholder="寫評論…" className="field min-w-0 flex-1" />
+                <button type="button" aria-label="發送評論" disabled={!(xhsComment[openFeed.id] ?? "").trim()}
+                  onClick={() => commentFeed(openFeed)}
+                  className="shrink-0 rounded-[10px] bg-[#ff2442] px-4 text-[14px] font-bold text-white disabled:opacity-40">評論</button>
               </div>
             </article>
-          ))}
+          ) : xhsTab === "messages" ? (
+            /* ---- notices: tag / comment / like / DM / follow ---- */
+            <section aria-label="小紅書消息通知">
+              <h3 className="mb-2 text-[15px] font-bold">消息{xhsSocial.notices.some((n) => !n.read) ? "（有未讀）" : ""}</h3>
+              <div className="space-y-2">
+                {xhsSocial.notices.map((n) => (
+                  <button key={n.id} type="button"
+                    aria-label={`${n.who}${n.kind === "tag" ? " tag 了你" : n.kind === "dm" ? "私信你" : n.kind === "comment" ? "評論了你" : n.kind === "like" ? "讚了你" : "關注了你"}：${n.text}`}
+                    onClick={() => openNotice(n)}
+                    className={cx("block w-full rounded-[14px] px-3 py-2.5 text-left", n.read ? "bg-tile" : "bg-[#fdeef0]")}>
+                    <span className="flex items-center gap-1.5 text-[14px] font-bold">
+                      <span className="rounded-full bg-[#ff2442] px-2 py-0.5 text-[12px] text-white">
+                        {{ tag: "@ tag", comment: "評論", like: "點讚", dm: "私信", follow: "關注" }[n.kind]}
+                      </span>
+                      {n.who}
+                      {!n.read && <span className="text-[12px] text-[#ff2442]">未讀</span>}
+                    </span>
+                    <span className="mt-0.5 block text-[14px] leading-relaxed">{n.text}</span>
+                    {n.noteTitle && <span className="block text-[13px] text-dim">筆記：{n.noteTitle}（點開查看回覆）</span>}
+                  </button>
+                ))}
+                {xhsSocial.notices.length === 0 && <p className="text-[14px] text-dim">還沒有消息</p>}
+              </div>
+              <h3 className="mt-4 mb-2 text-[15px] font-bold">私信</h3>
+              <div className="space-y-2">
+                {BLOGGERS.filter((b) => (xhsSocial.dms[b.id] ?? []).length > 0).map((b) => (
+                  <button key={b.id} type="button" aria-label={`打開私信：${b.name}`} onClick={() => setDmBlogger(b.id)}
+                    className="flex w-full items-center gap-2.5 rounded-[14px] bg-tile px-3 py-2.5 text-left">
+                    <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full font-bold text-white" style={{ background: b.bg }}>{b.avatar}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[15px] font-bold">{b.name}</span>
+                      <span className="block truncate text-[13px] text-dim">{xhsSocial.dms[b.id]!.at(-1)?.text}</span>
+                    </span>
+                  </button>
+                ))}
+                {BLOGGERS.every((b) => (xhsSocial.dms[b.id] ?? []).length === 0) && (
+                  <p className="text-[14px] text-dim">還沒有私信，去發現頁找博主聊聊</p>
+                )}
+              </div>
+            </section>
+          ) : xhsTab === "mine" ? (
+            /* ---- my account and my notes ---- */
+            <>
+              <section aria-label={`${OWNER_NAME[owner]}的小紅書帳號`} className="mb-3 flex items-center gap-3 rounded-[14px] bg-tile px-3 py-2.5">
+                <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full font-bold text-white" style={{ background: XHS_ACCOUNT[owner].bg }}>{XHS_ACCOUNT[owner].avatar}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5 text-[16px] font-bold">
+                    {OWNER_NAME[owner]}的日常
+                    {myTotalLikes > XHS_INFLUENCER_LIKES && (
+                      <span className="rounded-full bg-[#ff2442] px-2 py-0.5 text-[12px] font-bold text-white">網紅認證</span>
+                    )}
+                  </span>
+                  <span className="block text-[13px] text-dim">
+                    小紅書號：{XHS_ACCOUNT[owner].id} · {myNotes.length} 篇筆記 · 粉絲 {formatCount(followerCount(owner))} · 總點讚 {myTotalLikes}
+                    {myTotalLikes <= XHS_INFLUENCER_LIKES
+                      ? `（超過 ${XHS_INFLUENCER_LIKES} 成為網紅）`
+                      : myTotalLikes <= XHS_AD_LIKES
+                        ? `（超過 ${XHS_AD_LIKES} 有品牌私信接廣告賺錢）`
+                        : "（品牌私信中，可接廣告賺錢）"}
+                  </span>
+                </span>
+                <button type="button" aria-label="從相冊選照片發小紅書" onClick={() => onApp("album")}
+                  className="shrink-0 rounded-[10px] bg-[#ff2442] px-3.5 text-[14px] font-bold text-white">發筆記</button>
+              </section>
+              {myTotalLikes > XHS_AD_LIKES && (() => {
+                const offer = currentOffer(owner);
+                return (
+                  <section aria-label="品牌私信廣告邀請" className="mb-3 rounded-[14px] bg-white p-3 shadow-sm">
+                    <p className="text-[13px] font-bold text-[#ff2442]">品牌私信 · 總點讚超過 {XHS_AD_LIKES}</p>
+                    <p className="mt-1 text-[16px] font-bold">{offer.brand}邀請你發廣告</p>
+                    <p className="text-[14px] leading-relaxed">{offer.line}</p>
+                    <p className="mt-1 text-[14px] text-dim">產品：{offer.product} · 酬勞 <span className="font-bold text-ink">${offer.pay}</span>，進小團小鼠錢包</p>
+                    <div className="mt-2 flex gap-2">
+                      <button type="button" aria-label={`接單發廣告：${offer.brand}，酬勞 ${offer.pay} 元`}
+                        onClick={() => {
+                          const ad: XhsNote = {
+                            id: `xhs-ad-${owner}-${Date.now()}`,
+                            photoId: myNotes[0]?.photoId ?? "libie-1",
+                            title: `【廣告】${offer.product}，真的好用`,
+                            caption: `${offer.brand}邀請分享：${offer.product}。${offer.line}（廣告合作，酬勞 $${offer.pay}）`,
+                            place: "品牌合作",
+                            at: Date.now(),
+                            likes: scaledLikes("海邊", myTotalLikes),
+                            liked: false,
+                            comments: [{ who: owner === "tuan" ? "小鼠" : "小團", text: "接廣告啦，賺錢進錢包！" }],
+                          };
+                          const next = [ad, ...myNotes];
+                          setMyNotes(next);
+                          saveXhs(owner, next);
+                          recordAd(owner);
+                          setAdTick((n) => n + 1);
+                          onEarn?.(offer.pay, `${offer.brand}廣告酬勞`);
+                          setXhsNotice(`廣告筆記已發布，${offer.brand}酬勞 $${offer.pay} 已進小團小鼠錢包`);
+                        }}
+                        className="flex-1 rounded-[10px] bg-[#ff2442] px-3.5 text-[15px] font-bold text-white">接單發廣告，賺 ${offer.pay}</button>
+                      <button type="button" aria-label="婉拒這個廣告邀請"
+                        onClick={() => { recordAd(owner); setAdTick((n) => n + 1); setXhsNotice("已婉拒，看看下一家品牌私信"); }}
+                        className="rounded-[10px] bg-tile px-3.5 text-[14px] font-semibold">婉拒</button>
+                    </div>
+                  </section>
+                );
+              })()}
+              {xhsDraft && (
+                <section aria-label="發小紅書筆記" className="mb-3 rounded-[14px] bg-white p-3 shadow-sm">
+                  <PhotoArt photo={xhsDraft.photo} className="block h-44 w-full rounded-[12px]" />
+                  <p className="mt-2 text-[13px] font-semibold text-[#ff2442]">📍 {xhsDraft.photo.place ?? "我們的小家"}打卡{photoTime(xhsDraft.photo.at) ? ` · ${photoTime(xhsDraft.photo.at)}` : ""}</p>
+                  <input aria-label="小紅書筆記標題" value={xhsDraft.title}
+                    onChange={(e) => setXhsDraft({ ...xhsDraft, title: e.target.value })}
+                    className="field mt-2 w-full" placeholder="標題" />
+                  <textarea aria-label="小紅書筆記文案" value={xhsDraft.caption} rows={3}
+                    onChange={(e) => setXhsDraft({ ...xhsDraft, caption: e.target.value })}
+                    className="field mt-2 w-full py-2" placeholder="文案" />
+                  <div className="mt-2 flex gap-2">
+                    <button type="button" aria-label="發布小紅書筆記" onClick={publishXhs}
+                      className="flex-1 rounded-[10px] bg-[#ff2442] px-3.5 text-[15px] font-bold text-white">一鍵發布打卡</button>
+                    <button type="button" aria-label="取消發小紅書" onClick={() => setXhsDraft(null)}
+                      className="rounded-[10px] bg-tile px-3.5 text-[14px] font-semibold">取消</button>
+                  </div>
+                </section>
+              )}
+              <h3 className="mb-2 text-[15px] font-bold">我的筆記</h3>
+              {myNotes.length === 0 && <p className="text-[14px] text-dim">還沒有筆記，去相冊選照片發一篇吧</p>}
+              <div className="space-y-3">
+                {myNotes.map((n) => (
+                  <article key={n.id} className="overflow-hidden rounded-[14px] bg-white shadow-sm">
+                    <PhotoArt photo={photoById(n.photoId)} className="block h-44 w-full" />
+                    <div className="px-3 py-2.5">
+                      <p className="text-[16px] font-bold">{n.title}</p>
+                      <p className="text-[13px] font-semibold text-[#ff2442]">📍 {n.place}打卡 · {photoTime(n.at)}</p>
+                      <p className="mt-1 text-[14px] leading-relaxed">{n.caption}</p>
+                      <button type="button" aria-label={`點贊我的筆記：${n.title}`} aria-pressed={n.liked}
+                        onClick={() => updateMyNote(n.id, (x) => ({ ...x, liked: !x.liked, likes: x.likes + (x.liked ? -1 : 1) }))}
+                        className={cx("mt-1 flex items-center gap-1 px-2 text-[14px] font-semibold", n.liked ? "text-[#ff2442]" : "text-dim")}>
+                        <Icon name="heart" size={16} filled={n.liked} />{n.likes || "點贊"}
+                      </button>
+                      {n.comments.length > 0 && (
+                        <ul className="mt-1 space-y-1 rounded-[8px] bg-tile px-2.5 py-1.5 text-[13px]">
+                          {n.comments.map((cm, i) => (
+                            <li key={i}><span className="font-semibold">{cm.who}：</span>{cm.text}</li>
+                          ))}
+                        </ul>
+                      )}
+                      <div className="mt-2 flex gap-1.5">
+                        <input aria-label={`評論我的筆記：${n.title}`} value={xhsComment[n.id] ?? ""}
+                          onChange={(e) => setXhsComment({ ...xhsComment, [n.id]: e.target.value })}
+                          placeholder="寫評論…" className="min-h-[40px] min-w-0 flex-1 rounded-[9px] border border-line bg-white px-2.5 text-[14px] outline-none" />
+                        <button type="button" aria-label="發送小紅書評論" disabled={!(xhsComment[n.id] ?? "").trim()}
+                          onClick={() => { updateMyNote(n.id, (x) => ({ ...x, comments: [...x.comments, { who: OWNER_NAME[owner], text: xhsComment[n.id]!.trim() }] })); setXhsComment({ ...xhsComment, [n.id]: "" }); }}
+                          className="shrink-0 rounded-[9px] bg-tile px-3 text-[14px] font-semibold disabled:opacity-40">評論</button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </>
+          ) : (
+            /* ---- discover / following / saved: other bloggers' notes ---- */
+            <>
+              <h3 className="mb-2 text-[15px] font-bold">
+                {xhsTab === "discover" ? "發現 · 推薦流" : xhsTab === "following" ? "關注的博主" : "我的收藏"}
+              </h3>
+              {xhsTab === "following" && xhsSocial.following.length === 0 && (
+                <p className="mb-2 text-[14px] text-dim">還沒有關注博主，去發現頁點關注吧</p>
+              )}
+              {xhsTab === "saved" && xhsSocial.savedFeed.length === 0 && (
+                <p className="mb-2 text-[14px] text-dim">還沒有收藏筆記，看到喜歡的點收藏</p>
+              )}
+              <div className="grid grid-cols-2 items-start gap-2">
+                {feedList.map((n, i) => (
+                  <div key={n.id} className="contents">
+                    {xhsTab === "discover" && i === 4 && myTotalLikes > XHS_INFLUENCER_LIKES && myNotes.length > 0 && (() => {
+                      const hot = [...myNotes].sort((a, b) => b.likes - a.likes)[0]!;
+                      return (
+                        <article key="own-hot" aria-label={`熱門推薦：${hot.title}`} className="overflow-hidden rounded-[14px] bg-white shadow-sm">
+                          <PhotoArt photo={photoById(hot.photoId)} className="block h-28 w-full" />
+                          <div className="px-2.5 py-2">
+                            <p className="text-[12px] font-bold text-[#ff2442]">熱門推薦 · 刷到自己</p>
+                            <p className="text-[14px] leading-snug font-semibold">{hot.title}</p>
+                            <p className="text-[12px] text-dim">{OWNER_NAME[owner]}的日常 · ♥ {hot.likes}</p>
+                          </div>
+                        </article>
+                      );
+                    })()}
+                    <article key={n.id} className="overflow-hidden rounded-[14px] bg-white shadow-sm">
+                      <button type="button" aria-label={`打開筆記：${n.title}`} onClick={() => setOpenFeed(n)} className="block w-full text-left">
+                        <PhotoArt photo={{ id: n.id, kind: n.kind, label: n.title, place: n.place, at: 0 }}
+                          className={cx("block w-full", i % 3 === 0 ? "h-36" : "h-28")} />
+                        <span className="block px-2.5 pt-2 text-[14px] leading-snug font-semibold">{n.title}</span>
+                        <span className="block px-2.5 text-[12px] font-semibold text-[#ff2442]">#{n.topic} · 📍{n.place}</span>
+                      </button>
+                      <div className="flex items-center gap-1.5 px-2.5 py-1.5">
+                        <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-bold text-white"
+                          style={{ background: bloggerById(n.bloggerId).bg }}>{bloggerById(n.bloggerId).avatar}</span>
+                        <span className="min-w-0 flex-1 truncate text-[13px] text-dim">{bloggerById(n.bloggerId).name}</span>
+                        {feedLikeButton(n, true)}
+                      </div>
+                      <div className="flex gap-1.5 px-2.5 pb-2.5">
+                        {followButton(n.bloggerId, true)}
+                        {feedSaveButton(n, true)}
+                      </div>
+                    </article>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       )}
-      {app === "xhs" && note && (
-        <div>
-          <div className="rounded-[18px]" style={{ background: note.hue, height: 150 }} />
-          <h3 className="mt-3 text-[16px] font-bold">{note.title}</h3>
-          <p className="mt-0.5 text-[13px] text-dim">{note.author}</p>
-          <p className="mt-2 text-[14px] leading-relaxed">{note.body}</p>
-          <div className="mt-3 flex gap-2">
-            {like(note)}
-            <button
-              type="button"
-              aria-pressed={saved.has(note.id)}
-              onClick={() => setSaved((set) => toggled(set, note.id))}
-              className={cx("rounded-full px-4 text-[14px] font-semibold", saved.has(note.id) ? "bg-sage-soft text-sage-deep" : "bg-tile text-dim")}
-            >
-              <span className="flex items-center gap-1.5"><Icon name="star" size={18} filled={saved.has(note.id)} />{saved.has(note.id) ? "已收藏" : "收藏"}</span>
-            </button>
-          </div>
-        </div>
-      )}
+
       {app === "camera" && (
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="relative overflow-hidden rounded-[18px] bg-black">
@@ -805,14 +1291,18 @@ export function PhonePage({ app, onApp, slots, chat, onChat, back, onPhoneEvent,
             <span className="w-14 text-center text-[13px] text-dim">舉起手機<br />茄子！</span>
           </div>
           {lastShot && (
-            <div className="mt-3 rounded-[18px] bg-sage-soft px-3 py-2" role="status">
-              <p className="text-[14px] font-semibold text-sage-deep">拍好了，已存入相冊：{lastShot.label}</p>
+            <div className="mt-3 rounded-[14px] bg-sage-soft px-3 py-2" role="status">
+              <p className="text-[14px] font-semibold text-sage-deep">拍好了，已存入{OWNER_NAME[owner]}相冊：{lastShot.label}</p>
               <div className="mt-2 flex gap-2">
-                <button type="button" className="rounded-full bg-sage px-3.5 text-[14px] font-semibold text-white"
-                  onClick={() => { postMoment(`剛拍的：${lastShot.label}`, lastShot.id); setLastShot(null); }}>
+                <button type="button" className="rounded-[10px] bg-[#07c160] px-3.5 text-[14px] font-semibold text-white"
+                  onClick={() => { postMoment(owner, `剛拍的：${lastShot.label}`, lastShot.id); setLastShot(null); }}>
                   發朋友圈
                 </button>
-                <button type="button" className="rounded-full bg-white px-3.5 text-[14px] font-semibold" onClick={() => onApp("album")}>
+                <button type="button" aria-label={`發小紅書打卡：${lastShot.label}`} className="rounded-[10px] bg-[#ff2442] px-3.5 text-[14px] font-bold text-white"
+                  onClick={() => { const photo = lastShot; setLastShot(null); startXhsPost(photo); }}>
+                  發小紅書
+                </button>
+                <button type="button" className="rounded-[10px] bg-white px-3.5 text-[14px] font-semibold" onClick={() => onApp("album")}>
                   看相冊
                 </button>
               </div>
@@ -826,21 +1316,58 @@ export function PhonePage({ app, onApp, slots, chat, onChat, back, onPhoneEvent,
             <div>
               <PhotoArt photo={viewPhoto} className="block h-64 w-full rounded-[18px]" />
               <p className="mt-2 text-[16px] font-bold">{viewPhoto.label}</p>
+              {(viewPhoto.place || viewPhoto.at > 0) && (
+                <p className="text-[13px] text-dim">{viewPhoto.place ? `${viewPhoto.place}打卡 · ` : ""}{photoTime(viewPhoto.at)}</p>
+              )}
               <div className="mt-2 flex gap-2">
-                <button type="button" className="rounded-full bg-sage px-3.5 text-[14px] font-semibold text-white"
-                  onClick={() => { postMoment(viewPhoto.label, viewPhoto.id); setViewPhoto(null); }}>
+                <button type="button" className="rounded-[10px] bg-[#07c160] px-3.5 text-[14px] font-semibold text-white"
+                  onClick={() => { postMoment(owner, viewPhoto.label, viewPhoto.id); setViewPhoto(null); }}>
                   發朋友圈
                 </button>
+                <button type="button" aria-label={`發小紅書打卡：${viewPhoto.label}`} className="rounded-[10px] bg-[#ff2442] px-3.5 text-[14px] font-bold text-white"
+                  onClick={() => { const photo = viewPhoto; setViewPhoto(null); startXhsPost(photo); }}>
+                  發小紅書
+                </button>
+                <button type="button" className="rounded-[10px] bg-tile px-3.5 text-[14px] font-semibold" onClick={() => setViewPhoto(null)}>
+                  返回相冊
+                </button>
+                <button type="button" aria-label={`刪除照片：${viewPhoto.label}`}
+                  className="rounded-[10px] bg-[#fdeef0] px-3.5 text-[14px] font-semibold text-[#a03a4a]"
+                  onClick={() => setConfirmDelete(viewPhoto.id)}>
+                  刪除照片
+                </button>
               </div>
+              {confirmDelete === viewPhoto.id && (
+                <div role="alertdialog" aria-label="確認刪除照片" className="mt-2 flex items-center gap-2 rounded-[12px] bg-[#fdeef0] px-3 py-2">
+                  <p className="flex-1 text-[14px] font-semibold text-[#a03a4a]">
+                    確定刪除這張照片嗎？只刪{OWNER_NAME[owner]}相冊裡的，刪了就沒有了。
+                  </p>
+                  <button type="button" aria-label="確認刪除這張照片"
+                    className="min-h-11 shrink-0 rounded-[10px] bg-[#a03a4a] px-3.5 text-[14px] font-bold text-white"
+                    onClick={() => { deletePhoto(owner, viewPhoto.id); setConfirmDelete(null); setViewPhoto(null); setAlbumTick((n) => n + 1); }}>
+                    確認刪除
+                  </button>
+                  <button type="button" aria-label="取消刪除照片"
+                    className="min-h-11 shrink-0 rounded-[10px] bg-white px-3.5 text-[14px] font-semibold"
+                    onClick={() => setConfirmDelete(null)}>
+                    取消
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <>
-              <p className="mb-2 text-[14px] text-dim">相冊 · {allPhotos().length} 張照片（libie、小團小鼠、風景都在這裡）</p>
+              <p className="mb-2 text-[14px] text-dim">{OWNER_NAME[owner]}的相冊 · {allPhotos(owner).length} 張照片，最新在最前面</p>
               <div className="grid grid-cols-3 gap-1.5">
-                {allPhotos().map((photo) => (
-                  <button key={photo.id} type="button" aria-label={`查看照片：${photo.label}`} onClick={() => setViewPhoto(photo)}
-                    className="overflow-hidden rounded-[14px]">
+                {allPhotos(owner).map((photo) => (
+                  <button key={photo.id} type="button" aria-label={`查看照片：${photo.label}${photo.place ? `，${photo.place}` : ""}${photo.at ? `，${photoTime(photo.at)}` : ""}`} onClick={() => setViewPhoto(photo)}
+                    className="overflow-hidden rounded-[10px] text-left">
                     <PhotoArt photo={photo} className="block h-24 w-full" />
+                    {(photo.place || photo.at > 0) && (
+                      <span className="block bg-white px-1.5 py-1 text-[11px] leading-tight text-dim">
+                        {photo.place ? `${photo.place} · ` : ""}{photoTime(photo.at)}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -966,7 +1493,7 @@ export function PhonePage({ app, onApp, slots, chat, onChat, back, onPhoneEvent,
             <p className="flex py-3 text-[15px]">小家版本<span className="ml-auto text-dim">{HOME_VERSION} · {HOME_UPDATED}</span></p>
             <p className="flex py-3 text-[15px]">住戶<span className="ml-auto text-dim">小團 · 小鼠 · libie</span></p>
             <p className="flex py-3 text-[15px]">時區<span className="ml-auto text-dim">阿德萊德</span></p>
-            <p className="flex py-3 text-[15px]">相冊照片<span className="ml-auto text-dim">{allPhotos().length} 張</span></p>
+            <p className="flex py-3 text-[15px]">相冊照片<span className="ml-auto text-dim">{allPhotos(owner).length} 張</span></p>
           </section>
         </div>
       )}

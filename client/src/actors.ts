@@ -7,9 +7,13 @@ import { NavGrid } from "./nav";
 import { HOME, WALLS, roomAt, wallRects, type Point, type Rect } from "./plan";
 import { getPlace, placeIfBuilt, PLACE_ORIGIN, type SpotLive } from "./places";
 import { buildShu, buildTuan } from "./parts/characters";
+import { buildExtra } from "./parts/characters/extras";
+import { isInfluencer } from "./xhs";
+import { bellyScale, getPregnancyVisual, personalityById } from "./pregnancy";
 import { effectsLayer, type Effect, type EffectPool } from "./parts/effects/effects";
 import {
-  CONTACT, type ActionOptions, type Effects, type Expression, type Held, type OutfitId, type PersonAction, type PersonCharacter, type PersonPose, type WorldAnchor,
+  CONTACT, type ActionOptions, type Effects, type Expression, type Held, type Look,
+  type OutfitId, type PersonAction, type PersonCharacter, type PersonPose, type WorldAnchor,
 } from "./parts/characters/types";
 import type { TvMood } from "./tv";
 import { isSoup, type ActorScene, type Errand, type PlaceId, type Scene3D, type SpotId, type Using, type Who, type WorldSpot } from "./sceneTypes";
@@ -1024,9 +1028,10 @@ export class PersonActor {
   }
 
   /** Other clothes: with a little twinkle when somebody can see it. */
-  dress(outfit: OutfitId): boolean {
+  dress(outfit: OutfitId, look?: Look | null): boolean {
     const changed = this.outfit !== null && this.outfit !== outfit;
     this.outfit = outfit;
+    this.char.setLook(look ?? null);
     this.char.setOutfit(outfit);
     return changed;
   }
@@ -1379,6 +1384,208 @@ const PASTIME = /^(plant-|planter-|balcony-tree|guest-plant-stand|bookshelf|leis
 /** A tap's goal as one word, for telling whether it is still the same. */
 const sentTo = (to: Point | SpotId | undefined): string => (to === undefined ? "" : typeof to === "string" ? to : `${to[0]},${to[1]}`);
 
+/* ---------------- the fan who recognises an influencer ---------------- */
+
+/** Fan dialogue goes to the app as an event: subtitle bubble + voice,
+    and the selfie is saved into the influencer's album. */
+export interface FanTalkDetail {
+  speaker: string; line: string; who: Who; kind: "talk" | "sign" | "photo"; place: string;
+}
+const fanSay = (detail: FanTalkDetail): void => {
+  try { window.dispatchEvent(new CustomEvent("fan-talk", { detail })); } catch { /* no window in tests */ }
+};
+const FAN_LINES: Record<Who, { hello: string; reply: string; sign: string; signed: string; photo: string; bye: string }> = {
+  shu: {
+    hello: "小鼠！真的是你！我天天刷你的小紅書，libie 太可愛了！",
+    reply: "你好呀，謝謝你喜歡我們和 libie，今天過得好嗎？",
+    sign: "可以幫我簽個名嗎？我帶了本子！",
+    signed: "好呀，簽好了，要天天開心哦！",
+    photo: "再一起拍張合照好不好？茄子！",
+    bye: "謝謝小鼠！我會一直關注你的！",
+  },
+  tuan: {
+    hello: "小團！刷到你的筆記了，你和小鼠太甜了！",
+    reply: "哈哈謝謝，我們就是普普通通的小日子。",
+    sign: "能簽個名嗎？就簽這裡！",
+    signed: "簽好了，謝謝你的支持！",
+    photo: "合照一張吧，我發小紅書 tag 你！",
+    bye: "謝謝小團，祝你們和 libie 天天開心！",
+  },
+};
+
+/** When 小團 or 小鼠 is a 小紅書網紅 (over 900 likes) and arrives somewhere
+    outside, a passer-by really appears: walks over waving, says hello,
+    poses for a selfie together, waves goodbye and walks off. Once per
+    visit to a place, per influencer. */
+class FanActor {
+  readonly char: PersonCharacter;
+  private readonly mover: Mover;
+  private phase: "idle" | "approach" | "greet" | "leave" = "idle";
+  private t = 0;
+  private area: AreaId = "home";
+  private target: PersonActor | null = null;
+  private spawn: Point = [0, 0];
+  private heading = 0;
+  private readonly prevArea: Record<Who, AreaId> = { tuan: "home", shu: "home" };
+  private readonly serial: Record<Who, number> = { tuan: 0, shu: 0 };
+  private readonly greeted = new Set<string>();
+  private readonly lookAt = new THREE.Vector3();
+  private readonly notebook: THREE.Group;
+  private spoken = new Set<string>();
+
+  constructor(private readonly world: World) {
+    this.char = buildExtra("shopper", { seed: 42 });
+    this.char.root.visible = false;
+    this.char.nameTag.visible = false;
+    this.char.setExpression("smile");
+    this.mover = new Mover(this.char.root.position, world.area("home").nav);
+    // the autograph notebook the fan holds out when asking for a signature
+    this.notebook = new THREE.Group();
+    const cover = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.4, 0.035),
+      new THREE.MeshStandardMaterial({ color: "#ff2442", roughness: 0.7 }));
+    const page = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.36, 0.04),
+      new THREE.MeshStandardMaterial({ color: "#fff8ec", roughness: 0.9 }));
+    page.position.z = 0.006;
+    const pen = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 8),
+      new THREE.MeshStandardMaterial({ color: "#2c5f6e", roughness: 0.5 }));
+    pen.position.set(0.2, 0, 0.05); pen.rotation.z = 0.5;
+    this.notebook.add(cover, page, pen);
+    this.notebook.position.set(0, 0.95, 0.42);
+    this.notebook.rotation.x = -0.5;
+    this.notebook.visible = false;
+    this.char.root.add(this.notebook);
+  }
+  get pos(): THREE.Vector3 { return this.char.root.position; }
+  get visible(): boolean { return this.phase !== "idle"; }
+
+  private start(person: PersonActor): boolean {
+    const area = person.area;
+    const nav = this.world.area(area).nav;
+    const [bx1, bz1, bx2, bz2] = this.world.area(area).bounds;
+    // beside the influencer, a little in front, on free floor
+    let beside: Point | null = null;
+    for (const r of [0.85, 1.05, 1.3]) {
+      for (let k = 0; k < 16 && !beside; k++) {
+        const a = (k / 16) * TAU;
+        const q: Point = [person.pos.x + Math.sin(a) * r, person.pos.z + Math.cos(a) * r];
+        if (q[0] > bx1 + 0.4 && q[0] < bx2 - 0.4 && q[1] > bz1 + 0.4 && q[1] < bz2 - 0.4 && !nav.blocked(q[0], q[1])) beside = q;
+      }
+      if (beside) break;
+    }
+    if (!beside) return false;
+    // spawn a few metres away, preferring the camera side (+z), with a
+    // real walking route to the influencer that avoids the furniture
+    let best: { spawn: Point; path: Point[] } | null = null;
+    for (const r of [5.2, 4.2, 6.2, 3.4]) {
+      for (let k = 0; k < 24 && !best; k++) {
+        const a = (k / 24) * TAU;
+        const q: Point = [person.pos.x + Math.sin(a) * r, person.pos.z + Math.cos(a) * r];
+        if (q[0] < bx1 + 0.4 || q[0] > bx2 - 0.4 || q[1] < bz1 + 0.4 || q[1] > bz2 - 0.4 || nav.blocked(q[0], q[1])) continue;
+        const path = this.world.route(nav, q, beside);
+        if (path && pathLength({ x: q[0], z: q[1] }, path) > 1.6) best = { spawn: q, path };
+      }
+      if (best) break;
+    }
+    if (!best) return false;
+    this.area = area;
+    this.target = person;
+    this.spawn = best.spawn;
+    this.pos.set(best.spawn[0], this.world.floorY(area, best.spawn[0], best.spawn[1]), best.spawn[1]);
+    this.char.root.visible = true;
+    this.char.setPose("stand", { blend: 0 });
+    this.char.snap(best.spawn[0], best.spawn[1], Math.atan2(person.pos.x - best.spawn[0], person.pos.z - best.spawn[1]));
+    this.mover.nav = nav;
+    this.mover.start(best.path, 1.45);
+    this.heading = this.mover.heading;
+    this.char.setAction("wave", { intensity: 1.1 });
+    this.phase = "approach";
+    this.t = 0;
+    return true;
+  }
+
+  private finish(): void {
+    this.phase = "idle";
+    this.target = null;
+    this.char.root.visible = false;
+    this.mover.stop();
+  }
+
+  update(dt: number, people: readonly PersonActor[], bodies: readonly Body[]): void {
+    for (const p of people) {
+      if (p.area !== this.prevArea[p.who]) {
+        this.prevArea[p.who] = p.area;
+        if (p.area !== "home") this.serial[p.who]++;
+      }
+    }
+    if (this.phase === "idle") {
+      for (const p of people) {
+        if (p.area === "home" || !p.arrived || !isInfluencer(p.who)) continue;
+        const key = `${p.who}:${p.area}:${this.serial[p.who]}`;
+        if (this.greeted.has(key)) continue;
+        this.greeted.add(key);
+        if (this.start(p)) break;
+      }
+      if (this.phase === "idle") return;
+    }
+    const target = this.target;
+    if (!target || target.area !== this.area) { this.finish(); return; }
+    this.t += dt;
+    let speed = 0;
+    if (this.phase === "approach" || this.phase === "leave") {
+      const done = this.mover.step(dt, bodies);
+      speed = this.mover.speed;
+      this.heading = this.mover.heading;
+      this.pos.y = this.world.floorY(this.area, this.pos.x, this.pos.z);
+      if (done) {
+        if (this.phase === "leave") { this.finish(); return; }
+        this.phase = "greet";
+        this.t = 0;
+        this.spoken = new Set();
+        this.char.setAction("cheer", { intensity: 1.1 });
+      }
+    } else {
+      // Face the influencer: hello and chat, autograph, selfie, goodbye.
+      // 小鼠/小團 answer back, sign the notebook and pose for the photo.
+      this.heading = Math.atan2(target.pos.x - this.pos.x, target.pos.z - this.pos.z);
+      this.char.setLookAt(this.lookAt.set(target.pos.x, target.pos.y + 1.2, target.pos.z));
+      const lines = FAN_LINES[target.who];
+      const name = target.who === "shu" ? "小鼠" : "小團";
+      const sayOnce = (key: string, at: number, speaker: string, line: string, kind: FanTalkDetail["kind"] = "talk") => {
+        if (this.t >= at && !this.spoken.has(key)) {
+          this.spoken.add(key);
+          fanSay({ speaker, line, who: target.who, kind, place: this.area });
+        }
+      };
+      sayOnce("hello", 0.1, "路人粉絲", lines.hello);
+      sayOnce("reply", 2.2, name, lines.reply);
+      sayOnce("sign", 4.2, "路人粉絲", lines.sign, "sign");
+      sayOnce("signed", 6.4, name, lines.signed, "sign");
+      sayOnce("photo", 8.2, "路人粉絲", lines.photo, "photo");
+      sayOnce("bye", 10.6, "路人粉絲", lines.bye);
+      const action: PersonAction =
+        this.t < 2.2 ? "cheer" : this.t < 4.2 ? "talk" : this.t < 8.2 ? "carry" : this.t < 10.6 ? "callVideo" : "wave";
+      if (this.char.action !== action) this.char.setAction(action, { intensity: 1.1 });
+      this.notebook.visible = this.t >= 4.2 && this.t < 8.2;
+      const theirs: PersonAction =
+        this.t < 2.2 ? "wave" : this.t < 4.2 ? "talk" : this.t < 8.2 ? "press" : this.t < 10.6 ? "callVideo" : "wave";
+      if (target.char.action !== theirs) target.char.setAction(theirs, { intensity: 1.05 });
+      if (this.t >= 11.8) {
+        this.notebook.visible = false;
+        const nav = this.world.area(this.area).nav;
+        const path = this.world.route(nav, [this.pos.x, this.pos.z], this.spawn);
+        if (!path) { this.finish(); return; }
+        this.mover.nav = nav;
+        this.mover.start(path, 1.45);
+        this.char.setAction("wave", { intensity: 1 });
+        this.phase = "leave";
+        this.t = 0;
+      }
+    }
+    this.char.update(dt, speed, this.heading);
+  }
+  dispose(): void { this.char.dispose(); }
+}
+
 /* ---------------- everyone together ---------------- */
 
 export class Actors {
@@ -1393,6 +1600,16 @@ export class Actors {
   private readonly ctx: ActorContext;
   private readonly tvPoint: THREE.Vector3 | null;
   private readonly moments: Moments;
+  /** The passer-by fan who walks over to an influencer. */
+  readonly fan: FanActor;
+  /** 小鼠's pregnancy belly, growing with the weeks. */
+  private readonly belly: THREE.Mesh;
+  /** The baby in its crib (home, or the hospital nursery), behaving by personality. */
+  readonly baby: THREE.Group;
+  private readonly babyBody: THREE.Group;
+  private readonly babyBlanket: THREE.MeshStandardMaterial;
+  private babyT = 0;
+  private photoPoseUntil = 0;
   private scene: Scene3D | null = null;
   /** Tests can send someone to a spot; the next scene change ends it. */
   private readonly orders: { tuan?: Point | SpotId; shu?: Point | SpotId } = {};
@@ -1410,6 +1627,49 @@ export class Actors {
     this.tvPoint = tv ? new THREE.Vector3(tv.x, 0.95, tv.z) : null;
     this.ctx = { sofa: 0, cat: this.cat, catBusy: false, tv: null, tvMood: null, call: null, doors: null, viewer: null };
     this.moments = new Moments(home.group);
+    this.fan = new FanActor(world);
+    this.belly = new THREE.Mesh(new THREE.SphereGeometry(0.21, 20, 14),
+      new THREE.MeshStandardMaterial({ color: "#e8a0a8", roughness: 0.9 }));
+    this.belly.visible = false;
+    this.shu.char.root.add(this.belly);
+    // baby: crib with rails, blanket, head with hat; body group animates
+    this.baby = new THREE.Group();
+    const cribMat = new THREE.MeshStandardMaterial({ color: "#fdfcfa", roughness: 0.6 });
+    const cribBase = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.42, 0.62), cribMat);
+    cribBase.position.y = 0.42;
+    this.baby.add(cribBase);
+    for (let i = 0; i < 6; i++) {
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.42, 6), cribMat);
+      bar.position.set(-0.36 + i * 0.145, 0.82, 0.29);
+      this.baby.add(bar);
+    }
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.05, 0.05), cribMat);
+    rail.position.set(0, 1.04, 0.29);
+    this.baby.add(rail);
+    for (const [lx, lz] of [[-0.36, -0.24], [0.36, -0.24], [-0.36, 0.24], [0.36, 0.24]] as const) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.24, 8), cribMat);
+      leg.position.set(lx, 0.12, lz);
+      this.baby.add(leg);
+    }
+    this.babyBody = new THREE.Group();
+    this.babyBody.position.y = 0.66;
+    this.babyBlanket = new THREE.MeshStandardMaterial({ color: "#e8a0a8", roughness: 0.95 });
+    const blanket = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.17, 0.64), this.babyBlanket);
+    blanket.position.set(0, 0.08, 0.06);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 16, 12),
+      new THREE.MeshStandardMaterial({ color: "#ffd9b8", roughness: 0.8 }));
+    head.position.set(0, 0.17, -0.33);
+    const hat = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 10), this.babyBlanket);
+    hat.position.set(0, 0.22, -0.35);
+    hat.scale.set(1, 0.72, 1);
+    this.babyBody.add(blanket, head, hat);
+    this.baby.add(this.babyBody);
+    this.baby.visible = false;
+    this.baby.position.set(-14.2, 0, -2.1); // beside the master bed at home
+    // manual check-in photo: both raise a phone and pose for a moment
+    try {
+      window.addEventListener("photo-pose", () => { this.photoPoseUntil = performance.now() + 2600; });
+    } catch { /* no window in tests */ }
   }
 
   /** The doors and windows of the house, and the eye of whoever plays. */
@@ -1715,6 +1975,49 @@ export class Actors {
     for (const p of this.people) this.rest(p, dt);
     this.smallTalk(dt);
     this.moments.update(dt, this.cat);
+    this.fan.update(dt, this.people, this.bodies);
+    if (performance.now() < this.photoPoseUntil) {
+      this.tuan.char.setAction("callVideo", { intensity: 1.1 });
+      this.shu.char.setAction("wave", { intensity: 1.1 });
+      this.tuan.char.setExpression("happy");
+      this.shu.char.setExpression("happy");
+    }
+    this.updatePregnancy(dt);
+  }
+
+  /** Belly grows with the weeks; after birth the baby lies in the crib
+      (nursery while they are at the hospital, beside the master bed at
+      home) kicking / laughing / crying / sleeping by personality. */
+  private updatePregnancy(dt: number): void {
+    const v = getPregnancyVisual();
+    const pregnant = v.stage === "pregnant";
+    this.belly.visible = pregnant;
+    if (pregnant) {
+      const k = bellyScale(v.weeks);
+      const lying = this.shu.char.pose === "sleep" || this.shu.char.pose === "spa" || this.shu.char.pose === "side";
+      const r = 0.35 + k * 0.85;
+      this.belly.scale.set(r, r * 1.08, r * 0.92);
+      this.belly.position.set(0, lying ? 0.3 : 0.74, lying ? 0.02 : 0.13 + k * 0.09);
+    }
+    const born = v.stage === "born";
+    this.baby.visible = born;
+    if (!born) return;
+    this.babyBlanket.color.set(v.gender === "boy" ? "#a9cbd9" : "#e8a0a8");
+    const atHospital = this.people.some((p) => p.area === "hospital");
+    if (atHospital) this.baby.position.set(1300 + 8.7, 0.18, -4.25);
+    else this.baby.position.set(-14.2, 0, -2.1);
+    this.babyT += dt;
+    const pers = personalityById(v.personality);
+    const t = this.babyT;
+    // behaviour follows personality: lively kicks, clingy cries (shakes),
+    // smiley bobs, sleepy barely moves
+    const kick = Math.sin(t * (2 + pers.kick * 5)) * 0.14 * pers.kick;
+    const cryShake = pers.cry > 0.5 && Math.sin(t * 0.7) > 0.55 ? Math.sin(t * 26) * 0.02 : 0;
+    const laughBob = pers.laugh > 0.7 && Math.sin(t * 0.9 + 2) > 0.4 ? Math.abs(Math.sin(t * 7)) * 0.045 : 0;
+    const calm = 1 - pers.sleep * 0.75;
+    this.babyBody.rotation.z = kick * calm + cryShake;
+    this.babyBody.rotation.x = Math.sin(t * (1.5 + pers.kick * 3)) * 0.07 * pers.kick * calm;
+    this.babyBody.position.y = 0.66 + laughBob + Math.sin(t * 2.2) * 0.008 * calm;
   }
 
   /* ---- left to themselves ---- */
@@ -1811,9 +2114,9 @@ export class Actors {
   }
 
   /** Other clothes, with a twinkle when they change in front of us. */
-  dress(who: Who, outfit: OutfitId): void {
+  dress(who: Who, outfit: OutfitId, look?: Look | null): void {
     const p = this[who];
-    if (p.dress(outfit) && p.area === "home" && p.phase !== "new") this.moments.twinkle(p);
+    if (p.dress(outfit, look) && p.area === "home" && p.phase !== "new") this.moments.twinkle(p);
   }
 
   /** Builds the clothes nobody wears yet, one set per call. Returns false when all are there. */
@@ -1828,5 +2131,6 @@ export class Actors {
   dispose(): void {
     for (const p of this.people) p.char.dispose();
     this.cat.char.dispose();
+    this.fan.dispose();
   }
 }

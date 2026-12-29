@@ -66,6 +66,14 @@ export const ROWS: Record<PlaceId, readonly Row[]> = {
     row("tcmHerbs", "抓藥稱藥包藥", "藥師小青從藥櫃抓藥，銅秤稱好，包成藥包", at(9.8, -0.92, PI / 2), at(9.8, -0.28, PI / 2), STAND),
     row("entry", "門口", "到診所啦", at(-8.4, 1.1, 2.6), at(-7.6, 1.1, -2.7), STAND),
   ],
+  tcm: [
+    row("main", "護士喊名字", "中醫院候診區：護士阿玲喊名字，叫號牌顯示下一位進中醫診室", at(-3.0, 2.2, PI, 0.4), at(-1.05, 1.6, 0.5), does("sit", "phone"), does("stand", "wave")),
+    row("wait", "候診區", "候診區坐著等叫號，看叫號牌輪到誰", at(-4.2, 3.7, PI, 0.4), at(-3.0, 3.7, PI, 0.4), does("sit", "read"), does("sit", "phone")),
+    row("consult", "把脈診室", "中醫診室：小團坐在陳醫師對面，手臂放桌上脈枕手腕朝上，陳醫師前傾三指搭手腕把脈；小鼠坐旁邊陪診", at(-4.4, -2.08, PI, 0.4), at(-5.95, -2.0, PI, 0.4), does("sit", "pulseArm"), does("sit", "talk")),
+    row("herbs", "抓藥部付錢", "抓藥部：拿藥方在候診區等，藥師抓藥稱藥包藥，付錢進小團小鼠錢包", at(2.0, -1.62, PI), at(2.0, -3.2, 0), does("stand", "press"), does("stand", "carry")),
+    row("treat", "拔罐刮痧針灸", "治療床：拔罐看罐印顏色、刮痧紅紫痧痕慢慢顯出來、針灸扎穴位", at(-7.05, -0.75, PI / 2, 0.45), at(-6.35, -0.75, -PI / 2), does("sit", undefined, { effects: { cupping: true, shaMarks: true, needles: true } }), does("stand", "acupuncture")),
+    row("entry", "門口", "到中醫院啦", at(-4.25, 4.65, 0.15), at(-3.55, 4.65, -0.15), STAND, does("stand", "wave")),
+  ],
   market: [
     row("main", "逛超市", "推著購物車，一起慢慢逛貨架", "推車入場/小團", "推車入場/小鼠", does("stand", "push"), STAND),
     row("推車入場", "推車入場", "推購物車進超市", "推車入場/小團", "推車入場/小鼠", does("stand", "push"), STAND),
@@ -102,6 +110,53 @@ export const ROWS: Record<PlaceId, readonly Row[]> = {
     row("sandcastle", "堆沙堡", "一起堆沙堡：一個鏟沙裝桶倒扣，一個拍實城牆", at(-6.039, 3.759, -1.321), at(-7.159, 4.829, 2.914), { pose: "stand", ...SWIMWEAR }),
     row("lighthouse", "燈塔", "看看紅白燈塔", at(5.15, -4.4, PI), at(5.85, -4.4, PI), STAND, does("stand", "phone")),
     row("entry", "入口", "到海邊啦", at(1.6, 6.0, 0.15), at(2.3, 6.0, -0.15), STAND, does("stand", "wave")),
+  ],
+  clothing: [
+    row("main", "挑衣服", "衣服店：衣架上休閒T恤、牛仔、正裝、一字肩晚裝，撥開衣架一件件挑，買完存衣櫃", at(-1.5, -2.5, PI), at(1.5, -2.5, PI), does("stand", "browseClothes"), does("stand", "browseClothes")),
+    /* Fitting rooms: walk in/out straight through the curtained opening
+       (via = floor in front of the opening, same z as the booth centre);
+       the full-length mirror sits between the two booths so it never
+       blocks either doorway. */
+    row("fitting", "試衣間換衣", "進試衣間啦：拉上簾子換衣服，裡面有鏡子有凳子，換好出來照鏡子", at(-5.68, 1.45, -PI / 2), at(-5.68, 3.3, -PI / 2), does("stand", "changeClothes"), does("stand", "changeClothes"), [[-4.25, 1.45], [-4.25, 3.3]]),
+    row("mirror", "照鏡看新裝", "換好出來啦：試衣鏡前轉一圈，撫平衣角看看搭不搭", at(-3.85, 2.02, -PI / 2), at(-3.85, 2.74, -PI / 2), does("stand", "mirrorPose"), does("stand", "mirrorPose")),
+    /* Try-on bench: approach from the FRONT (east, shoe-mirror side),
+       back onto the seat, and stand up forwards again — never backwards
+       through the bench back. shoeWalk stands in that same front aisle. */
+    row("shoes", "坐下試鞋", "試鞋座位坐下：彎腰脫下舊鞋，穿上新鞋扣好，抬腳轉一轉看合不合腳", at(4.18, -0.35, PI / 2, 0.425), at(4.18, 0.75, PI / 2, 0.425), does("sit", "tryShoe"), does("sit", "tryShoe"), [[4.95, -0.35], [4.95, 0.75]]),
+    row("shoeWalk", "走兩步看合腳", "站起來向前走兩步：低頭看新鞋，轉一轉，合腳不合腳走走就知道", at(4.95, -0.35, PI / 2), at(4.95, 0.75, PI / 2), does("stand", "shoeWalk"), does("stand", "shoeWalk")),
+    row("pay", "收銀付錢", "收銀台付錢，扣小團小鼠錢包，衣服存進衣櫃", at(-0.6, 1.7, 0), at(0.6, 1.7, 0), does("stand", "press"), does("stand", "carry")),
+    row("entry", "門口", "到衣服店啦", at(-0.4, 4.1, 0.15), at(0.4, 4.1, -0.15), STAND, does("stand", "wave")),
+  ],
+  jewelry: [
+    row("main", "挑首飾", "首飾店：玻璃櫃裡項鏈、耳環、戒指、手錶，慢慢挑，買完存衣櫃配衣服", at(-1.5, -2.4, PI), at(1.5, -2.4, PI), does("stand", "browseClothes"), does("stand", "browseClothes")),
+    row("try", "試戴照鏡", "試戴鏡前：戴上項鏈摸摸耳環，抬起手腕轉一轉，鏡子裡閃閃的", at(-3.95, 1.7, -PI / 2), at(3.95, 1.7, PI / 2), does("stand", "tryJewelry"), does("stand", "tryJewelry")),
+    row("pay", "收銀付錢", "收銀台付錢，扣小團小鼠錢包，首飾存進衣櫃", at(-0.6, 1.7, 0), at(0.6, 1.7, 0), does("stand", "press"), does("stand", "carry")),
+    row("entry", "門口", "到首飾店啦", at(-0.4, 4.1, 0.15), at(0.4, 4.1, -0.15), STAND, does("stand", "wave")),
+  ],
+  estate: [
+    row("main", "看房源", "地產商：牆上房源卡有樓盤、公寓單位/別墅/平層、戶型面積價格，經紀阿房慢慢介紹", at(-7.7, -0.95, PI), at(-6.1, -0.95, PI), does("stand", "talk"), does("stand", "phone")),
+    row("tourLiving", "參觀客廳", "豪華客廳：絲絨沙發、大理石茶几、水晶吊燈、壁爐，坐下來感受一下", at(-1.0, 1.62, PI), at(0.15, 1.62, PI), does("stand", "talk"), does("stand", "wave")),
+    row("tourKitchen", "參觀廚房", "豪華廚房：大理石中島、金色水龍頭、大冰箱，以後在這裡做大餐", at(-1.15, -1.22, PI), at(0.25, -1.22, PI), does("stand", "talk"), does("stand", "browseClothes")),
+    row("tourDining", "參觀餐廳", "餐廳：大理石餐桌、絲絨餐椅、水晶吊燈，過年全家一起吃飯", at(3.25, -1.35, PI), at(4.35, -1.35, PI), does("stand", "talk"), does("stand", "wave")),
+    row("tourBed1", "參觀睡房1", "睡房1：絲絨大床、衣櫃、床頭燈，libie 肯定先佔一個枕頭", at(7.35, -4.02, PI / 2), at(7.35, -3.32, PI / 2), does("stand", "talk"), does("stand", "cheer")),
+    row("tourBed2", "參觀睡房2", "睡房2：大床衣櫃採光好，客人來住或者以後寶寶房", at(7.35, -1.57, PI / 2), at(7.35, -0.87, PI / 2), does("stand", "talk"), does("stand", "wave")),
+    row("tourBed3", "參觀睡房3", "睡房3：又一間真睡房，床和衣櫃都齊全", at(7.35, 0.88, PI / 2), at(7.35, 1.58, PI / 2), does("stand", "talk"), does("stand", "cheer")),
+    row("tourBed4", "參觀睡房4", "睡房4：第四間睡房，全家一人一間都夠住", at(7.35, 3.33, PI / 2), at(7.35, 4.03, PI / 2), does("stand", "talk"), does("stand", "wave")),
+    row("tourUp1", "參觀二樓主臥", "走樓梯上二樓：主臥絲絨大床、衣櫃、吊燈，豪華裝修", at(7.35, -4.02, PI / 2, 2.35), at(7.35, -3.32, PI / 2, 2.35), does("stand", "talk"), does("stand", "cheer")),
+    row("tourUp2", "參觀二樓睡房", "二樓睡房：大床衣櫃採光好，樓上樓下房間都齊全", at(7.35, -1.57, PI / 2, 2.35), at(7.35, -0.87, PI / 2, 2.35), does("stand", "talk"), does("stand", "wave")),
+    row("tourBath", "參觀浴室", "豪華浴室：獨立浴缸、大理石洗手台、玻璃淋浴間，泡澡看星星", at(3.0, 3.48, 0), at(4.05, 3.48, 0), does("stand", "talk"), does("stand", "wave")),
+    row("pay", "簽約買房", "坐在經紀桌前簽約：看清楚樓盤戶型面積價格，簽名付錢，房子就是你們的啦", at(-7.5, 1.75, PI, 0.465), at(-6.3, 1.75, PI, 0.465), does("sit", "press"), does("sit", "talk"), [[-7.5, 2.6], [-6.3, 2.6]]),
+    row("entry", "門口", "到地產商啦", at(-0.85, 4.45, 0.15), at(0.05, 4.45, -0.15), STAND, does("stand", "wave")),
+  ],
+  hospital: [
+    row("main", "掛號候診", "醫院婦產科：掛號處登記，候診區還有其他懷孕的媽媽和家人", at(-8.45, -3.25, PI), at(-7.55, -3.25, PI), does("stand", "talk"), does("stand", "wave")),
+    row("test", "驗孕", "洗手間驗孕：小鼠拿著驗孕棒等結果，小團在旁邊陪著", at(2.2, 3.65, 0), at(1.35, 3.65, 0), does("stand", "talk"), does("stand", "press")),
+    row("ultrasound", "B超檢查", "B超室：小鼠躺好，小團陪在旁邊，醫生指著屏幕講寶寶影像和心跳", at(-4.55, -2.9, PI / 2), at(-3.5, -2.9, PI, 0.72, [-4.55, -1.7]), does("stand", "talk"), does("sleep")),
+    row("checkup", "產檢", "產檢室：醫生問診量體重，講寶寶週數和注意事項", at(1.0, -3.05, PI, 0.465), at(0.0, -3.05, PI, 0.465), does("sit", "talk"), does("sit", "talk"), [[1.0, -2.2], [0.0, -2.2]]),
+    row("class", "上課學照顧寶寶", "孕婦教室：老師教抱寶寶、餵奶、換尿布，其他家長一起學", at(-2.05, 1.7, 0, 0.465), at(-2.95, 1.7, 0, 0.465), does("sit", "talk"), does("sit", "talk"), [[-2.05, 1.0], [-2.95, 1.0]]),
+    row("delivery", "生產", "產房：醫護人員都在，小團握著小鼠的手陪產，寶寶要出生啦", at(3.55, -3.0, PI / 2), at(4.75, -3.0, PI, 0.78, [3.55, -1.8]), does("stand", "talk"), does("sleep")),
+    row("nursery", "看寶寶", "嬰兒房：寶寶睡在小床裡，護士在旁邊照顧", at(8.25, -3.35, PI), at(9.15, -3.35, PI), does("stand", "wave"), does("stand", "talk")),
+    row("entry", "門口", "到醫院啦", at(-8.45, 4.3, 0.15), at(-7.55, 4.3, -0.15), STAND, does("stand", "wave")),
   ],
   play: [
     row("main", "看電影", "去玩：公園電影院放鬆", "play-tuan", "play-shu", does("sit")),

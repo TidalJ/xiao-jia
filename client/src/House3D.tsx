@@ -11,7 +11,7 @@ import { createHomeState, type HomeState, type HomeStateInput } from "./homeStat
 import { Labels } from "./labels";
 import { HomeLamps } from "./lamps";
 import type { Body } from "./mover";
-import type { OutfitId } from "./parts/characters/types";
+import type { Look, OutfitId } from "./parts/characters/types";
 import { logPerfSummary, markSettled, markStage } from "./perf";
 import { getPlace, prepareAhead, visitors, type PlaceBuild, type PlaceTap, type PlaceView } from "./places";
 import { HOME, HOME_ROOMS, WALLS, roomAt, type Point, type Rect, type RoomId } from "./plan";
@@ -204,10 +204,11 @@ export interface House3DProps {
   onWellnessClick: (kind: "foot" | "cupping") => void;
   onLaundryClick: () => void;
   outfits: { tuan: OutfitId; shu: OutfitId };
+  looks?: { tuan: Look | null; shu: Look | null };
   onWardrobeClick: () => void;
 }
 
-const PLACES: ReadonlySet<string> = new Set<PlaceId>(["it", "clinic", "market", "pool", "gym", "travel", "play"]);
+const PLACES: ReadonlySet<string> = new Set<PlaceId>(["it", "clinic", "tcm", "market", "pool", "gym", "travel", "play", "clothing", "jewelry", "estate", "hospital"]);
 const isPlace = (f: string): f is PlaceId => PLACES.has(f);
 /** Wider parts of the home that saved views may still name. */
 const WINGS: Partial<Record<Focus3D, RoomId[]>> = {
@@ -1070,12 +1071,21 @@ function openHomeView(
       shellInput.snap = still;
       shell.update(dt, t, shellInput);
       if (lamps) {
-        const { sleeping } = props().scene.things;
-        if (sleeping !== asleep) lamps.dim("master", (asleep = sleeping) ? 0.3 : 1);
         if (still) lamps.settle();
         lamps.night.update(t, SKY.night.value);
       }
     } else place?.update(dt, t, props().night);
+    /* Lights-out night belongs to the home bed only: leaving home (or
+       waking) restores the lamps and the normal night mood at once, so
+       an outing never stays in the deep asleep dark. */
+    if (lamps) {
+      const wantAsleep = area === "home" && props().scene.things.sleeping;
+      if (wantAsleep !== asleep) {
+        asleep = wantAsleep;
+        lamps.lightsOut(asleep ? 0.03 : 1);
+        stage.setAsleep(asleep);
+      }
+    }
     clearTheView(dt, still);
     updateRing(dt);
     placeNames(dt);
@@ -1087,9 +1097,9 @@ function openHomeView(
 
   /* ---- loading, a piece per frame ---- */
   const wear = (): void => {
-    const { outfits, fitness } = props();
+    const { outfits, fitness, looks } = props();
     for (const p of actors?.people ?? []) {
-      actors!.dress(p.who, outfits[p.who]);
+      actors!.dress(p.who, outfits[p.who], looks?.[p.who] ?? null);
       p.char.setWeight(weightOf(p.who, fitness[p.who]));
     }
   };
@@ -1163,7 +1173,9 @@ function openHomeView(
       shell.standAll(home!.wallBase);
       shell.setObstacles(home!.obstacles);
       homeGroup.add(actors!.cat.char.root);
-      world3.add(actors!.tuan.char.root, actors!.shu.char.root);
+      world3.add(actors!.tuan.char.root, actors!.shu.char.root, actors!.fan.char.root, actors!.baby);
+      stays(actors!.fan.char.root);
+      stays(actors!.baby);
       visitors[0] = actors!.tuan.pos;
       visitors[1] = actors!.shu.pos;
       movers.push(actors!.tuan.pos, actors!.shu.pos, actors!.cat.pos, robot!.pos, visitor);
@@ -1430,7 +1442,7 @@ function openHomeView(
       }
       if (p.night !== was.night) stage.setNight(p.night);
       if (p.vacuum !== was.vacuum) robot?.set(p.vacuum);
-      if (p.outfits !== was.outfits || p.fitness !== was.fitness) wear();
+      if (p.outfits !== was.outfits || p.fitness !== was.fitness || p.looks !== was.looks) wear();
       if ((p.bottomInset ?? 0) !== inset) {
         inset = p.bottomInset ?? 0;
         rig.setBottomInset(inset);
@@ -1557,7 +1569,7 @@ function blockOf(id: string, room: RoomId | null, x: number, z: number, ry: numb
 }
 
 /** The names the sale list uses. */
-const SALE_NAME: Record<string, string> = { "sale-tv": "電視+移動支架", "sale-monitor": "LG 34吋顯示器", "sale-chair": "Sihoo M57 椅子" };
+const SALE_NAME: Record<string, string> = { "sale-chair": "Sihoo M57 椅子" };
 
 /** Merged, nameless meshes never move by themselves, so three need not work out their place every frame. */
 function freezeStill(root: THREE.Object3D): void {

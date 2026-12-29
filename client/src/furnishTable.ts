@@ -81,8 +81,11 @@ function lampTable(): Piece {
   return p;
 }
 
-/** Long curtains on both sides of a stretch of the glass front. */
-const curtains = (w: number) => buildCurtains({ w, h: 1.75, y: 0.24, color: "sage", rail: "brass", long: true });
+/** Long curtains on both sides of a stretch of the glass front. No rod:
+    the master rail rendered as a gold-brown diagonal bar from the balcony
+    glass to the bedroom floor, so only that rod is removed — the cloth,
+    rings and brackets stay. */
+const curtains = (w: number) => buildCurtains({ w, h: 1.75, y: 0.24, color: "sage", rail: "none", long: true, out: 0.05 });
 
 /** Spans of lights along the glass, switched together. */
 function stringLights(span: number, n: number): Piece {
@@ -105,21 +108,21 @@ export const PLACES: readonly Place[] = [
   { id: "cupping-stand", room: "master", make: K.buildSideTable, x: -16.12, z: -2.44, round: true },
   { id: "cupping-tray", room: "master", make: M.buildCuppingTray, x: -16.12, z: -2.44, y: 0.46, ry: EAST, label: "拔罐" },
   { id: "dresser-master", room: "master", make: D.buildDresser, x: -16.16, z: -1.42, ry: EAST, label: "斗櫃", opens: ["斗櫃抽屜拉開，衣服疊得整整齊齊", "斗櫃抽屜推回去了"] },
-  { id: "plant-master", room: "master", make: () => D.buildArecaPalm("cream"), x: -15.8, z: -8.05, ry: 0.5, shade: POT, round: true },
+  { id: "plant-master", room: "master", make: () => D.buildArecaPalm("cream"), x: -15.8, z: -7.78, ry: 0.5, shade: POT, round: true },
   { id: "art-bed", room: "master", make: () => D.buildGalleryWall(2), x: -16.41, z: -4.7, y: 1.2, ry: EAST, wall: "west" },
   { id: "mirror-dresser", room: "master", make: () => D.buildWallMirror("round"), x: -16.41, z: -1.42, y: 1.42, ry: EAST, wall: "west" },
   { id: "art-master", room: "master", make: () => D.buildArt("sunrise"), x: -16.41, z: -7.2, y: 1.25, ry: EAST, wall: "west" },
   { id: "bed-bench", room: "master", make: () => M.buildDressingBench("sage"), x: -12.92, z: -4.7, ry: EAST, label: "床尾凳", line: "床尾的小長凳，坐著發發呆" },
   { id: "rug-round-master", room: "master", make: () => M.buildSoftRug(3.7, 3.4, { round: true, field: "linen", border: "sage" }), x: -9.35, z: -6.45 },
   { id: "round-sofa", room: "master", make: M.buildRoundChair, x: -9.35, z: -6.95, label: "大圓真皮轉椅", shade: [1.5, 1.4], round: true },
-  { id: "round-sofa-lamp", room: "master", make: O.buildReadingLamp, x: -10.75, z: -8.0, ry: -0.3, shade: LAMP },
+  { id: "round-sofa-lamp", room: "master", make: O.buildReadingLamp, x: -10.7, z: -7.45, ry: -0.64, shade: LAMP },
   { id: "round-sofa-table", room: "master", make: O.buildSideTable, x: -10.75, z: -7.15, round: true },
   { id: "cushions-master", room: "master", make: () => D.buildFloorCushionStack(2), x: -7.95, z: -5.75, round: true, label: "坐墊", line: "軟軟的坐墊，坐一下" },
-  { id: "curtain-master-1", room: "master", make: () => curtains(3.2), x: -14.0, z: -8.76, wall: "north-glass" },
-  { id: "curtain-master-2", room: "master", make: () => curtains(2.9), x: -10.1, z: -8.76, wall: "north-glass" },
+  { id: "curtain-master-1", room: "master", make: () => curtains(3.2), x: -14.0, z: -8.7 },
+  { id: "curtain-master-2", room: "master", make: () => curtains(2.9), x: -10.1, z: -8.7 },
   { id: "cat-bed-master", room: "master", make: O.buildCatBed, x: -5.2, z: -7.05, ry: -1.5, round: true },
   { id: "bookshelf-master", room: "master", make: O.buildBookshelf, x: -4.78, z: -5.45, ry: WEST, label: "書櫃", opens: ["抽出一本書，睡前看幾頁", "書放回去了"] },
-  { id: "plant-master-2", room: "master", make: () => D.buildFiddleLeafFig("porcelain"), x: -5.03, z: -8.2, ry: 0.4, shade: POT, round: true, still: true },
+  { id: "plant-master-2", room: "master", make: () => D.buildFiddleLeafFig("porcelain"), x: -5.03, z: -7.85, ry: 0.4, shade: POT, round: true, still: true },
   { id: "vanity-table", room: "master", make: D.buildVanityTable, x: -5.08, z: -1.5, ry: WEST, label: "梳妝台", line: "坐在梳妝台前打扮一下" },
   { id: "console-lamp", room: "master", make: D.buildConsoleTable, x: -11.3, z: -0.87, ry: NORTH },
   { id: "runner-master", room: "master", make: () => D.buildRunnerRug(2.6, "sage"), x: -7.05, z: -1.75, ry: EAST },
@@ -255,9 +258,9 @@ export const PLACES: readonly Place[] = [
   { id: "low-unit-lamp", room: "leisure", make: () => D.buildLowUnit(2.6), x: 10.65, z: -8.5 },
   { id: "plant-leisure", room: "leisure", make: O.buildFloorPlantA, x: 12.3, z: -8.38, shade: POT, round: true, still: true },
   { id: "stage-lights", room: "leisure", make: () => D.buildShowStage(3.6, 1.5, "sage"), x: 14.45, z: -7.96 },
-  { id: "sale-tv", room: "leisure", make: O.buildSaleTv, x: 14.45, z: -8.08, y: D.STAGE_TOP, label: "待售·電視+移動支架" },
+  /* Sony 電視+移動支架 and the LG 34吋顯示器 have sold and been taken away;
+     only the Sihoo chair is still for sale, with no price shown. */
   { id: "sale-chair", room: "leisure", make: O.buildSaleChair, x: 13.27, z: -7.96, y: D.STAGE_TOP, ry: 0.35, label: "待售·Sihoo M57 椅子" },
-  { id: "sale-monitor", room: "leisure", make: O.buildSaleMonitor, x: 15.62, z: -8.04, y: D.STAGE_TOP, ry: -0.2, label: "待售·LG 34吋顯示器" },
   { id: "scratch-tree", room: "leisure", make: O.buildScratchTree, x: 6.49, z: -8.04, ry: EAST, label: "貓抓柱" },
   { id: "cat-steps", room: "leisure", make: () => D.buildCatSteps(2.4, -1), x: 6.08, z: -5.9, y: 1.08, ry: EAST, wall: "living-east", alive: true },
   { id: "cat-tunnel", room: "leisure", make: O.buildCatTunnel, x: 6.63, z: -5.6, label: "貓隧道" },

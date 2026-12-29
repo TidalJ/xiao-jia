@@ -107,7 +107,7 @@ const AT = {
   microwave: pair("microwave"), catFeed: pair("catFeed"), catScoop: pair("catScoop"), catPlay: pair("catPlay"),
 } as const;
 
-const DISH_NAME: Record<string, string> = { "tomato-egg": "番茄炒蛋", "braised-pork": "紅燒肉", veg: "清炒時蔬", noodles: "湯麵" };
+const DISH_NAME: Record<string, string> = { "tomato-egg": "番茄炒蛋", "braised-pork": "紅燒肉", veg: "清炒時蔬", noodles: "湯麵", "牛奶麵包": "牛奶麵包" };
 const SPIN = { slow: 0.38, fast: 1.5 } as const;
 
 /** How far the tap over a basin is open. Brushing teeth only needs a rinse now and then. */
@@ -138,7 +138,7 @@ const LINES: Record<string, string> = {
   "yoga-mats": "瑜伽墊鋪好了", desk: "打開電腦", "tea-table-1": "陽台小茶几", "tea-table-2": "陽台小茶几", "drying-rack": "陽台晾衣架",
   "balcony-tree": "小檸檬樹結果了", "foot-basin-tuan": "泡腳盆放在這裡", "foot-basin-shu": "泡腳盆放在這裡",
  vacuum: "打開掃拖機遙控", "served-table": "飯菜上桌啦", pot: "湯鍋和炒鍋都在爐上",
-  "sale-tv": "這件在出售，點開看看", "sale-monitor": "這件在出售，點開看看", "sale-chair": "這件在出售，點開看看",
+  "sale-chair": "這件在出售，點開看看",
   "fridge-calendar": "打開冰箱日曆，查看兩人真實行程", "fridge-recipe": "打開一周菜譜，選擇今天煮哪一道",
   "cushion-tuan": "小團的坐墊", "cushion-shu": "小鼠的坐墊", "dining-table": "坐下來一起吃飯吧",
 };
@@ -445,7 +445,7 @@ export function createHomeState(home: HomeBuild): HomeState {
     if (it && act) idles.push({ act, at: new THREE.Vector3(it.x, it.y, it.z), busy });
   };
   idle("spa-tub", spa); idle("plant-master"); idle("scratch-tree", tree);
-  for (const id of ["sale-tv", "sale-monitor", "sale-chair"]) idle(id);
+  idle("sale-chair");
   for (const it of Object.values(items)) if (it.alive) idle(it.id);
 
   // some pieces are built with their inside showing: put everything into its quiet state once
@@ -704,7 +704,7 @@ export function createHomeState(home: HomeBuild): HomeState {
     }
     const loaded = laundry === "open" || laundry === "washing" || drumAngle !== 0;
     if (loaded !== loadShown) { loadShown = loaded; load?.(loaded); }
-    const n = Math.max(0, Math.min(16, Math.round(cur.scene.things.dirtyCount)));
+    const n = Math.max(0, Math.min(24, Math.round(cur.scene.things.dirtyCount)));
     if (n !== basketN) {
       basketFill?.(n);
       if (basketN >= 0) { basketPuff.restart(); basketPuff.goal = 1; }

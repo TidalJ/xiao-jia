@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { ICONS, type IconName } from "./parts/icons/icons";
 import {
-  addFriend, commentMoment, contactById, CONTACTS, declineRequest, isFriend, likeMoment,
-  markRead, meetNpc, NPC_CONTACTS, postMoment, sendChat, timeLabel, typingNow, useSocial,
-  type Contact, type Msg,
+  addFriend, commentMoment, contactById, contactsFor, declineRequest, isFriend, likeMoment,
+  markRead, meetNpc, NPC_CONTACTS, OWNER_NAME, partnerOf, postMoment, sendChat, timeLabel, typingNow, useSocial,
+  type Contact, type Msg, type PhoneOwner,
 } from "./social";
 import {
   playAnswerBeep, playHangupBeep, playSendWhoosh, playVoiceStart, speak, startRingtone, stopSpeech, unlockAudio,
@@ -19,16 +19,29 @@ export interface PhoneEvent {
 }
 export type PhoneEventHandler = (event: PhoneEvent) => void;
 
-const VOICE_PHRASES = [
-  "喂喂，聽得到嗎？我是小鼠，小團也在旁邊。",
-  "今天也要開開心心的哦，libie 向你問好。",
-  "晚點一起吃火鍋吧，我請客。",
-  "剛才 libie 趴在我腿上睡著了，好可愛。",
-];
+const VOICE_PHRASES: Record<PhoneOwner, string[]> = {
+  shu: [
+    "喂喂，聽得到嗎？我是小鼠。",
+    "今天也要開開心心的哦，libie 向你問好。",
+    "晚點一起吃火鍋吧，我請客。",
+    "剛才 libie 趴在我腿上睡著了，好可愛。",
+  ],
+  tuan: [
+    "喂喂，聽得到嗎？我是小團。",
+    "代碼寫完了，晚上陪你們吃火鍋。",
+    "libie 的罐頭我買好了，放心。",
+    "今天也要開開心心的哦。",
+  ],
+};
+const OWNER_AVATAR: Record<PhoneOwner, { text: string; bg: string; pitch: number; wxid: string; sign: string }> = {
+  tuan: { text: "團", bg: "#5b7fa6", pitch: 0.8, wxid: "tuan_ade", sign: "寫代碼也要陪老婆和 libie" },
+  shu: { text: "鼠", bg: "#c9859b", pitch: 1.28, wxid: "shu_ade", sign: "和 libie 一起，日子慢慢過" },
+};
 
-/* WeChat on the couple's phone, and talking to people face to face
-   outside. Both read and write the one social store (social.ts), so a
-   friend added in the park is in the address book when the phone opens. */
+/* WeChat on one person's own phone (owner), and talking to people face
+   to face outside. 小團 and 小鼠 each have their own account in the
+   social store (social.ts): switching person switches phone, and
+   private chats are never shared. */
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(" ");
 
@@ -55,12 +68,12 @@ const QUICK = ["在嗎？", "哈哈哈哈", "好的好的", "週末一起玩嗎�
 
 /* ---------------- conversation ---------------- */
 
-function Bubble({ msg, contact, playing, onPlay }: { msg: Msg; contact: Contact; playing: boolean; onPlay: () => void }) {
+function Bubble({ msg, contact, owner, playing, onPlay }: { msg: Msg; contact: Contact; owner: PhoneOwner; playing: boolean; onPlay: () => void }) {
   const mine = msg.from === "me";
   return (
     <div className={cx("flex items-start gap-2", mine && "flex-row-reverse")}>
       {mine
-        ? <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sage font-bold text-white">家</span>
+        ? <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-bold text-white" style={{ background: OWNER_AVATAR[owner].bg }}>{OWNER_AVATAR[owner].text}</span>
         : <Avatar contact={contact} size={36} />}
       <div className={cx("max-w-[72%]", mine && "text-right")}>
         {!mine && msg.who && <p className="mb-0.5 text-[13px] text-dim">{msg.who}</p>}
@@ -91,13 +104,13 @@ function Bubble({ msg, contact, playing, onPlay }: { msg: Msg; contact: Contact;
   );
 }
 
-function Composer({ contact, face = false, onPhoneEvent }: { contact: Contact; face?: boolean; onPhoneEvent?: PhoneEventHandler }) {
+function Composer({ contact, owner, face = false, onPhoneEvent }: { contact: Contact; owner: PhoneOwner; face?: boolean; onPhoneEvent?: PhoneEventHandler }) {
   const [text, setText] = useState("");
   const [panel, setPanel] = useState<"none" | "sticker" | "quick" | "photo">("none");
   const send = () => {
     const t = text.trim();
     if (!t) return;
-    sendChat(contact.id, t, "text", undefined, face);
+    sendChat(owner, contact.id, t, "text", undefined, face);
     setText("");
   };
   return (
@@ -106,7 +119,7 @@ function Composer({ contact, face = false, onPhoneEvent }: { contact: Contact; f
         <div className="mb-2 grid grid-cols-6 gap-1" role="group" aria-label="表情">
           {STICKERS.map((s) => (
             <button key={s} type="button" aria-label={`發送表情 ${s}`}
-              onClick={() => { sendChat(contact.id, s, "sticker", undefined, face); setPanel("none"); }}
+              onClick={() => { sendChat(owner, contact.id, s, "sticker", undefined, face); setPanel("none"); }}
               className="press rounded-[14px] bg-white text-[26px]">{s}</button>
           ))}
         </div>
@@ -114,9 +127,9 @@ function Composer({ contact, face = false, onPhoneEvent }: { contact: Contact; f
       {panel === "photo" && (
         <div className="mb-2" role="group" aria-label="相冊，選一張照片發送">
           <div className="grid grid-cols-4 gap-1.5">
-            {allPhotos().slice(0, 12).map((photo) => (
+            {allPhotos(owner).slice(0, 12).map((photo) => (
               <button key={photo.id} type="button" aria-label={`發送照片：${photo.label}`}
-                onClick={() => { sendChat(contact.id, photo.label, "photo", undefined, face, photo.id); setPanel("none"); }}
+                onClick={() => { sendChat(owner, contact.id, photo.label, "photo", undefined, face, photo.id); setPanel("none"); }}
                 className="overflow-hidden rounded-[14px]">
                 <PhotoArt photo={photo} className="block h-16 w-full" />
               </button>
@@ -127,11 +140,11 @@ function Composer({ contact, face = false, onPhoneEvent }: { contact: Contact; f
       {panel === "quick" && (
         <div className="mb-2 flex flex-wrap gap-1.5" role="group" aria-label="快捷短句">
           {QUICK.map((q) => (
-            <button key={q} type="button" onClick={() => { sendChat(contact.id, q, "text", undefined, face); setPanel("none"); }}
+            <button key={q} type="button" onClick={() => { sendChat(owner, contact.id, q, "text", undefined, face); setPanel("none"); }}
               className="press rounded-full bg-white px-3.5 text-[14px]">{q}</button>
           ))}
           {contact.topics.map(([q]) => (
-            <button key={q} type="button" onClick={() => { sendChat(contact.id, q, "text", undefined, face); setPanel("none"); }}
+            <button key={q} type="button" onClick={() => { sendChat(owner, contact.id, q, "text", undefined, face); setPanel("none"); }}
               className="rounded-full bg-sage-soft px-3 text-[14px] text-sage-deep">{q}</button>
           ))}
         </div>
@@ -160,11 +173,12 @@ function Composer({ contact, face = false, onPhoneEvent }: { contact: Contact; f
           <button type="button" aria-label="發送語音消息"
             onClick={() => {
               unlockAudio();
-              const phrase = VOICE_PHRASES[Math.floor(Date.now() / 1000) % VOICE_PHRASES.length]!;
+              const phrases = VOICE_PHRASES[owner];
+              const phrase = phrases[Math.floor(Date.now() / 1000) % phrases.length]!;
               playSendWhoosh();
-              speak(phrase, { pitch: 1.28, rate: 1.0, emotion: "affection" });
+              speak(phrase, { pitch: OWNER_AVATAR[owner].pitch, rate: 1.0, emotion: "affection" });
               onPhoneEvent?.({ kind: "voice-send", name: contact.name });
-              sendChat(contact.id, phrase, "voice", Math.max(3, Math.round(phrase.length / 4)), face);
+              sendChat(owner, contact.id, phrase, "voice", Math.max(3, Math.round(phrase.length / 4)), face);
             }}
             className="press shrink-0 rounded-full bg-white px-4 text-[14px] font-semibold text-sage-deep">語音</button>
         )}
@@ -173,7 +187,7 @@ function Composer({ contact, face = false, onPhoneEvent }: { contact: Contact; f
   );
 }
 
-function MessageList({ contact, msgs, face = false, onPhoneEvent }: { contact: Contact; msgs: Msg[]; face?: boolean; onPhoneEvent?: PhoneEventHandler }) {
+function MessageList({ contact, msgs, owner, face = false, onPhoneEvent }: { contact: Contact; msgs: Msg[]; owner: PhoneOwner; face?: boolean; onPhoneEvent?: PhoneEventHandler }) {
   const ref = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState<number | null>(null);
   const social = useSocial();
@@ -190,19 +204,20 @@ function MessageList({ contact, msgs, face = false, onPhoneEvent }: { contact: C
         </p>
       )}
       {msgs.map((m, i) => (
-        <Bubble key={i} msg={m} contact={contact} playing={playing === i}
+        <Bubble key={i} msg={m} contact={contact} owner={owner} playing={playing === i}
           onPlay={() => {
             unlockAudio();
             stopSpeech();
             playVoiceStart();
-            const spoken = m.text && m.text !== "語音消息" ? m.text : VOICE_PHRASES[i % VOICE_PHRASES.length]!;
-            speak(spoken, { pitch: m.from === "me" ? 1.28 : 0.85, rate: 1.0, emotion: m.from === "me" ? "affection" : "happy" });
+            const phrases = VOICE_PHRASES[m.from === "me" ? owner : partnerOf(owner)];
+            const spoken = m.text && m.text !== "語音消息" ? m.text : phrases[i % phrases.length]!;
+            speak(spoken, { pitch: m.from === "me" ? OWNER_AVATAR[owner].pitch : contact.id.startsWith("partner-") ? OWNER_AVATAR[partnerOf(owner)].pitch : 0.92, rate: 1.0, emotion: m.from === "me" ? "affection" : "happy" });
             onPhoneEvent?.({ kind: "voice-play", name: contact.name });
             setPlaying(i);
             setTimeout(() => setPlaying(null), Math.max(1600, (m.secs ?? 3) * 800));
           }} />
       ))}
-      {typingNow() === contact.id && (
+      {typingNow(owner, contact.id) && (
         <p className="pl-11 text-[13px] text-dim">{contact.name} 正在輸入…</p>
       )}
     </div>
@@ -211,8 +226,8 @@ function MessageList({ contact, msgs, face = false, onPhoneEvent }: { contact: C
 
 /* ---------------- call ---------------- */
 
-function CallOverlay({ contact, video, onClose, onPhoneEvent }: {
-  contact: Contact; video: boolean; onClose: () => void; onPhoneEvent?: PhoneEventHandler;
+function CallOverlay({ contact, owner, video, onClose, onPhoneEvent }: {
+  contact: Contact; owner: PhoneOwner; video: boolean; onClose: () => void; onPhoneEvent?: PhoneEventHandler;
 }) {
   // State machine: ringing (incoming, no talking yet) -> talking only after
   // answering; reject or 20s without answering -> missed call.
@@ -222,21 +237,21 @@ function CallOverlay({ contact, video, onClose, onPhoneEvent }: {
   const [speaker, setSpeaker] = useState(true);
   const ringStopRef = useRef<(() => void) | null>(null);
   const connected = phase === "talking";
+  const me = OWNER_NAME[owner];
   const script = [
-    { who: contact.name, text: contact.greeting, pitch: 0.92 },
-    { who: "小鼠", text: "喂喂，聽得到嗎？我是小鼠，我們都好著呢。", pitch: 1.28 },
-    { who: "小團", text: "我是小團，libie 也在旁邊，剛吃完貓糧。", pitch: 0.78 },
+    { who: contact.name, text: contact.greeting, pitch: contact.id.startsWith("partner-") ? OWNER_AVATAR[partnerOf(owner)].pitch : 0.92 },
+    { who: me, text: `喂喂，聽得到嗎？我是${me}，我這邊都好著呢。`, pitch: OWNER_AVATAR[owner].pitch },
     ...contact.replies.map((text, i) => ({
-      who: i % 2 === 0 ? contact.name : "小鼠",
-      text,
-      pitch: i % 2 === 0 ? 0.92 : 1.28,
+      who: i % 2 === 0 ? contact.name : me,
+      text: i % 2 === 0 ? text : "嗯嗯，我聽著呢，libie 也在旁邊。",
+      pitch: i % 2 === 0 ? (contact.id.startsWith("partner-") ? OWNER_AVATAR[partnerOf(owner)].pitch : 0.92) : OWNER_AVATAR[owner].pitch,
     })),
   ];
   const lineIndex = connected ? Math.floor(secs / 4) % script.length : -1;
   const current = connected ? script[lineIndex]! : null;
   const line = phase === "missed"
     ? `未接來電：${contact.name}的${video ? "視頻" : "語音"}通話沒有接聽`
-    : current ? `${current.who}：${current.text}` : `微信來電：${contact.name}正在呼叫小鼠……`;
+    : current ? `${current.who}：${current.text}` : `微信來電：${contact.name}正在呼叫${me}……`;
   const mm = String(Math.floor(secs / 60)).padStart(2, "0");
   const ss = String(secs % 60).padStart(2, "0");
 
@@ -248,7 +263,7 @@ function CallOverlay({ contact, video, onClose, onPhoneEvent }: {
     ringStopRef.current = stopRing;
     const timeout = window.setTimeout(() => {
       stopRing();
-      setPhase((p) => { if (p === "ringing") void api.recordMissedCall({ contact: contact.name, kind: video ? "video" : "voice" }).catch(() => {}); return p === "ringing" ? "missed" : p; });
+      setPhase((p) => { if (p === "ringing") void api.recordMissedCall({ contact: contact.name, kind: video ? "video" : "voice", owner }).catch(() => {}); return p === "ringing" ? "missed" : p; });
       onPhoneEvent?.({ kind: "ended", name: contact.name, video });
     }, 20_000);
     return () => { stopRing(); window.clearTimeout(timeout); };
@@ -263,7 +278,7 @@ function CallOverlay({ contact, video, onClose, onPhoneEvent }: {
 
   useEffect(() => {
     if (!connected || !speaker || !current) return;
-    speak(current.text, { pitch: current.pitch, rate: 1.0, emotion: current.who === "小鼠" ? "affection" : current.who === "小團" ? "calm" : "happy" });
+    speak(current.text, { pitch: current.pitch, rate: 1.0, emotion: current.who === me ? "affection" : "happy" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lineIndex, connected, speaker]);
 
@@ -278,7 +293,7 @@ function CallOverlay({ contact, video, onClose, onPhoneEvent }: {
   const reject = () => {
     ringStopRef.current?.();
     playHangupBeep();
-    void api.recordMissedCall({ contact: contact.name, kind: video ? "video" : "voice" }).catch(() => {});
+    void api.recordMissedCall({ contact: contact.name, kind: video ? "video" : "voice", owner }).catch(() => {});
     setPhase("missed");
     onPhoneEvent?.({ kind: "ended", name: contact.name, video });
   };
@@ -298,8 +313,8 @@ function CallOverlay({ contact, video, onClose, onPhoneEvent }: {
         </span>
         <p className="text-[20px] font-bold">{contact.name}</p>
         <p role="status" className="text-[14px] opacity-90">
-          {phase === "ringing" ? `微信${video ? "視頻" : "語音"}來電，小團的手機響鈴中…`
-            : phase === "missed" ? "未接來電（小團和小鼠手機都有記錄）"
+          {phase === "ringing" ? `微信${video ? "視頻" : "語音"}來電，${me}的手機響鈴中…`
+            : phase === "missed" ? `未接來電（記在${me}的手機上）`
             : `通話中 ${mm}:${ss}`}
         </p>
         {phase === "ringing" && (
@@ -324,8 +339,8 @@ function CallOverlay({ contact, video, onClose, onPhoneEvent }: {
       </div>
       {video && connected && (
         <div className="absolute top-4 right-4 flex h-28 w-20 flex-col items-center justify-center gap-1 rounded-[12px] bg-black/45 text-[12px]">
-          <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-full bg-sage font-bold">家</span>
-          小團 & 小鼠
+          <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-full font-bold" style={{ background: OWNER_AVATAR[owner].bg }}>{OWNER_AVATAR[owner].text}</span>
+          {me}
         </div>
       )}
       {phase === "ringing" ? (
@@ -382,20 +397,20 @@ function CallOverlay({ contact, video, onClose, onPhoneEvent }: {
   );
 }
 
-/* Missed calls are stored in the shared home, so 小團 and 小鼠 both see them. */
-function MissedCalls() {
+/* Missed calls belong to the phone that missed them. */
+function MissedCalls({ owner }: { owner: PhoneOwner }) {
   const [calls, setCalls] = useState<{ id: number; contact: string; kind: string; at: number }[]>([]);
   useEffect(() => {
     let live = true;
-    const load = () => { void api.listMissedCalls({}).then((r) => { if (live) setCalls(r.calls); }).catch(() => {}); };
+    const load = () => { void api.listMissedCalls({ owner }).then((r) => { if (live) setCalls(r.calls); }).catch(() => {}); };
     load();
     const t = setInterval(load, 15000);
     return () => { live = false; clearInterval(t); };
-  }, []);
+  }, [owner]);
   if (!calls.length) return null;
   return (
-    <div className="mb-2 rounded-[18px] bg-coral-soft px-3.5 py-2.5" role="status" aria-label="未接來電記錄，小團和小鼠都有">
-      <p className="text-[14px] font-bold text-coral">未接來電（小團和小鼠手機都有記錄）</p>
+    <div className="mb-2 rounded-[18px] bg-coral-soft px-3.5 py-2.5" role="status" aria-label={`未接來電記錄，${OWNER_NAME[owner]}的手機`}>
+      <p className="text-[14px] font-bold text-coral">未接來電（{OWNER_NAME[owner]}的手機）</p>
       {calls.slice(0, 3).map((c) => (
         <p key={c.id} className="text-[13px] text-ink">{c.contact}的{c.kind === "video" ? "視頻" : "語音"}通話未接 · {new Date(c.at).toLocaleString("zh-TW", { timeZone: "Australia/Adelaide", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</p>
       ))}
@@ -423,8 +438,25 @@ export function CallButtons({ chat, onChat }: { chat: OpenChat; onChat: (chat: O
   );
 }
 
-export function WeChatPage({ open, onChat, onPhoneEvent }: { open: OpenChat | null; onChat: (chat: OpenChat | null) => void; onPhoneEvent?: PhoneEventHandler }) {
+/* One person's phone (owner; the old shared account is 小鼠's, hence the
+   default). The open conversation is either controlled by the sheet header
+   (open + onChat, with CallButtons up there) or kept in here, in which case
+   openChatId/nonce can jump straight into a chat and this page draws its
+   own header with back and call buttons. */
+export function WeChatPage({ owner = "shu", open, onChat, openChatId, nonce, onPhoneEvent }: {
+  owner?: PhoneOwner;
+  open?: OpenChat | null;
+  onChat?: (chat: OpenChat | null) => void;
+  openChatId?: string | null;
+  nonce?: number;
+  onPhoneEvent?: PhoneEventHandler;
+}) {
+  const [innerOpen, setInnerOpen] = useState<OpenChat | null>(null);
+  const current = onChat ? open ?? null : innerOpen;
+  const setCurrent = (chat: OpenChat | null) => { if (onChat) onChat(chat); else setInnerOpen(chat); };
   const social = useSocial();
+  const account = social.accounts[owner];
+  const me = OWNER_NAME[owner];
   const [tab, setTab] = useState<WxTab>("chats");
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState("");
@@ -435,35 +467,61 @@ export function WeChatPage({ open, onChat, onPhoneEvent }: { open: OpenChat | nu
   const [fun, setFun] = useState("");
   const [toggles, setToggles] = useState({ notify: true, sound: true, shake: false });
 
-  const friends = CONTACTS.filter((x) => social.friends.includes(x.id));
+  useEffect(() => {
+    if (openChatId) { setTab("chats"); setCurrent({ id: openChatId }); markRead(owner, openChatId); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nonce]);
+
+  const friends = contactsFor(owner).filter((x) => account.friends.includes(x.id));
   const chatList = friends
-    .map((x) => ({ x, last: social.messages[x.id]?.at(-1), unread: social.unread[x.id] ?? 0 }))
+    .map((x) => ({ x, last: account.messages[x.id]?.at(-1), unread: account.unread[x.id] ?? 0 }))
     .sort((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0));
   const totalUnread = chatList.reduce((n, q) => n + q.unread, 0);
-  const chat = open ? contactById(open.id) : undefined;
+  const chat = current && current.id !== `partner-${owner}` ? contactById(current.id) : undefined;
   const say = (t: string) => { setNotice(t); setTimeout(() => setNotice(""), 2600); };
 
-  const openChat = (id: string) => { onChat({ id }); markRead(id); };
+  const openChat = (id: string) => { setCurrent({ id }); markRead(owner, id); };
 
   if (chat) {
     return (
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[18px]">
-        <MessageList contact={chat} msgs={social.messages[chat.id] ?? []} onPhoneEvent={onPhoneEvent} />
-        <Composer contact={chat} onPhoneEvent={onPhoneEvent} />
-        {open?.call && <CallOverlay contact={chat} video={open.call === "video"} onClose={() => onChat({ id: chat.id })} onPhoneEvent={onPhoneEvent} />}
+        {!onChat && (
+          <div className="flex items-center gap-1 bg-tile px-1 py-1">
+            <button type="button" aria-label="返回聊天列表" onClick={() => setCurrent(null)}
+              className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full active:bg-white"><Icon name="back" size={22} /></button>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[16px] font-bold">{chat.name}</p>
+              <p className="truncate text-[12px] text-dim">{typingNow(owner, chat.id) ? "正在輸入…" : chat.role}</p>
+            </div>
+            <CallButtons chat={{ id: chat.id }} onChat={setCurrent} />
+          </div>
+        )}
+        <MessageList contact={chat} msgs={account.messages[chat.id] ?? []} owner={owner} onPhoneEvent={onPhoneEvent} />
+        <Composer contact={chat} owner={owner} onPhoneEvent={onPhoneEvent} />
+        {current?.call && <CallOverlay contact={chat} owner={owner} video={current.call === "video"} onClose={() => setCurrent({ id: chat.id })} onPhoneEvent={onPhoneEvent} />}
       </div>
     );
   }
 
   const searchHits = query.trim()
-    ? CONTACTS.filter((x) => !social.friends.includes(x.id) && (x.name.includes(query.trim()) || x.wxid.includes(query.trim()) || x.role.includes(query.trim())))
+    ? contactsFor(owner).filter((x) => !account.friends.includes(x.id) && (x.name.includes(query.trim()) || x.wxid.includes(query.trim()) || x.role.includes(query.trim())))
     : [];
-  const maybe = [...NPC_CONTACTS.filter((x) => (social.metCount[x.id] ?? 0) > 0 && !social.friends.includes(x.id)),
-    ...CONTACTS.filter((x) => x.id === "find-zihan" && !social.friends.includes(x.id))];
+  const maybe = [...NPC_CONTACTS.filter((x) => (social.metCount[x.id] ?? 0) > 0 && !account.friends.includes(x.id)),
+    ...contactsFor(owner).filter((x) => x.id === "find-zihan" && !account.friends.includes(x.id))];
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-      <MissedCalls />
+      {!onChat && (
+        <div className="flex items-center justify-between px-1 py-1">
+          <p className="text-[17px] font-bold">
+            {{ chats: "微信", contacts: "通訊錄", discover: "發現", me: "我" }[tab]}
+            {tab === "chats" && totalUnread > 0 && <span className="text-dim">（{totalUnread}）</span>}
+          </p>
+          <button type="button" aria-label="添加朋友" onClick={() => setTab("contacts")}
+            className="press flex h-11 w-11 items-center justify-center rounded-full active:bg-tile"><Icon name="plus" size={22} /></button>
+        </div>
+      )}
+      <MissedCalls owner={owner} />
       {notice && <p role="status" className="mb-2 rounded-[18px] bg-sage-soft px-3.5 py-2 text-[14px] text-sage-deep">{notice}</p>}
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -505,8 +563,8 @@ export function WeChatPage({ open, onChat, onPhoneEvent }: { open: OpenChat | nu
                 </div>
                 <button type="button" aria-label="掃一掃添加好友"
                   onClick={() => {
-                    const x = NPC_CONTACTS.find((q) => !social.friends.includes(q.id));
-                    if (x) { addFriend(x.id); say(`掃一掃成功，已添加 ${x.name} 為好友，去聊天吧`); }
+                    const x = NPC_CONTACTS.find((q) => !account.friends.includes(q.id));
+                    if (x) { addFriend(owner, x.id); say(`掃一掃成功，已添加 ${x.name} 為好友，去聊天吧`); }
                     else say("掃一掃：附近的人都已經是好友啦");
                   }}
                   className="press flex shrink-0 items-center gap-1.5 rounded-full bg-tile px-4 text-[14px] font-semibold">
@@ -524,7 +582,7 @@ export function WeChatPage({ open, onChat, onPhoneEvent }: { open: OpenChat | nu
                           <span className="block truncate text-[13px] text-dim">微信號：{x.wxid} · {x.role}</span>
                         </span>
                         <button type="button" aria-label={`添加好友：${x.name}`}
-                          onClick={() => { addFriend(x.id); say(`已添加 ${x.name} 為好友，去打個招呼吧`); }}
+                          onClick={() => { addFriend(owner, x.id); say(`已添加 ${x.name} 為好友，去打個招呼吧`); }}
                           className="press rounded-full bg-sage px-3.5 text-[14px] font-semibold text-white">加好友</button>
                       </li>
                     ))}
@@ -533,11 +591,11 @@ export function WeChatPage({ open, onChat, onPhoneEvent }: { open: OpenChat | nu
               )}
             </div>
 
-            {social.requests.length > 0 && (
+            {account.requests.length > 0 && (
               <section aria-label="新的朋友" className="rounded-[18px] bg-tile px-3.5 py-2">
                 <h3 className="py-1 text-[14px] font-bold text-dim">新的朋友</h3>
                 <ul className="divide-y divide-line">
-                  {social.requests.map((id) => {
+                  {account.requests.map((id) => {
                     const x = contactById(id);
                     if (!x) return null;
                     return (
@@ -548,11 +606,11 @@ export function WeChatPage({ open, onChat, onPhoneEvent }: { open: OpenChat | nu
                           <span className="block truncate text-[13px] text-dim">{x.greeting}</span>
                         </span>
                         <button type="button" aria-label={`通過好友請求：${x.name}`}
-                          onClick={() => { addFriend(id); say(`已通過，${x.name} 是你的好友了`); }}
+                          onClick={() => { addFriend(owner, id); say(`已通過，${x.name} 是你的好友了`); }}
                           className="press rounded-full bg-sage px-3 text-[14px] font-semibold text-white">通過</button>
                         <button type="button" aria-label={`拒絕好友請求：${x.name}`}
-                          onClick={() => declineRequest(id)}
-                          className="press rounded-full bg-tile px-3 text-[14px] font-semibold text-dim">拒絕</button>
+                          onClick={() => declineRequest(owner, id)}
+                          className="press rounded-full bg-white px-3 text-[14px] font-semibold text-dim">拒絕</button>
                       </li>
                     );
                   })}
@@ -574,7 +632,7 @@ export function WeChatPage({ open, onChat, onPhoneEvent }: { open: OpenChat | nu
                         </span>
                       </span>
                       <button type="button" aria-label={`添加好友：${x.name}`}
-                        onClick={() => { addFriend(x.id); say(`已添加 ${x.name} 為好友`); }}
+                        onClick={() => { addFriend(owner, x.id); say(`已添加 ${x.name} 為好友`); }}
                         className="press rounded-full bg-sage px-3.5 text-[14px] font-semibold text-white">加好友</button>
                     </li>
                   ))}
@@ -607,13 +665,13 @@ export function WeChatPage({ open, onChat, onPhoneEvent }: { open: OpenChat | nu
           <div className="space-y-3 pb-3">
             <div className="grid grid-cols-3 gap-2">
               <button type="button" aria-label="掃一掃"
-                onClick={() => setFun("掃一掃：掃到了小家的二維碼，是小團 & 小鼠的微信名片。")}
-                className="flex flex-col items-center gap-1 press rounded-[18px] bg-tile py-3 text-[14px] font-semibold">
+                onClick={() => setFun(`掃一掃：掃到了${me}的微信名片，微信號 ${OWNER_AVATAR[owner].wxid}。`)}
+                className="press flex flex-col items-center gap-1 rounded-[18px] bg-tile py-3 text-[14px] font-semibold">
                 <Icon name="camera" size={24} />掃一掃
               </button>
               <button type="button" aria-label="搖一搖"
                 onClick={() => {
-                  const pool = NPC_CONTACTS.filter((x) => !social.friends.includes(x.id));
+                  const pool = NPC_CONTACTS.filter((x) => !account.friends.includes(x.id));
                   const x = pool[Math.floor(Math.random() * pool.length)];
                   setFun(x ? `搖一搖：搖到了${x.role.split(" · ")[0]}的${x.name}，去通訊錄加好友吧。` : "搖一搖：附近的人都已經是好友啦。");
                 }}
@@ -621,8 +679,8 @@ export function WeChatPage({ open, onChat, onPhoneEvent }: { open: OpenChat | nu
                 <Icon name="refresh" size={24} />搖一搖
               </button>
               <button type="button" aria-label="附近的人"
-                onClick={() => setFun(`附近的人：${NPC_CONTACTS.filter((x) => !social.friends.includes(x.id)).slice(0, 3).map((x) => x.name).join("、")}……出門走走就能遇見他們。`)}
-                className="flex flex-col items-center gap-1 press rounded-[18px] bg-tile py-3 text-[14px] font-semibold">
+                onClick={() => setFun(`附近的人：${NPC_CONTACTS.filter((x) => !account.friends.includes(x.id)).slice(0, 3).map((x) => x.name).join("、")}……出門走走就能遇見他們。`)}
+                className="press flex flex-col items-center gap-1 rounded-[18px] bg-tile py-3 text-[14px] font-semibold">
                 <Icon name="pin" size={24} />附近的人
               </button>
             </div>
@@ -639,12 +697,12 @@ export function WeChatPage({ open, onChat, onPhoneEvent }: { open: OpenChat | nu
                   <Icon name="camera" size={20} />
                 </button>
                 <button type="button" disabled={!momentText.trim() && !momentPhoto}
-                  onClick={() => { postMoment(momentText.trim() || "分享小家的日常", momentPhoto); setMomentText(""); setMomentPhoto(undefined); setPickMomentPhoto(false); say("朋友圈發表成功"); }}
-                  className="shrink-0 press rounded-full bg-sage px-4 text-[15px] font-semibold text-white disabled:opacity-40">發表</button>
+                  onClick={() => { postMoment(owner, momentText.trim() || "分享小家的日常", momentPhoto); setMomentText(""); setMomentPhoto(undefined); setPickMomentPhoto(false); say("朋友圈發表成功"); }}
+                  className="press shrink-0 rounded-full bg-sage px-4 text-[15px] font-semibold text-white disabled:opacity-40">發表</button>
               </div>
               {pickMomentPhoto && (
                 <div className="mb-3 grid grid-cols-4 gap-1.5" role="group" aria-label="選一張照片發朋友圈">
-                  {allPhotos().slice(0, 12).map((photo) => (
+                  {allPhotos(owner).slice(0, 12).map((photo) => (
                     <button key={photo.id} type="button" aria-label={`朋友圈配圖：${photo.label}`} aria-pressed={momentPhoto === photo.id}
                       onClick={() => setMomentPhoto(momentPhoto === photo.id ? undefined : photo.id)}
                       className={cx("overflow-hidden rounded-[14px]", momentPhoto === photo.id && "outline-3 outline-sage")}>
@@ -656,19 +714,20 @@ export function WeChatPage({ open, onChat, onPhoneEvent }: { open: OpenChat | nu
               {momentPhoto && <p role="status" className="mb-2 text-[13px] text-sage-deep">已選照片：{photoById(momentPhoto).label}</p>}
               <ul className="space-y-4">
                 {social.moments.map((m) => {
-                  const author = m.authorId === "me" ? null : contactById(m.authorId);
-                  const liked = m.likes.includes("小團 & 小鼠");
+                  const author = m.authorId === "tuan" || m.authorId === "shu" || m.authorId === "me" ? null : contactById(m.authorId);
+                  const authorOwner: PhoneOwner = m.authorId === "tuan" ? "tuan" : "shu";
+                  const liked = m.likes.includes(me);
                   return (
                     <li key={m.id} className="flex gap-2.5">
                       {author ? <Avatar contact={author} size={42} />
-                        : <span aria-hidden="true" className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-sage font-bold text-white">家</span>}
+                        : <span aria-hidden="true" className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full font-bold text-white" style={{ background: OWNER_AVATAR[authorOwner].bg }}>{OWNER_AVATAR[authorOwner].text}</span>}
                       <div className="min-w-0 flex-1">
-                        <p className="text-[15px] font-semibold text-sage-deep">{author?.name ?? "小團 & 小鼠"}</p>
+                        <p className="text-[15px] font-semibold text-sage-deep">{author?.name ?? OWNER_NAME[authorOwner]}</p>
                         <p className="text-[15px] leading-snug">{m.text}</p>
                         {m.photoId ? <PhotoArt photo={photoById(m.photoId)} className="mt-1.5 block h-36 w-48 rounded-[10px]" /> : <div aria-hidden="true" className="mt-1.5 h-24 w-36 rounded-[10px]" style={{ background: m.hue }} />}
                         <div className="mt-1 flex items-center gap-3">
                           <span className="text-[13px] text-dim">{timeLabel(m.at)}</span>
-                          <button type="button" aria-label={`點贊朋友圈：${m.text}`} aria-pressed={liked} onClick={() => likeMoment(m.id)}
+                          <button type="button" aria-label={`點贊朋友圈：${m.text}`} aria-pressed={liked} onClick={() => likeMoment(owner, m.id)}
                             className={cx("flex min-w-11 items-center justify-center gap-1 px-2 text-[13px] font-semibold", liked ? "text-[#b04468]" : "text-dim")}>
                             <Icon name="heart" size={15} />{m.likes.length || "贊"}
                           </button>
@@ -686,8 +745,8 @@ export function WeChatPage({ open, onChat, onPhoneEvent }: { open: OpenChat | nu
                             onChange={(e) => setCommentDraft({ ...commentDraft, [m.id]: e.target.value })}
                             placeholder="評論…" className="field min-w-0 flex-1" />
                           <button type="button" aria-label="發送評論" disabled={!(commentDraft[m.id] ?? "").trim()}
-                            onClick={() => { commentMoment(m.id, commentDraft[m.id]!.trim()); setCommentDraft({ ...commentDraft, [m.id]: "" }); }}
-                            className="shrink-0 press rounded-full bg-tile px-3 text-[14px] font-semibold disabled:opacity-40">評論</button>
+                            onClick={() => { commentMoment(owner, m.id, commentDraft[m.id]!.trim()); setCommentDraft({ ...commentDraft, [m.id]: "" }); }}
+                            className="press shrink-0 rounded-full bg-white px-3 text-[14px] font-semibold disabled:opacity-40">評論</button>
                         </div>
                       </div>
                     </li>
@@ -701,11 +760,11 @@ export function WeChatPage({ open, onChat, onPhoneEvent }: { open: OpenChat | nu
         {tab === "me" && (
           <div className="space-y-3 pb-3">
             <section className="flex items-center gap-3 rounded-[18px] bg-tile px-4 py-4" aria-label="個人資料">
-              <span aria-hidden="true" className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-sage text-[26px] font-bold text-white">家</span>
+              <span aria-hidden="true" className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full text-[26px] font-bold text-white" style={{ background: OWNER_AVATAR[owner].bg }}>{OWNER_AVATAR[owner].text}</span>
               <div className="min-w-0 flex-1">
-                <p className="text-[19px] font-bold">小團 & 小鼠</p>
-                <p className="text-[14px] text-dim">微信號：tuan_shu_home</p>
-                <p className="text-[14px] text-dim">和 libie 一起，日子慢慢過。</p>
+                <p className="text-[19px] font-bold">{me}</p>
+                <p className="text-[14px] text-dim">微信號：{OWNER_AVATAR[owner].wxid}</p>
+                <p className="text-[14px] text-dim">{OWNER_AVATAR[owner].sign}</p>
               </div>
               <span aria-label="我的二維碼" role="img" className="grid shrink-0 grid-cols-5 gap-[2px] rounded-[8px] bg-white p-1.5 shadow-sm">
                 {[1,1,1,0,1, 1,0,1,0,0, 1,1,1,1,0, 0,1,0,1,1, 1,0,1,0,1].map((b, i) => (
@@ -716,7 +775,7 @@ export function WeChatPage({ open, onChat, onPhoneEvent }: { open: OpenChat | nu
             <section className="divide-y divide-line rounded-[18px] bg-tile" aria-label="錢包和收藏">
               <p className="flex items-center gap-3 px-4 py-3 text-[15px]"><span className="text-sage-deep"><Icon name="wallet" size={21} /></span>錢包<span className="ml-auto text-dim">餘額 ¥520.00</span></p>
               <p className="flex items-center gap-3 px-4 py-3 text-[15px]"><span className="text-[#e08a4c]"><Icon name="star" size={21} /></span>收藏<span className="ml-auto text-dim">libie 的照片 ×12</span></p>
-              <p className="flex items-center gap-3 px-4 py-3 text-[15px]"><span className="text-[#5b7fa6]"><Icon name="camera" size={21} /></span>朋友圈相冊<span className="ml-auto text-dim">{social.moments.filter((m) => m.authorId === "me").length} 條</span></p>
+              <p className="flex items-center gap-3 px-4 py-3 text-[15px]"><span className="text-[#5b7fa6]"><Icon name="camera" size={21} /></span>朋友圈相冊<span className="ml-auto text-dim">{social.moments.filter((m) => m.authorId === owner || (owner === "shu" && m.authorId === "me")).length} 條</span></p>
             </section>
             <section className="divide-y divide-line rounded-[18px] bg-tile" aria-label="設置">
               {([["notify", "消息通知"], ["sound", "新消息提示音"], ["shake", "搖一搖找朋友"]] as const).map(([key, label]) => (
@@ -745,8 +804,8 @@ export function WeChatPage({ open, onChat, onPhoneEvent }: { open: OpenChat | nu
             {id === "chats" && totalUnread > 0 && (
               <span className="absolute top-1 right-[22%] flex h-5 min-w-5 items-center justify-center rounded-full bg-[#d5553f] px-1 text-[12px] font-bold text-white">{totalUnread}</span>
             )}
-            {id === "contacts" && social.requests.length > 0 && (
-              <span className="absolute top-1 right-[22%] flex h-5 min-w-5 items-center justify-center rounded-full bg-[#d5553f] px-1 text-[12px] font-bold text-white">{social.requests.length}</span>
+            {id === "contacts" && account.requests.length > 0 && (
+              <span className="absolute top-1 right-[22%] flex h-5 min-w-5 items-center justify-center rounded-full bg-[#d5553f] px-1 text-[12px] font-bold text-white">{account.requests.length}</span>
             )}
           </button>
         ))}
@@ -757,12 +816,13 @@ export function WeChatPage({ open, onChat, onPhoneEvent }: { open: OpenChat | nu
 
 /* ---------------- face to face, outside ---------------- */
 
-export function NpcPanel({ id, onPhoneEvent }: { id: string; onPhoneEvent?: PhoneEventHandler }) {
+export function NpcPanel({ id, owner = "shu", onOpenWeChat, onPhoneEvent }: { id: string; owner?: PhoneOwner; onOpenWeChat?: (id: string) => void; onPhoneEvent?: PhoneEventHandler }) {
   const social = useSocial();
+  const [added, setAdded] = useState(false);
   const contact = contactById(id);
   useEffect(() => { meetNpc(id); }, [id]);
   if (!contact) return <p className="py-6 text-center text-dim">這個人走開了。</p>;
-  const friend = isFriend(id);
+  const friend = isFriend(owner, id);
   const met = social.metCount[id] ?? 0;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[18px]">
@@ -775,14 +835,21 @@ export function NpcPanel({ id, onPhoneEvent }: { id: string; onPhoneEvent?: Phon
         {friend ? (
           <span className="shrink-0 px-2 text-[13px] font-semibold text-sage-deep">已是微信好友</span>
         ) : (
-          <button type="button" aria-label={`加${contact.name}為微信好友`} onClick={() => addFriend(id)}
+          <button type="button" aria-label={`加${contact.name}為微信好友`}
+            onClick={() => { addFriend(owner, id); setAdded(true); }}
             className="press shrink-0 rounded-full bg-sage px-4 text-[14px] font-semibold text-white">
-            加微信
+            加微信好友
           </button>
         )}
       </div>
-      <MessageList contact={contact} msgs={social.met[id] ?? []} face onPhoneEvent={onPhoneEvent} />
-      <Composer contact={contact} face onPhoneEvent={onPhoneEvent} />
+      {added && (
+        <p role="status" className="bg-sage-soft px-3 py-2 text-[14px] text-sage-deep">
+          已添加 {contact.name} 為{OWNER_NAME[owner]}的微信好友，{contact.name} 發來了第一條消息。
+          {onOpenWeChat && <button type="button" onClick={() => onOpenWeChat(id)} className="ml-2 font-bold underline">去微信看看</button>}
+        </p>
+      )}
+      <MessageList contact={contact} msgs={social.met[id] ?? []} owner={owner} face onPhoneEvent={onPhoneEvent} />
+      <Composer contact={contact} owner={owner} face onPhoneEvent={onPhoneEvent} />
     </div>
   );
 }

@@ -3,7 +3,7 @@
 /*                                                                     */
 /* A standing adult is 1.41 units tall. x runs west to east, z runs    */
 /* north (balcony, windows) to south (front door); the origin is the   */
-/* middle of the house. The arrangement of the rooms follows 小鼠's   */
+/* middle of the house. The arrangement of the rooms follows 小鼠的   */
 /* plan; the rooms are larger and the furniture keeps its own size, so */
 /* the difference is free floor. Everything that needs a measurement   */
 /* (walls, floors, walking, furniture, camera) reads it from here.     */

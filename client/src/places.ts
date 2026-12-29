@@ -17,6 +17,10 @@ import { buildPlace as buildOffice } from "./parts/office/place";
 import { buildBigTree, buildBush, buildFlowerBed, buildHedge, buildTree } from "./parts/park/nature";
 import { buildPlace as buildPark } from "./parts/park/place";
 import { buildPlace as buildPool } from "./parts/pool/place";
+import { buildPlace as buildTcm } from "./parts/tcm/place";
+import { buildClothingShop, buildJewelryShop } from "./parts/shops/place";
+import { buildEstate } from "./parts/estate/place";
+import { buildHospital } from "./parts/hospital/place";
 import type { Anchor, Piece } from "./parts/shared/kit";
 import type { Point, Rect } from "./plan";
 import type { PlaceId, WorldSpot } from "./sceneTypes";
@@ -86,17 +90,22 @@ export interface PlaceBuild {
 }
 /** Where a place stands in the world; the home is at the origin. */
 export const PLACE_ORIGIN: Record<PlaceId, readonly [number, number]> = {
-  it: [200, 0], clinic: [300, 0], market: [400, 0], pool: [500, 0], gym: [600, 0], travel: [700, 0], play: [800, 0],
+  it: [200, 0], clinic: [300, 0], market: [400, 0], pool: [500, 0], gym: [600, 0], travel: [700, 0], play: [800, 0], tcm: [900, 0], clothing: [1000, 0], jewelry: [1100, 0], estate: [1200, 0], hospital: [1300, 0],
 };
 
 const SOURCE: Record<PlaceId, () => RawPlace> = {
   it: buildOffice,
   clinic: buildClinicPlace,
+  tcm: buildTcm as () => RawPlace,
   market: buildMarket,
   pool: buildPool,
   gym: buildGym,
   travel: buildBeach,
   play: buildPark,
+  clothing: buildClothingShop,
+  jewelry: buildJewelryShop,
+  estate: buildEstate,
+  hospital: buildHospital,
 };
 
 /** Good sides to look from, where the view would not find them by itself (it only knows the two and what stands in front of them,
@@ -104,6 +113,7 @@ const SOURCE: Record<PlaceId, () => RawPlace> = {
 const LOOK: Partial<Record<PlaceId, Record<string, PlaceView>>> = {
   it: { main: { yawDeg: -112 }, meeting: { yawDeg: 12, dist: 1.1 }, coffee: { yawDeg: 38 }, snacks: { yawDeg: 38 }, water: { yawDeg: 34 } },
   clinic: { main: { yawDeg: 10 }, desk: { yawDeg: 48 }, consult: { yawDeg: -30, dist: 1.1 }, bp: { yawDeg: -38 }, inject: { yawDeg: -14 }, wait: { yawDeg: 44 }, water: { yawDeg: -38 }, wash: { yawDeg: 48 }, read: { yawDeg: -36 } },
+  tcm: { main: { yawDeg: 24, dist: 1.15 }, wait: { yawDeg: 30 }, consult: { yawDeg: -26, dist: 1.05 }, herbs: { yawDeg: 22, dist: 1.1 }, treat: { yawDeg: 52 } },
   market: { main: { yawDeg: 36, dist: 1.15 }, "推車入場": { yawDeg: 36, dist: 1.15 }, "蔬菜水果": { yawDeg: 98 }, "肉零食": { yawDeg: 104 }, "收銀付錢": { yawDeg: 206, pitchDeg: 27 } },
   pool: { main: { yawDeg: 12 }, swim: { yawDeg: 74, dist: 1.1 }, entry: { yawDeg: 40 } },
   gym: { main: { yawDeg: 60 }, "啞鈴": { yawDeg: 60 }, "跑步機": { yawDeg: -32 }, rest: { yawDeg: -34 } },
@@ -125,11 +135,16 @@ const CROWN: Record<string, readonly [number, number]> = {
 const VIEW: Record<PlaceId, { x: number; z: number; dist: number }> = {
   it: { x: 5.3, z: 2.4, dist: 14 },
   clinic: { x: 0.2, z: -2.4, dist: 14.5 },
+  tcm: { x: 0, z: -0.6, dist: 16.5 },
   market: { x: -0.4, z: 2.2, dist: 15.5 },
   pool: { x: -4.1, z: -1.6, dist: 15 },
   gym: { x: 1.9, z: -3.6, dist: 13.5 },
   travel: { x: 0.1, z: -0.6, dist: 16.5 },
   play: { x: -3.5, z: -4.9, dist: 15 },
+  clothing: { x: 0, z: -0.6, dist: 14.5 },
+  jewelry: { x: 0, z: -0.6, dist: 14.5 },
+  estate: { x: 0, z: -0.4, dist: 19.5 },
+  hospital: { x: 0, z: -0.4, dist: 19.5 },
 };
 /** Walkable area where it is not simply the size around the middle. */
 const AREA: Partial<Record<PlaceId, Rect>> = { market: [-10, -7.5, 10, 9.4], clinic: [-12, -10.8, 12, 6.2] };
@@ -151,6 +166,7 @@ const CAST: Record<PlaceId, readonly Role[]> = {
   ],
   // the staff and the patients belong to the clinic itself; these two are the Chinese medicine corner
   clinic: [{ i: 0, npc: 12, kind: "doctor", seed: 4, build: "tuan" }, { i: 1, npc: 13, kind: "doctor", seed: 3, build: "shu" }],
+  tcm: [], // 陳醫師, the nurse, the pharmacist and the patients belong to the 中醫院 itself
   market: [
     { i: 0, kind: "cashier", seed: 1, action: "talk" },
     { i: 1, kind: "cashier", seed: 2, action: "wave", intensity: 0.7 },
@@ -180,6 +196,27 @@ const CAST: Record<PlaceId, readonly Role[]> = {
     { i: 2, kind: "shopper", seed: 5, action: "eat" },
     { i: 3, kind: "cashier", seed: 5, action: "wave", intensity: 0.6 },
     { i: 4, kind: "shopper", seed: 7, action: "read" },
+  ],
+  clothing: [{ i: 0, kind: "cashier", seed: 8, action: "talk" }],
+  jewelry: [{ i: 0, kind: "cashier", seed: 9, action: "talk" }],
+  estate: [{ i: 0, kind: "cashier", seed: 11, action: "talk" }],
+  hospital: [
+    { i: 0, kind: "nurse", seed: 21, action: "talk" },
+    { i: 1, kind: "doctor", seed: 22, action: "talk" },
+    { i: 2, kind: "doctor", seed: 23, action: "talk" },
+    { i: 3, kind: "nurse", seed: 24, action: "talk" },
+    { i: 4, kind: "doctor", seed: 25, action: "talk" },
+    { i: 5, kind: "nurse", seed: 26, action: "talk" },
+    { i: 6, kind: "nurse", seed: 27, action: "talk" },
+    { i: 7, kind: "cashier", seed: 28, action: "talk" },
+    { i: 8, kind: "patient", seed: 31, pose: "sit", action: "talk" },
+    { i: 9, kind: "shopper", seed: 32, pose: "sit", action: "phone" },
+    { i: 10, kind: "patient", seed: 33, pose: "sit", action: "talk" },
+    { i: 11, kind: "shopper", seed: 34, pose: "sit", action: "phone" },
+    { i: 12, kind: "patient", seed: 35, pose: "sit", action: "talk" },
+    { i: 13, kind: "shopper", seed: 36, pose: "sit", action: "talk" },
+    { i: 14, kind: "patient", seed: 37, pose: "sit", action: "talk" },
+    { i: 15, kind: "shopper", seed: 38, pose: "sit", action: "talk" },
   ],
 };
 
@@ -332,7 +369,7 @@ function* construct(id: PlaceId): Generator<"long" | void, PlaceBuild> {
   let complete = !extra.people;
   const more = () => (complete ||= extra.people!((root) => lamps.light(root)));
   return {
-    id, group: raw.group, bounds, obstacles, walls, spots, live: extra.live ?? {}, early: id === "market" || id === "clinic",
+    id, group: raw.group, bounds, obstacles, walls, spots, live: extra.live ?? {}, early: id === "market" || id === "clinic" || id === "tcm",
     framing: { target: new THREE.Vector3(ox + v.x, 0.6, oz + v.z), dist: v.dist, yawDeg: 15, pitchDeg: 42 },
     view: (key) => views[key] ?? null,
     floorAt: extra.floorAt,
