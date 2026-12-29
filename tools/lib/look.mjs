@@ -4,9 +4,9 @@ import { OUT } from "./build.mjs";
 import { openPage } from "./page.mjs";
 
 /** steps: "出門>去玩@8" = press these two, then 8 seconds pass. */
-export async function look(dir, steps, { at, out = path.join(OUT, "look.png"), wait = 12, turn } = {}) {
+export async function look(dir, steps, { at, out = path.join(OUT, "look.png"), wait = 12, turn, walk = false } = {}) {
   const t0 = Date.now();
-  const p = await openPage(dir, { at });
+  const p = await openPage(dir, { at, walk: walk !== false });
   if (!p) return { skipped: true };
   const faults = [];
   try {

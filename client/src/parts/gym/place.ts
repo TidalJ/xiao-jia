@@ -38,15 +38,13 @@ type V2 = [number, number];
 const turn = (x: number, z: number, ry: number): V2 => [x * Math.cos(ry) + z * Math.sin(ry), -x * Math.sin(ry) + z * Math.cos(ry)];
 
 /** Everything at once: about 0.3 s. Better behind a cover or on a phone: steps(). */
-export function buildPlace(): GymPlace { if (kept) { const p = kept; kept = null; return p; } const it = layout(); for (;;) { const r = it.next(); if (r.done) return r.value; } }
-let kept: GymPlace | null = null;
-/** Builds the place in small steps. Call next() once a frame until done; it yields the progress, 0 to 1. The place is the generator's
-    return value, and the next buildPlace() hands out the same one without building it again. */
-export function* steps(): Generator<number, GymPlace> { const p = yield* layout(); kept = p; return p; }
+export function buildPlace(): GymPlace { const it = steps(); for (;;) { const r = it.next(); if (r.done) return r.value; } }
 
 /** steps in a full build, for the progress only */
 const STEPS = 48;
-function* layout(): Generator<number, GymPlace> {
+/** Builds the place in small steps. Call next() once a frame until done; it yields the progress, 0 to 1. The place is the generator's
+    return value. */
+export function* steps(): Generator<number, GymPlace> {
   let done = 0; const tick = () => Math.min(0.99, ++done / STEPS);
   const group = new THREE.Group(); group.name = "gym";
   const X = HALL.w / 2, Z = HALL.d / 2;

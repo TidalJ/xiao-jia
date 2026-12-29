@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { armSdf, footSdf, handParts, legSdf, shapeOf, torsoSdf, type Build } from "./body";
 import { hairSdf, SKIN } from "./head";
-import { ball, blend, both, cut, egg, grow, half, limb, mesh, mirror, move, ramp, slim, strand, type Part, type Sdf, type Skin, type V3 } from "./sdf";
+import { ball, blend, both, cut, egg, grow, half, limb, mesh, mirror, move, ramp, shape, slim, strand, type Part, type Sdf, type Skin, type V3 } from "./sdf";
 import { armPoint, DIMS, REST, rigid, skinLeg, skinTop, type Dims } from "./skeleton";
 import type { Look, OutfitId } from "./types";
 
@@ -12,7 +12,8 @@ export type Wear = OutfitId | "swim" | "towel";
 export interface Dressed { parts: Part[]; /** use the flat hair under a hat */ hat: boolean; /** presses the hair flat under the hat; shapes around the head joint */ press?: (hair: Sdf) => Sdf }
 
 /** cut edges keep the cloth's own direction, so that no dark wedge climbs up from a hem */
-function flatRim(p: Part, raw: Sdf): Part {
+const flatRim = (p: Part, raw: Sdf): Part => shape(() => flatRimNow(p, raw));
+function flatRimNow(p: Part, raw: Sdf): Part {
   const e = 0.004; for (let i = 0; i < p.pos.length; i += 3) {
     const x = p.pos[i]!, y = p.pos[i + 1]!, z = p.pos[i + 2]!; if (Math.abs(raw(x, y, z)) > 0.008) continue;
     const a = raw(x + e, y, z) - raw(x - e, y, z), b = raw(x, y + e, z) - raw(x, y - e, z), c = raw(x, y, z + e) - raw(x, y, z - e), l = Math.hypot(a, b, c) || 1; p.nor[i] = a / l; p.nor[i + 1] = b / l; p.nor[i + 2] = c / l;
@@ -124,7 +125,8 @@ export function onTop(s: Sdf, x: number, z: number): { p: V3; n: V3 } {
 }
 const NECK: V3 = [0, 0, -0.004];
 /** collar lying on the shoulders: r0 opening radius, w width, gap = opening in radians (front, or centred at `at`) */
-export function collar(s: Sdf, o: { r0: number; w: number; gap: number; color: string; skin: Skin; edge?: string; point?: number; n?: number; thick?: number; at?: number }): Part {
+export const collar = (s: Sdf, o: Parameters<typeof collarNow>[1]): Part => shape(() => collarNow(s, o));
+function collarNow(s: Sdf, o: { r0: number; w: number; gap: number; color: string; skin: Skin; edge?: string; point?: number; n?: number; thick?: number; at?: number }): Part {
   const y0 = (a: number) => onTop(s, NECK[0] + Math.cos(a) * o.r0, NECK[2] + Math.sin(a) * o.r0 * 0.97).p[1], n = o.n ?? 18, th = o.thick ?? 1, rows: V3[][] = Array.from({ length: 9 }, () => []), mid = o.at ?? Math.PI / 2;
   for (let i = 0; i <= n; i++) {
     const a = mid + o.gap / 2 + (i / n) * (Math.PI * 2 - o.gap), e = Math.min(i, n - i) / n, w = o.w + (o.point ?? 0.01) * (1 - ramp(0, 0.14, e));

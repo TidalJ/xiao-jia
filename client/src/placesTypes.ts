@@ -12,6 +12,8 @@ export const visitors: [THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(0, 0,
 /** Where each of them is: "home", "town" or a place; written every frame by the view. */
 export const visitorArea: [string, string] = ["home", "home"];
 
+/** What a builder that works in short steps has made at its end. */
+export type Built<F> = F extends (...args: never[]) => Generator<unknown, infer Place> ? Place : never;
 /** What a place is before it is moved to its corner of the world. All numbers in its own axes, entrance towards +z. */
 export interface RawPlace {
   group: THREE.Group;

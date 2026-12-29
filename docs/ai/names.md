@@ -51,4 +51,4 @@
 | to clear | walls and furniture between camera and people fade or go | `Clearing` |
 | light people | guests of 1,500 triangles and one draw call | `buildLight` |
 | freeze | stop updating what no longer moves | `freeze` in `placesKit.ts` |
-| veil | the short white curtain when the place changes; gone with v60 | |
+| veil | the short white curtain: while loading, and on the way to places without a street (`isInTown` says no) | |

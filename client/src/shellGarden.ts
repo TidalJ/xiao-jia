@@ -8,6 +8,9 @@ import { softBox, Soup } from "./shellMesh";
 import type { Parts } from "./shellMesh";
 import { SKY } from "./stage";
 import { contactShadows } from "./surfaces";
+import { COAST, HOLE } from "./town/coast";
+import { EDGE } from "./town/mesh";
+import { PLOT } from "./town/plan";
 import type { ContactPatch } from "./surfaces";
 
 /* ------------------------------------------------------------------ */
@@ -69,9 +72,9 @@ const GREENS = ["#8cbf6e", "#7db56a", "#9cc978", "#74ad68"];
 export interface TallPlant { id: string; x: number; z: number; r: number; h: number }
 
 /** Where the trees with blossoms and birches stand: x, z, size. */
-const EAST = HOME.x2 + 8;
-const WEST = HOME.x1 - 8;
-const BLOSSOM: [number, number, number][] = [[EAST - 2.6, 0.6, 1.05], [EAST - 4.2, 13.2, 0.95], [WEST + 2.8, -0.8, 1.1], [WEST + 3.4, 11.4, 0.95], [4.2, HOME.z1 - 5, 1]];
+const EAST = PLOT[2] + 0.6;
+const WEST = PLOT[0] - 0.6;
+const BLOSSOM: [number, number, number][] = [[EAST - 2.6, 0.6, 1.05], [EAST - 2.6, 13.4, 0.95], [WEST + 2.8, -0.8, 1.1], [WEST + 3.4, 11.4, 0.95], [4.2, HOME.z1 - 5, 1]];
 const BIRCH: [number, number, number][] = [[EAST - 2.4, -9.6, 0.95], [WEST + 2.6, -10.4, 1]];
 const TALL: TallPlant[] = [...BLOSSOM.map((q) => [q, 2.8] as const), ...BIRCH.map((q) => [q, 3.4] as const)].map(([[x, z, s], h], i) => ({ id: `tree-${i}`, x, z, r: 1.25 * s, h: h * s }));
 
@@ -97,21 +100,21 @@ function* growExtras(y: number, group: THREE.Group, moving: ((t: number) => void
     });
   const e = HOME.x2;
   const w = HOME.x1;
-  add(flowers([...drift("daisy", e + 5.6, 7.6, 1.6, 3, 9, 1), ...drift("daisy", w - 4.6, -4.2, 1.6, 3.4, 9, 2), ...drift("daisy", -3, HOME.z2 + 5.4, 3.4, 1.4, 8, 3)], "daisy"));
+  add(flowers([...drift("daisy", e + 5, 8.6, 1.6, 3, 9, 1), ...drift("daisy", w - 4.4, -4.2, 1.6, 3.4, 9, 2), ...drift("daisy", -3, HOME.z2 + 3.4, 3.4, 1, 8, 3)], "daisy"));
   yield;
   add(flowers([...drift("lavender", e + 1, 7.4, 0.5, 2.6, 7, 4), ...drift("lavender", e + 1, 2.2, 0.5, 3, 8, 5), ...drift("lavender", w - 1, 6.6, 0.5, 4, 9, 6)], "lavender"));
   yield;
-  add(flowers([...drift("tulip", e + 5, -6.6, 1.4, 3, 9, 7), ...drift("tulip", w - 4.8, 7, 1.5, 3, 9, 8)], "tulip"));
+  add(flowers([...drift("tulip", e + 4.6, -6.6, 1.4, 3, 9, 7), ...drift("tulip", w - 4.4, 7, 1.5, 3, 9, 8)], "tulip"));
   yield;
   add(grassTufts(Array.from({ length: 70 }, (_, i): Spot => {
     const side = i % 3;
     const u = rnd(i + 300);
     const v = rnd(i + 400);
-    return { x: side === 0 ? e + 1.2 + u * 6 : side === 1 ? w - 1.2 - u * 6 : w + u * (e - w - 12), z: side === 2 ? HOME.z2 + 3.4 + v * 4.6 : HOME.z1 - 1 + v * 26, s: 0.9 + u * 0.5, ry: v * 6 };
+    return { x: side === 0 ? e + 1.2 + u * 4.6 : side === 1 ? w - 1.2 - u * 4.6 : w + u * (e - w - 12), z: side === 2 ? HOME.z2 + 2.2 + v * 2.2 : HOME.z1 - 1 + v * 26, s: 0.9 + u * 0.5, ry: v * 6 };
   })));
   yield;
   const pond = buildPond();
-  pond.position.set(e + 4.4, y, 4.2);
+  pond.position.set(e + 4, y, 4.2);
   pond.rotation.y = 1.3;
   yield;
   const bench = buildBench();
@@ -140,10 +143,7 @@ export function buildGarden(parts: Parts, o: { ground: number; porch: { x: numbe
   };
   const trees: { part: number; x: number; z: number; h: number; k: number }[] = [];
   /* The plot. */
-  const X1 = HOME.x1 - 8;
-  const X2 = HOME.x2 + 8;
-  const Z1 = HOME.z1 - 8;
-  const Z2 = HOME.z2 + 9;
+  const [X1, Z1, X2, Z2] = PLOT;
 
   /* ---- trees ---- */
   const tree = (x: number, z: number, size: number, kind: 0 | 1 | 2, seed: number) => {
@@ -238,17 +238,18 @@ export function buildGarden(parts: Parts, o: { ground: number; porch: { x: numbe
   }
 
   /* ---- path: round-cornered stones ---- */
-  const stone = (x: number, z: number, w: number, d: number, seed: number) => {
+  /** `up`: raised to the height people walk on. */
+  const stone = (x: number, z: number, w: number, d: number, seed: number, up = 0) => {
     const c = new THREE.Color("#e6dccb").lerp(new THREE.Color("#cfc4b2"), rnd(seed) * 0.8);
-    s.mesh(softBox(w, 0.08, d, 0.035), M(x, Y + 0.005, z, (rnd(seed + 3) - 0.5) * 0.05), 0, c, { rough: 0.9 });
+    s.mesh(softBox(w, 0.08 + up, d, 0.035), M(x, Y + 0.005 + up / 2, z, (rnd(seed + 3) - 0.5) * 0.05), 0, c, { rough: 0.9 });
   };
-  for (let z = porch.z + porch.d + 0.95, i = 0; z < Z2 + 2.6; z += 0.86, i++) {
+  for (let z = porch.z + porch.d + 0.9, i = 0; z < Z2; z += 0.86, i++) {
     const split = (rnd(i + 5) - 0.5) * 0.4;
-    stone(porch.x - 0.42 + split / 2, z, 0.8 + split, 0.76, i);
-    stone(porch.x + 0.42 + split / 2, z, 0.8 - split, 0.76, i + 40);
+    stone(porch.x - 0.42 + split / 2, z, 0.8 + split, 0.76, i, 0.09);
+    stone(porch.x + 0.42 + split / 2, z, 0.8 - split, 0.76, i + 40, 0.09);
   }
   /* Stepping stones round the west side to the balcony. */
-  for (let i = 0; i < 21; i++) stone(porch.x - 1.9 - i * 1.05, porch.z + 3.1 + Math.sin(i * 0.55) * 0.35, 0.62, 0.52, i + 90);
+  for (let i = 0; i < 21; i++) stone(porch.x - 1.9 - i * 1.05, porch.z + 2.3 + Math.sin(i * 0.55) * 0.35, 0.62, 0.52, i + 90);
 
   /* ---- flower beds along the front ---- */
   const petals = [C.blush, C.butter, "#ffffff", C.apricot, C.lilac, C.rose];
@@ -287,8 +288,8 @@ export function buildGarden(parts: Parts, o: { ground: number; porch: { x: numbe
     }
     blob(x - 0.1, z - 0.08, r * 0.9, r * 0.45, r * 0.45);
   };
-  island(-10.8, HOME.z2 + 5.7, 1.25, 0);
-  island(13.4, HOME.z2 + 5.4, 1.25, 2);
+  island(-10.8, HOME.z2 + 3.05, 1.1, 0);
+  island(13.4, HOME.z2 + 3.05, 1.1, 2);
 
   /* ---- letterbox and lamps ---- */
   const box = M(porch.x + gate + 0.75, Y, Z2 - 0.75);
@@ -299,7 +300,7 @@ export function buildGarden(parts: Parts, o: { ground: number; porch: { x: numbe
   s.mesh(softBox(0.02, 0.14, 0.04, 0.008), on(box, 0.14, 0.8, -0.05), 0, C.butter, { rough: 0.5 });
   blob(porch.x + gate + 0.7, Z2 - 0.78, 0.16);
   const lamps: THREE.Vector2[] = [];
-  for (const [dx, z] of [[-1.25, porch.z + 2.4], [1.25, porch.z + 4.6], [-1.25, porch.z + 6.8]] as const) {
+  for (const [dx, z] of [[-1.25, porch.z + 1.95], [1.25, porch.z + 2.9], [-1.25, porch.z + 4.05]] as const) {
     lamps.push(new THREE.Vector2(porch.x + dx, z));
     const m = M(porch.x + dx, Y, z);
     s.mesh(cyl(0.028, 0.05, 0.7, 10), on(m, 0, 0.35, 0), 0, C.charcoal, { rough: 0.5 });
@@ -320,23 +321,27 @@ export function buildGarden(parts: Parts, o: { ground: number; porch: { x: numbe
   }
 
   /* ---- lawn ---- */
-  const lawnGeo = new THREE.CircleGeometry(95, 72).rotateX(-Math.PI / 2);
+  const lawnGeo = new THREE.CircleGeometry(125, 72).rotateX(-Math.PI / 2).translate(1, 0, 21);
   const lawnMat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 1, fog: false });
   lawnMat.onBeforeCompile = (sh) => {
     sh.uniforms.uSky = SKY.colour;
     sh.uniforms.uNight = SKY.night;
     sh.uniforms.uHouse = { value: new THREE.Vector4(HOME.x1, HOME.z1, HOME.x2, HOME.z2) };
     sh.uniforms.uLamps = { value: lamps };
+    sh.uniforms.uHole = HOLE;
     sh.uniforms.uPlot = { value: new THREE.Vector4(X1, Z1, X2, Z2) };
     sh.vertexShader = `varying vec2 vG;\n${sh.vertexShader}`
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvG = (modelMatrix * vec4(transformed, 1.0)).xz;");
-    sh.fragmentShader = `varying vec2 vG; uniform float uNight; uniform vec4 uHouse; uniform vec2 uLamps[3]; uniform vec3 uSky; uniform vec4 uPlot;
+    sh.fragmentShader = `varying vec2 vG; uniform float uNight; uniform vec4 uHouse; uniform vec2 uLamps[3]; uniform vec3 uSky; uniform vec4 uPlot; uniform vec4 uHole;
+      ${COAST}
       float gh(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 4375.85); }
       float gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(gh(i), gh(i + vec2(1.0, 0.0)), f.x), mix(gh(i + vec2(0.0, 1.0)), gh(i + vec2(1.0, 1.0)), f.x), f.y); }
       ${sh.fragmentShader}`
       .replace("#include <color_fragment>", `
         float px = fwidth(vG.x) + fwidth(vG.y);
+        float wet = seaAt(vG), slab = beachAt(vG);
+        if (wet > 0.35 || slab > 0.4 || (vG.x > uHole.x && vG.x < uHole.z && vG.y > uHole.y && vG.y < uHole.w)) discard;
         float big = gn(vG * 0.11 + 3.0) * 0.65 + gn(vG * 0.31) * 0.35;
         mat2 tilt = mat2(0.8, 0.6, -0.6, 0.8);
         float fine = (gn(tilt * vG * 3.7) + gn(tilt * tilt * vG * 7.9) - 1.0) * (1.0 - smoothstep(0.04, 0.2, px));
@@ -344,13 +349,10 @@ export function buildGarden(parts: Parts, o: { ground: number; porch: { x: numbe
         /* Faint mown bands inside the plot. */
         float band = smoothstep(-0.25, 0.25, sin(vG.x * 1.31)) - 0.5;
         vec3 g = mix(vec3(0.3, 0.47, 0.205), vec3(0.415, 0.565, 0.275), big) * (1.0 + fine * 0.05 + band * 0.035 * (1.0 - outside));
-        diffuseColor.rgb = mix(g, vec3(0.46, 0.58, 0.36), outside * 0.6);
-        /* A quiet lane in front of the fence. */
-        float lane = abs(vG.y - uPlot.w - 3.5) - 0.95; float soft = max(px, 0.03);
-        float kerb = 1.0 - smoothstep(0.07 - soft, 0.07 + soft, abs(lane));
-        float paved = 1.0 - smoothstep(-soft, soft, lane);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.6, 0.5) * (0.97 + 0.06 * big), paved);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.7, 0.6), kerb);
+        diffuseColor.rgb = mix(g, vec3(0.44, 0.58, 0.31), outside * 0.45);
+        /* A strip of sand along the sea. */
+        float dune = smoothstep(-3.4, -1.9, max(wet + 0.5 * gn(vG * 0.7), slab - 0.6) + 0.35 * gn(vG * 2.1));
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.84, 0.68, 0.45), vec3(0.62, 0.48, 0.32), smoothstep(-0.7, 0.2, wet)) * (0.96 + 0.08 * big), dune);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.5, 0.66, 0.92), uNight);`)
       .replace("#include <emissivemap_fragment>", `
         /* Evening light from the windows and the lamps along the path falls on the grass. */
@@ -359,8 +361,7 @@ export function buildGarden(parts: Parts, o: { ground: number; porch: { x: numbe
         for (int i = 0; i < 3; i++) { vec2 q = vG - uLamps[i]; spill += 0.85 * exp(-dot(q, q) * 0.55); }
         totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.72, 0.36) * spill * uNight;`)
       .replace("#include <colorspace_fragment>", `#include <colorspace_fragment>
-        vec2 c = (vG - vec2(0.0, 0.5)) / vec2(1.12, 1.0);
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, uSky, smoothstep(24.0, 66.0, length(c)));`);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, uSky, ${EDGE.replace("AT", "vG")});`);
   };
   const lawn = new THREE.Mesh(lawnGeo, lawnMat);
   lawn.name = "lawn";
@@ -371,7 +372,6 @@ export function buildGarden(parts: Parts, o: { ground: number; porch: { x: numbe
   const plants = new THREE.Mesh(s.build(), parts.solid(false));
   plants.name = "garden";
   plants.receiveShadow = true;
-  plants.frustumCulled = false;
   plants.raycast = () => undefined;
   const dark = contactShadows(shade, Y + 0.012);
   dark.raycast = () => undefined;

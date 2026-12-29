@@ -1,12 +1,12 @@
 import * as THREE from "three";
 import { stays } from "./clearing";
-import { buildPlace as buildClinic } from "./parts/clinic/place";
+import { steps as clinicParts } from "./parts/clinic/place";
 import { DOORS, ENTRANCE } from "./parts/clinic/plan";
 import { cc0Names, registerCc0 } from "./parts/shared/cc0";
 import { mat, put, rbox, type ColorName } from "./parts/shared/kit";
 import { buildSucculentTrio } from "./parts/plants-decor/plants";
 import { clinicActs } from "./placesClinicActs";
-import { visitors, type Extra, type RawPlace, type RoundsView } from "./placesTypes";
+import { visitors, type Built, type Extra, type RawPlace, type RoundsView } from "./placesTypes";
 
 /* ------------------------------------------------------------------ */
 /* The clinic: the finished place brings its own staff, patients and   */
@@ -14,7 +14,7 @@ import { visitors, type Extra, type RawPlace, type RoundsView } from "./placesTy
 /* Here the couple is fitted in between them.                          */
 /* ------------------------------------------------------------------ */
 
-type Clinic = ReturnType<typeof buildClinic>;
+type Clinic = Built<typeof clinicParts>;
 export type ClinicRaw = RawPlace & { clinic: Clinic };
 
 /** Two small models come from an outside collection; a pot and a few books of our own stand in their places. */
@@ -39,10 +39,11 @@ function fillIn(p: Clinic): void {
   p.group.add(row);
 }
 
-export function buildClinicPlace(): ClinicRaw {
+export function* clinicSteps(): Generator<unknown, ClinicRaw> {
   if (!cc0Names().includes("book_set")) registerCc0(NOTHING_FROM_OUTSIDE);
-  const clinic = buildClinic({ crowd: false });
+  const clinic = yield* clinicParts({ crowd: false });
   fillIn(clinic);
+  yield;
   return {
     clinic, group: clinic.group, size: clinic.size, spots: clinic.spots,
     // the herb cabinet and its counter, as solid as everything else

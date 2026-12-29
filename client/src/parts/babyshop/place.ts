@@ -147,34 +147,35 @@ function teddy(parent: THREE.Object3D, x: number, y: number, z: number, hex = "#
   put(g, sph(0.085, 12, 9), cloth("#f6ead6"), { at: [0, 0.15, 0.085], scale: [0.85, 1.05, 0.5] }); // belly
 }
 
-export function buildBabyShop(): ShopPlace {
+/** In short steps, so that the picture goes on meanwhile. */
+export function* buildBabyShop(): Generator<void, ShopPlace> {
   const group = new THREE.Group(); group.name = "babyshop";
   const obstacles: [number, number, number, number][] = [];
-  put(group, rbox(13, 0.08, 9.4, 0.02), mat("linen", "satin"), { at: [0, -0.04, 0] });
-  put(group, rbox(7.5, 0.025, 3.4, 0.03), cloth("#f9e7e0"), { at: [0, 0.013, -0.6], shadow: false }); // soft rug
-  wall(group, 0, -4.6, 13, 0, 2.2);
-  wall(group, -6.5, 0, 9.4, PI / 2, 2.2);
-  wall(group, 6.5, 0, 9.4, PI / 2, 2.2);
-  wall(group, -4.4, 4.6, 4.2, 0, 1.05);
-  wall(group, 4.4, 4.6, 4.2, 0, 1.05);
-  sign(group, "母嬰店", 3.2, [0, 2.0, -4.45], 0, "#fdf3e6", "#b34f68");
-  lamp(group, -3.4, -1.6); lamp(group, 0, -1.6); lamp(group, 3.4, -1.6); lamp(group, 0, 1.8);
+  put(group, rbox(13, 0.08, 9.4, 0.02), mat("linen", "satin"), { at: [0, -0.04, 0] }); yield;
+  put(group, rbox(7.5, 0.025, 3.4, 0.03), cloth("#f9e7e0"), { at: [0, 0.013, -0.6], shadow: false }); yield; // soft rug
+  wall(group, 0, -4.6, 13, 0, 2.2); yield;
+  wall(group, -6.5, 0, 9.4, PI / 2, 2.2); yield;
+  wall(group, 6.5, 0, 9.4, PI / 2, 2.2); yield;
+  wall(group, -4.4, 4.6, 4.2, 0, 1.05); yield;
+  wall(group, 4.4, 4.6, 4.2, 0, 1.05); yield;
+  sign(group, "母嬰店", 3.2, [0, 2.0, -4.45], 0, "#fdf3e6", "#b34f68"); yield;
+  lamp(group, -3.4, -1.6); lamp(group, 0, -1.6); lamp(group, 3.4, -1.6); lamp(group, 0, 1.8); yield;
 
-  const daily = dailyBabyNewArrivals();
+  const daily = dailyBabyNewArrivals(); yield;
   // back rails: maternity dresses (two rails), baby onesies
   rail(group, -4.5, -3.55, 0, "孕婦裝",
-    ["#f2a8bc", "#a8c3a0", "#f6ead6", "#b9a8d0", "#8fb2cc", "#f0a08a"].map(maternityDress));
+    ["#f2a8bc", "#a8c3a0", "#f6ead6", "#b9a8d0", "#8fb2cc", "#f0a08a"].map(maternityDress)); yield;
   rail(group, -1.5, -3.55, 0, "孕婦裙 · 托腹褲",
-    ["#c94f72", "#f5d67b", "#a9cbd9", "#e8c39a", "#d27f86", "#7d9b76"].map(maternityDress));
+    ["#c94f72", "#f5d67b", "#a9cbd9", "#e8c39a", "#d27f86", "#7d9b76"].map(maternityDress)); yield;
   rail(group, 1.5, -3.55, 0, "嬰兒衣服",
-    ["#f6c9d4", "#bcd2e4", "#f5d67b", "#a8c3a0", "#ffffff", "#f0a08a", "#b9a8d0"].map(onesie));
+    ["#f6c9d4", "#bcd2e4", "#f5d67b", "#a8c3a0", "#ffffff", "#f0a08a", "#b9a8d0"].map(onesie)); yield;
   obstacles.push([-4.5, -3.55, 2.7, 0.55], [-1.5, -3.55, 2.7, 0.55], [1.5, -3.55, 2.7, 0.55]);
   // bottles + formula shelf, back right
   shelfUnit(group, 4.5, -3.6, 0, "奶瓶 · 奶粉", (g, y, row) => {
     if (row === 2) for (let i = 0; i < 6; i++) bottle(g, -1.0 + i * 0.4, y, 0.05, ["#e58aa5", "#8fb2cc", "#a8c3a0"][i % 3]!);
     else if (row === 1) for (let i = 0; i < 5; i++) formulaCan(g, -0.92 + i * 0.46, y, 0.02, ["#f2c14e", "#8fb2cc", "#e58aa5"][i % 3]!);
     else for (let i = 0; i < 5; i++) formulaCan(g, -0.92 + i * 0.46, y, 0.02, ["#a8c3a0", "#f2c14e", "#b9a8d0"][i % 3]!);
-  });
+  }); yield;
   obstacles.push([4.5, -3.6, 2.6, 0.7]);
   // nappies + wipes along the left wall
   shelfUnit(group, -5.95, -0.7, PI / 2, "尿布 · 濕巾", (g, y, row) => {
@@ -184,52 +185,55 @@ export function buildBabyShop(): ShopPlace {
       put(g, sph(0.09, 12, 9), cloth("#f6c9a4"), { at: [-0.9 + i * 0.6, y + 0.24, 0.175], scale: [1, 1, 0.3] }); // baby on pack
       put(g, rbox(0.3, 0.07, 0.02, 0.008), cloth("#e58aa5"), { at: [-0.9 + i * 0.6, y + 0.4, 0.175] });
     }
-  });
+  }); yield;
   obstacles.push([-5.95, -0.7, 0.7, 2.6]);
   // toys low shelf, left front
-  const toys = new THREE.Group(); toys.position.set(-5.8, 0, 1.9); toys.rotation.y = PI / 2; group.add(toys);
-  put(toys, rbox(2.4, 0.55, 0.6, 0.03), mat("oak", "satin"), { at: [0, 0.28, 0] });
-  put(toys, rbox(2.45, 0.05, 0.65, 0.015), mat("walnut", "satin"), { at: [0, 0.58, 0] });
-  teddy(toys, -0.85, 0.6, 0);
-  const ball = new THREE.Group(); ball.position.set(-0.25, 0.78, 0.05); toys.add(ball);
-  put(ball, sph(0.17, 18, 13), cloth("#f2c14e", "gloss"), { at: [0, 0, 0] });
-  put(ball, torus(0.17, 0.028, 8, 24), cloth("#c94f72", "gloss"), { at: [0, 0, 0], rot: [PI / 2.4, 0.4, 0] });
-  put(ball, torus(0.17, 0.028, 8, 24), cloth("#5b7fa6", "gloss"), { at: [0, 0, 0], rot: [0.3, PI / 2.2, 0] });
+  const toys = new THREE.Group(); toys.position.set(-5.8, 0, 1.9); toys.rotation.y = PI / 2; group.add(toys); yield;
+  put(toys, rbox(2.4, 0.55, 0.6, 0.03), mat("oak", "satin"), { at: [0, 0.28, 0] }); yield;
+  put(toys, rbox(2.45, 0.05, 0.65, 0.015), mat("walnut", "satin"), { at: [0, 0.58, 0] }); yield;
+  teddy(toys, -0.85, 0.6, 0); yield;
+  const ball = new THREE.Group(); ball.position.set(-0.25, 0.78, 0.05); toys.add(ball); yield;
+  put(ball, sph(0.17, 18, 13), cloth("#f2c14e", "gloss"), { at: [0, 0, 0] }); yield;
+  put(ball, torus(0.17, 0.028, 8, 24), cloth("#c94f72", "gloss"), { at: [0, 0, 0], rot: [PI / 2.4, 0.4, 0] }); yield;
+  put(ball, torus(0.17, 0.028, 8, 24), cloth("#5b7fa6", "gloss"), { at: [0, 0, 0], rot: [0.3, PI / 2.2, 0] }); yield;
   ["#e08a4c", "#7d9b76", "#c94f72", "#5b7fa6"].forEach((hex, i) =>
-    put(toys, rbox(0.17, 0.17, 0.17, 0.02), cloth(hex), { at: [0.35 + (i % 2) * 0.19, 0.69 + Math.floor(i / 2) * 0.18, 0], rot: [0, i * 0.3, 0] }));
-  const rattle = new THREE.Group(); rattle.position.set(0.95, 0.62, 0.1); rattle.rotation.z = 0.5; toys.add(rattle);
-  put(rattle, cyl(0.022, 0.028, 0.24, 8), cloth("#e8c39a"), { at: [0, 0.1, 0] });
-  put(rattle, sph(0.075, 14, 11), cloth("#a8c3a0", "gloss"), { at: [0, 0.28, 0] });
-  sign(toys, "玩具", 0.85, [0, 1.25, 0.1]);
+    put(toys, rbox(0.17, 0.17, 0.17, 0.02), cloth(hex), { at: [0.35 + (i % 2) * 0.19, 0.69 + Math.floor(i / 2) * 0.18, 0], rot: [0, i * 0.3, 0] })); yield;
+  const rattle = new THREE.Group(); rattle.position.set(0.95, 0.62, 0.1); rattle.rotation.z = 0.5; toys.add(rattle); yield;
+  put(rattle, cyl(0.022, 0.028, 0.24, 8), cloth("#e8c39a"), { at: [0, 0.1, 0] }); yield;
+  put(rattle, sph(0.075, 14, 11), cloth("#a8c3a0", "gloss"), { at: [0, 0.28, 0] }); yield;
+  sign(toys, "玩具", 0.85, [0, 1.25, 0.1]); yield;
   obstacles.push([-5.8, 1.9, 0.75, 2.5]);
   // stroller, right side
-  const stroller = new THREE.Group(); stroller.position.set(5.35, 0, -0.7); stroller.rotation.y = -PI / 2 + 0.25; group.add(stroller);
-  put(stroller, rbox(0.62, 0.34, 1.05, 0.09), cloth("#7d9b76"), { at: [0, 0.72, 0] }); // bassinet
-  put(stroller, rbox(0.54, 0.1, 0.92, 0.05), cloth("#f6ead6"), { at: [0, 0.9, 0] }); // mattress
-  put(stroller, sph(0.11, 12, 9), cloth("#f6c9a4"), { at: [0, 0.98, -0.28] }); // doll baby head
-  put(stroller, rbox(0.34, 0.09, 0.5, 0.04), cloth("#f6c9d4"), { at: [0, 0.96, 0.12] }); // blanket
-  put(stroller, cyl(0.34, 0.34, 0.58, 16, true), cloth("#5f7a58"), { at: [0, 0.92, -0.42], rot: [0, 0, PI / 2], scale: [1, 1, 1] }); // canopy
+  const stroller = new THREE.Group(); stroller.position.set(5.35, 0, -0.7); stroller.rotation.y = -PI / 2 + 0.25; group.add(stroller); yield;
+  put(stroller, rbox(0.62, 0.34, 1.05, 0.09), cloth("#7d9b76"), { at: [0, 0.72, 0] }); yield; // bassinet
+  put(stroller, rbox(0.54, 0.1, 0.92, 0.05), cloth("#f6ead6"), { at: [0, 0.9, 0] }); yield; // mattress
+  put(stroller, sph(0.11, 12, 9), cloth("#f6c9a4"), { at: [0, 0.98, -0.28] }); yield; // doll baby head
+  put(stroller, rbox(0.34, 0.09, 0.5, 0.04), cloth("#f6c9d4"), { at: [0, 0.96, 0.12] }); yield; // blanket
+  put(stroller, cyl(0.34, 0.34, 0.58, 16, true), cloth("#5f7a58"), { at: [0, 0.92, -0.42], rot: [0, 0, PI / 2], scale: [1, 1, 1] }); yield; // canopy
   for (const [wx, wz, wr] of [[-0.3, -0.42, 0.17], [0.3, -0.42, 0.17], [-0.3, 0.42, 0.13], [0.3, 0.42, 0.13]] as const) {
     put(stroller, cyl(wr, wr, 0.05, 16), cloth("#2e2c34"), { at: [wx, wr, wz], rot: [0, 0, PI / 2] });
     put(stroller, cyl(0.02, 0.02, 0.55, 8), mat("steel", "metal"), { at: [wx * 0.9, 0.42, wz * 0.9], rot: [wz > 0 ? 0.25 : -0.25, 0, 0] });
+    yield;
   }
-  put(stroller, cyl(0.022, 0.022, 0.6, 8), mat("walnut", "satin"), { at: [0, 1.08, 0.68], rot: [0, 0, PI / 2] }); // handle
-  for (const s of [-1, 1]) put(stroller, cyl(0.018, 0.018, 0.45, 8), mat("steel", "metal"), { at: [s * 0.28, 0.92, 0.56], rot: [0.6, 0, 0] });
-  sign(group, "嬰兒車", 0.95, [5.35, 1.65, -0.7], -PI / 2);
+  put(stroller, cyl(0.022, 0.022, 0.6, 8), mat("walnut", "satin"), { at: [0, 1.08, 0.68], rot: [0, 0, PI / 2] }); yield; // handle
+  for (const s of [-1, 1]) { put(stroller, cyl(0.018, 0.018, 0.45, 8), mat("steel", "metal"), { at: [s * 0.28, 0.92, 0.56], rot: [0.6, 0, 0] }); yield; }
+  sign(group, "嬰兒車", 0.95, [5.35, 1.65, -0.7], -PI / 2); yield;
   obstacles.push([5.35, -0.7, 1.25, 0.95]);
   // crib, right front
-  const crib = new THREE.Group(); crib.position.set(4.7, 0, 1.75); crib.rotation.y = -PI / 2; group.add(crib);
-  put(crib, rbox(0.78, 0.14, 1.45, 0.03), mat("oak", "satin"), { at: [0, 0.42, 0] });
-  put(crib, rbox(0.7, 0.12, 1.36, 0.05), cloth("#fdf6ec"), { at: [0, 0.55, 0] }); // mattress
-  put(crib, rbox(0.62, 0.07, 0.8, 0.04), cloth("#f6c9d4"), { at: [0, 0.63, 0.22] }); // blanket
-  put(crib, sph(0.1, 12, 9), cloth("#f6c9a4"), { at: [0, 0.66, -0.45] }); // doll head
+  const crib = new THREE.Group(); crib.position.set(4.7, 0, 1.75); crib.rotation.y = -PI / 2; group.add(crib); yield;
+  put(crib, rbox(0.78, 0.14, 1.45, 0.03), mat("oak", "satin"), { at: [0, 0.42, 0] }); yield;
+  put(crib, rbox(0.7, 0.12, 1.36, 0.05), cloth("#fdf6ec"), { at: [0, 0.55, 0] }); yield; // mattress
+  put(crib, rbox(0.62, 0.07, 0.8, 0.04), cloth("#f6c9d4"), { at: [0, 0.63, 0.22] }); yield; // blanket
+  put(crib, sph(0.1, 12, 9), cloth("#f6c9a4"), { at: [0, 0.66, -0.45] }); yield; // doll head
   for (const sx of [-0.38, 0.38]) {
     put(crib, cyl(0.025, 0.025, 1.45, 8), mat("oak", "satin"), { at: [sx, 0.92, 0], rot: [PI / 2, 0, 0] });
     for (let i = 0; i < 9; i++) put(crib, cyl(0.014, 0.014, 0.5, 6), mat("oak", "satin"), { at: [sx, 0.67, -0.64 + i * 0.16] });
+    yield;
   }
   for (const sz of [-0.72, 0.72]) {
     put(crib, rbox(0.8, 0.62, 0.06, 0.02), mat("oak", "satin"), { at: [0, 0.66, sz] });
     for (const sx of [-0.36, 0.36]) put(crib, cyl(0.03, 0.03, 0.42, 8), mat("walnut", "satin"), { at: [sx, 0.21, sz] });
+    yield;
   }
   sign(group, "嬰兒床", 0.95, [4.7, 1.5, 1.75], -PI / 2);
   // child safety seat on a display stand, pink with headrest + harness
@@ -249,39 +253,40 @@ export function buildBabyShop(): ShopPlace {
   obstacles.push([3.1, 2.6, 0.9, 0.9]);
   obstacles.push([4.7, 1.75, 1.6, 0.95]);
   // centre table: today's new arrivals in today's colours
-  const table = new THREE.Group(); table.position.set(0, 0, -0.95); group.add(table);
-  put(table, rbox(2.3, 0.07, 1.0, 0.02), mat("oak", "satin"), { at: [0, 0.62, 0] });
+  const table = new THREE.Group(); table.position.set(0, 0, -0.95); group.add(table); yield;
+  put(table, rbox(2.3, 0.07, 1.0, 0.02), mat("oak", "satin"), { at: [0, 0.62, 0] }); yield;
   for (const [lx, lz] of [[-1.05, -0.4], [1.05, -0.4], [-1.05, 0.4], [1.05, 0.4]] as const)
-    put(table, cyl(0.03, 0.03, 0.62, 8), mat("walnut", "satin"), { at: [lx, 0.31, lz] });
+    { put(table, cyl(0.03, 0.03, 0.62, 8), mat("walnut", "satin"), { at: [lx, 0.31, lz] }); yield; }
   daily.maternity.forEach((item, i) => {
     for (let k = 0; k < 3; k++)
       put(table, rbox(0.44, 0.075, 0.36, 0.03), cloth(k === 1 ? "#ffffff" : item.color), { at: [-0.82 + i * 0.55, 0.7 + k * 0.078, -0.18] });
-  });
+  }); yield;
   daily.baby.forEach((item, i) => {
     const o = onesie(item.color); o.scale.setScalar(0.85); o.position.set(-0.82 + i * 0.55, 1.12, 0.28); table.add(o);
-  });
-  sign(group, "今日新款", 1.05, [0, 1.5, -0.95], 0, "#fdf3e6", "#b34f68");
+  }); yield;
+  sign(group, "今日新款", 1.05, [0, 1.5, -0.95], 0, "#fdf3e6", "#b34f68"); yield;
   obstacles.push([0, -0.95, 2.4, 1.1]);
   // try-on mirror near the maternity rails
-  const mirror = new THREE.Group(); mirror.position.set(-5.95, 0, 3.35); mirror.rotation.y = PI / 2; group.add(mirror);
-  put(mirror, rbox(0.95, 1.7, 0.06, 0.02), mat("walnut", "satin"), { at: [0, 0.95, 0] });
-  put(mirror, rbox(0.82, 1.56, 0.02, 0.01), cloth("#cfe6ec", "gloss"), { at: [0, 0.95, 0.035] });
-  sign(mirror, "試衣鏡", 0.8, [0, 2.0, 0.05]);
+  const mirror = new THREE.Group(); mirror.position.set(-5.95, 0, 3.35); mirror.rotation.y = PI / 2; group.add(mirror); yield;
+  put(mirror, rbox(0.95, 1.7, 0.06, 0.02), mat("walnut", "satin"), { at: [0, 0.95, 0] }); yield;
+  put(mirror, rbox(0.82, 1.56, 0.02, 0.01), cloth("#cfe6ec", "gloss"), { at: [0, 0.95, 0.035] }); yield;
+  sign(mirror, "試衣鏡", 0.8, [0, 2.0, 0.05]); yield;
   obstacles.push([-5.95, 3.35, 0.35, 1.05]);
   // counter + till, shopkeeper behind it, bags with baby things
-  put(group, rbox(2.6, 0.82, 0.7, 0.03), mat("walnut", "satin"), { at: [0, 0.41, 2.6] });
-  put(group, rbox(2.7, 0.06, 0.8, 0.02), mat("oak", "satin"), { at: [0, 0.85, 2.6] });
-  put(group, rbox(0.42, 0.3, 0.36, 0.03), mat("charcoal", "satin"), { at: [0.7, 1.03, 2.6] });
-  put(group, rbox(0.34, 0.22, 0.03, 0.01), mat("glowCool", "glow"), { at: [0.7, 1.12, 2.42], rot: [-0.3, 0, 0], shadow: false });
+  put(group, rbox(2.6, 0.82, 0.7, 0.03), mat("walnut", "satin"), { at: [0, 0.41, 2.6] }); yield;
+  put(group, rbox(2.7, 0.06, 0.8, 0.02), mat("oak", "satin"), { at: [0, 0.85, 2.6] }); yield;
+  put(group, rbox(0.42, 0.3, 0.36, 0.03), mat("charcoal", "satin"), { at: [0.7, 1.03, 2.6] }); yield;
+  put(group, rbox(0.34, 0.22, 0.03, 0.01), mat("glowCool", "glow"), { at: [0.7, 1.12, 2.42], rot: [-0.3, 0, 0], shadow: false }); yield;
   for (const [bx, hex] of [[-0.75, "#f6c9d4"], [-0.35, "#bcd2e4"]] as const) {
     put(group, rbox(0.3, 0.38, 0.16, 0.02), cloth(hex), { at: [bx, 1.07, 2.62] });
     put(group, torus(0.07, 0.01, 6, 14, PI), cloth("#8a5a3c"), { at: [bx, 1.27, 2.62] });
+    yield;
   }
-  bottle(group, -1.05, 0.88, 2.55, "#e58aa5");
-  sign(group, "收銀台", 1.1, [0, 1.55, 2.95]);
+  bottle(group, -1.05, 0.88, 2.55, "#e58aa5"); yield;
+  sign(group, "收銀台", 1.1, [0, 1.55, 2.95]); yield;
   obstacles.push([0, 2.6, 2.7, 0.85]);
-  put(group, cyl(0.2, 0.15, 0.34, 14), mat("terracotta", "satin"), { at: [5.8, 0.17, 3.8] });
-  put(group, sph(0.34, 12, 9), mat("leaf"), { at: [5.8, 0.78, 3.8] });
+  put(group, cyl(0.2, 0.15, 0.34, 14), mat("terracotta", "satin"), { at: [5.8, 0.17, 3.8] }); yield;
+  put(group, sph(0.34, 12, 9), mat("leaf"), { at: [5.8, 0.78, 3.8] }); yield;
   obstacles.push([5.8, 3.8, 0.5, 0.5]);
 
   const keeper: Anchor = { name: "shopkeeper", at: [0, 0, 3.35], facing: PI, pose: "stand", approach: [0, 3.9] };

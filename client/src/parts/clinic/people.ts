@@ -59,14 +59,14 @@ const FAIR = "#fcc096", WARM = "#f3b081", TAN = "#d6935f", DEEP = "#9c5f3a";
 const LOOKS: Record<ClinicRole, Look> = {
   receptionist: { build: "shu", hair: "#6e4128", kg: 46, phase: 0.4, face: { skin: FAIR, brow: "#5a3420", iris: "#8a5a36", lash: true, heavy: 0.8 } },
   doctor: { build: "tuan", hair: "#2f2624", kg: 52, phase: 2.3, face: { skin: WARM, brow: "#2c2220", iris: "#6b4630", heavy: 1.1 } },
-  nurse: { build: "shu", hair: "#74371f", kg: 45, phase: 1.1, face: { skin: FAIR, brow: "#7a3b22", iris: "#5f8a6a", lash: true, heavy: 0.8 } },
+  nurse: { build: "shu", hair: "#2b2320", kg: 45, phase: 1.1, face: { skin: FAIR, brow: "#2c2220", iris: "#5f8a6a", lash: true, heavy: 0.8 } },
   paramedic: { build: "tuan", hair: "#241b1a", kg: 54, phase: 3.2, face: { skin: DEEP, brow: "#1f1614", iris: "#5e3a24", heavy: 1.15, eye: 0.98 } },
   "officer-a": { build: "tuan", hair: "#8a5c2e", kg: 55, phase: 0.9, face: { skin: FAIR, brow: "#7d5229", iris: "#5f86a8", heavy: 1.1, eye: 0.97 } },
   "officer-b": { build: "tuan", hair: "#2a2020", kg: 38, phase: 2.8, face: { skin: TAN, brow: "#2a1f1d", iris: "#6b4630", lash: true, heavy: 0.9 } },
   visitor: { build: "tuan", hair: "#262330", kg: 46, phase: 1.6, face: { skin: WARM, brow: "#231f28", iris: "#6e5a4e", heavy: 1.35, eye: 0.97 } },
   "patient-a": { build: "tuan", hair: "#4a3c36", kg: 66, phase: 2.0, face: { skin: TAN, brow: "#5d524c", iris: "#6b4630", heavy: 1.25, eye: 0.92, old: true } },
   "patient-b": { build: "shu", hair: "#94411f", kg: 46, phase: 3.7, face: { skin: FAIR, brow: "#964620", iris: "#5f8f7a", lash: true, heavy: 0.8, freckles: true } },
-  "patient-c": { build: "shu", hair: "#5d3a26", kg: 44, phase: 0.2, face: { skin: WARM, brow: "#4d2f1f", iris: "#7a4f30", lash: true, heavy: 0.85 } },
+  "patient-c": { build: "shu", hair: "#28252e", kg: 44, phase: 0.2, face: { skin: WARM, brow: "#2a2529", iris: "#7a4f30", lash: true, heavy: 0.85 } },
   "patient-d": { build: "tuan", hair: "#4b2c1f", kg: 50, phase: 1.9, face: { skin: DEEP, brow: "#38211a", iris: "#6b4226", lash: false, heavy: 1.0 } },
   "patient-e": { build: "shu", hair: "#25222b", kg: 47, phase: 2.6, face: { skin: FAIR, brow: "#2a2529", iris: "#5a4538", heavy: 0.95 } },
 };

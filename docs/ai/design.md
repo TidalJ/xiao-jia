@@ -1,7 +1,7 @@
 # Designs that work here
 
 Look here before you invent something. One entry: the problem, how it is solved, where, when to use it.
-**Keep it at one page.** A round that adds an entry takes out one that is out of date or was never used. Lines marked (v60) are on their way and not in this branch yet.
+**Keep it at one page.** A round that adds an entry takes out one that is out of date or was never used.
 
 ## Speed
 - **Join what stands still.** Every single mesh costs the phone a draw call. A finished piece becomes one mesh, its colours move into the vertices; only children named `mv-…` stay separate. `mergeStatic` (a piece), `joinStill` in `placesJoin.ts` (a whole place). *Always, last line of every builder.*
@@ -11,7 +11,7 @@ Look here before you invent something. One entry: the problem, how it is solved,
 - **Steps of quality.** The picture watches its own frame time and goes down or up one step (shadow size, sharpness): `steps` in `stage.ts`. *Don't add a switch in the settings.*
 - **Lamps without lights.** Glowing material and a soft patch on the floor in place of real lights: `HomeLamps` in `lamps.ts`, `EVENING` in `placesNight.ts`. *Every lamp.*
 - **Work it out before, not on the phone.** `furnishMoves.ts` is a table a program made, with a fingerprint per piece; if the piece changed, the home works it out itself. *Slow sums whose result fits in a table.*
-- **Draw only what is in view, plus a margin.** What is far away is not drawn and not updated; it is prepared shortly before they arrive (v60).
+- **Draw only what is in view, plus a margin.** Of all houses only the one somebody is watched in stands open; the others are closed outsides of one mesh each. The home is neither drawn nor worked out while they are out: `showArea` in `House3D.tsx`.
 
 ## Building
 - **Models come from generator software, code does the rest.** Two days of shapes written in code cost more than everything else together and still looked like blocks. A generated figure of 495,000 triangles and 21 MB looks the same from the front with 20,000 and 0.3 MB: `node tools/xj.mjs model`. *Every person, animal, piece of furniture, car, building.*
@@ -27,7 +27,7 @@ Look here before you invent something. One entry: the problem, how it is solved,
 - **Hands ask for the real point.** `hand` or the piece's `HANDS` give the target, `CONTACT` the second of touching, so that the door opens when the hand is there. *Doors, buttons, taps.*
 - **Both in time.** `until` with `together` in `placesGym.ts` waits for the other one instead of guessing seconds. *High five, toast, photo.*
 - **An act has an end.** One table `LASTS` in `once.ts` says how long; then the hands are empty and something quiet follows. *Never a loop, never a timer of your own.*
-- **A way is a list of legs.** Indoors, door, street, door, indoors; each leg has its own floor to walk on, nobody is moved between them: `journey.ts` (v60).
+- **A way is a list of legs.** Indoors, door, street, door, indoors; each leg has its own floor to walk on, nobody is moved between them: `journey.ts`; the streets and doors as numbers: `town/plan.ts`. *Never set a position; check with `walk`.*
 
 ## Seeing it
 - **Try directions, take the best.** `bestYaw` in `viewpoint.ts` gives points for faces, for what is in the way and for staying near the present view. *Never set a fixed camera for an act.*

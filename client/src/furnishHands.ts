@@ -45,6 +45,7 @@ export const MORE: Record<string, Record<string, MoreDef>> = {
     "sip-left": [-0.44, 1.2, 0.5, 1.12], "sip-right": [0.44, 1.2, -0.5, 1.12],
   },
   "shoe-cabinet": { use: [0, 0.58, 0, 0] },
+  "coat-rack": { use: [0.2, 0.74, 0.215, 0] }, // the bag; the bench stands under it
   /* leisure room */
   "leisure-shelf": { "use-right": [0.32, 0.56, 0.32, 0] },
   "low-unit-lamp": { food: [0.92, 0.6, 0.92, 0, "crouch"] },
@@ -139,6 +140,7 @@ export const HANDS: Record<string, ByAction> = {
   ...item("floor-lamp", { use: any("floor-lamp", -0.09, 0.85, 0.01) }),
   ...item("reading-lamp", { use: any("reading-lamp", 0, 1.1, 0.2) }),
   ...item("shoe-cabinet", { use: any("shoe-cabinet", 0, 0.9, 0.19) }),
+  ...item("coat-rack", { use: any("coat-rack", 0.215, -0.16, 0.08) }),
   ...item("round-sofa-lamp", { use: any("round-sofa-lamp", 0.1, 1.1, -0.11) }),
   ...item("leisure-lamp", { use: any("leisure-lamp", 0.06, 1.1, -0.06) }),
   ...item("guest-lamp", { use: any("guest-lamp", 0.06, 1.1, 0.06) }),

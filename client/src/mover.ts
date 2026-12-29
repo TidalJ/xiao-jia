@@ -68,6 +68,8 @@ export class Mover implements Body {
   /** So many stretches at the start and at the end lead through the water, where the floor grid does not count either. */
   private wetStart = 0;
   private wetEnd = 0;
+  /** Corners that are reached through a door between two floors: no grid knows that stretch. */
+  private gaps: readonly number[] = [];
   giveWay = 0;
   slim = 0;
   /** Where the body really looks: it does not run on while it is still turning. */
@@ -112,12 +114,22 @@ export class Mover implements Body {
     return this.freeEnd && this.i === this.path.length - 1;
   }
 
-  private get offGrid(): boolean {
-    return this.i < this.wetStart || (this.wetEnd > 0 && this.i >= this.path.length - this.wetEnd);
+  /** The corner they are walking to. */
+  get corner(): number {
+    return this.i;
+  }
+  /** Distance still to go to a corner of the route; below 0 when it is behind them. */
+  leftTo(k: number): number {
+    return k < this.i ? -1 : this.left - (this.rest[k] ?? 0);
   }
 
-  start(path: Point[], cruise: number, freeEnd = false, wetStart = 0, wetEnd = 0): void {
+  private get offGrid(): boolean {
+    return this.gaps.includes(this.i) || this.i < this.wetStart || (this.wetEnd > 0 && this.i >= this.path.length - this.wetEnd);
+  }
+
+  start(path: Point[], cruise: number, freeEnd = false, wetStart = 0, wetEnd = 0, gaps: readonly number[] = []): void {
     this.path = path;
+    this.gaps = gaps;
     this.wetStart = wetStart;
     this.wetEnd = wetEnd;
     this.i = 0;
@@ -329,7 +341,7 @@ export class Mover implements Body {
 
   private seesNext(): boolean {
     const next = this.path[this.i + 1]!;
-    if (this.offGrid || (this.wetEnd > 0 && this.i + 1 >= this.path.length - this.wetEnd)) return false;
+    if (this.offGrid || this.gaps.includes(this.i + 1) || (this.wetEnd > 0 && this.i + 1 >= this.path.length - this.wetEnd)) return false;
     if (this.freeEnd && this.i + 1 === this.path.length - 1) return false;
     HERE[0] = this.pos.x;
     HERE[1] = this.pos.z;
@@ -339,6 +351,16 @@ export class Mover implements Body {
   /** Pushed off the route: find the way again from here, keeping the end. */
   private replan(): void {
     if (this.offGrid) return;
+    if (this.gaps.length) {
+      // other floors lie ahead: only back to the next corner, the rest stays as it is
+      const way = this.nav.findPath([this.pos.x, this.pos.z], this.path[this.i]!);
+      if (!way) return;
+      const more = way.length - 1 - this.i;
+      const { waited, freeEnd, cruise, gaps } = this;
+      this.start([...way, ...this.path.slice(this.i + 1)], cruise, freeEnd, 0, 0, gaps.map((k) => k + more));
+      this.waited = waited;
+      return;
+    }
     const end = this.path[this.path.length - 1]!;
     const wet = this.wetEnd ? this.path.slice(-this.wetEnd) : [];
     const floorEnd = this.freeEnd ? this.path[this.path.length - 2] : wet.length ? this.path[this.path.length - wet.length - 1] : end;
