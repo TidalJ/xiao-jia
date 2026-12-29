@@ -47,7 +47,20 @@ export type PersonAction =
   | "tvHug" | "tvCover" | "tvHands" | "tvLean" | "tvLaugh" | "tvTissue"
   | "callEar" | "callVideo" | "callRing" | "guasha" | "acupuncture" | "pulse" | "pulseArm"
   | "treadmill" | "spinBike" | "yoga"
-  | "browseClothes" | "changeClothes" | "mirrorPose" | "tryShoe" | "shoeWalk" | "tryJewelry";
+  | "browseClothes" | "changeClothes" | "mirrorPose" | "tryShoe" | "shoeWalk" | "tryJewelry"
+  | "pushDoor" | "slideDoor" | "openWindow" | "pickUp" | "putDown" | "wipe" | "waterPlant" | "mirror" | "writeNote" | "callCat"
+  | "hug" | "holdHands" | "highFive" | "giveCup"
+  | "tuckIn" | "checkTemp" | "stethoscope" | "bandage" | "takePulse";
+
+/** Carried in the hands while walking and standing. */
+export type Held = "cup" | "plate" | "bowl" | "basket" | "laundry" | "towel" | "book" | "bag" | "phone" | "clipboard" | "medicine" | "catFood" | "catBrush" | "wateringCan";
+
+/** Seconds from setAction() until the hand is on the object (standing at arm's length): a door may open, a lamp go on, a thing change hands. `touching` says the same live. */
+export const CONTACT: Partial<Record<PersonAction, number>> = {
+  pushDoor: 0.42, slideDoor: 0.42, openWindow: 0.5, openDoor: 0.45, press: 0.5, pickUp: 0.5, putDown: 0.55, wipe: 0.4, waterPlant: 0.9,
+  highFive: 0.62, giveCup: 0.6, hug: 0.6, holdHands: 0.6, tuckIn: 0.55, checkTemp: 0.8, stethoscope: 0.7, bandage: 0.6, takePulse: 0.7,
+  petCat: 0.95, brushCat: 0.95, feedCat: 1.0, scoopLitter: 0.9,
+};
 
 export type DrinkVariant = "coffee" | "latte" | "milktea" | "pearl" | "tea" | "wellness";
 
@@ -113,6 +126,10 @@ export interface PersonCharacter {
   readonly pose: PersonPose;
   setAction(action: PersonAction | null, o?: ActionOptions): void;
   readonly action: PersonAction | null;
+  /** Something in the hands besides the action's own props; stays there while walking. */
+  setCarry?(held: Held | null): void;
+  /** True while the working hand really lies on the point given as `at` (or on the other one, for things done together). */
+  readonly touching?: boolean;
   /** Walks on or off furniture: call when the character stands at `approach`. Moves root itself; `busy` is true meanwhile. */
   enter(a: WorldAnchor, blend?: number): void;
   leave(blend?: number): void;

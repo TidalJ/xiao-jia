@@ -7,7 +7,7 @@ import { dress, type Dressed, type Feet, type Look, type Wear } from "./outfits"
 import { buildProp, type Prop } from "./props";
 import { blend, both, cut, egg, grow, half, join, mesh, type Part, type Sdf } from "./sdf";
 import { DIMS, makeRig, rigid } from "./skeleton";
-import type { ActionOptions, Effects, Expression, OutfitId, PersonAction, PersonCharacter, PersonKind, PersonPose, PoseOptions, WorldAnchor } from "./types";
+import type { ActionOptions, Effects, Expression, Held, OutfitId, PersonAction, PersonCharacter, PersonKind, PersonPose, PoseOptions, WorldAnchor } from "./types";
 
 export interface PersonOptions {
   outfit?: OutfitId; weight?: number; name?: string;
@@ -59,13 +59,13 @@ function faceMask() {
 
 export class Person implements PersonCharacter {
   root = new THREE.Group(); pickTargets: THREE.Object3D[]; nameTag: THREE.Sprite; motion: Motion;
-  private skin: THREE.SkinnedMesh; private outfit: OutfitId; private look: Look | null = null; private lookSig = ""; private wear: Wear | null = null; private feet: Feet = "shoes"; private keys = new Set<string>(); private pick: THREE.Mesh; private fx: Effects = {}; private bits = new Map<string, THREE.Object3D>(); private ticks = new Map<string, Prop>(); private hopK = 0; private wearGoal: Wear; private a = new THREE.Vector3(); private b = new THREE.Vector3();
+  private skin: THREE.SkinnedMesh; private outfit: OutfitId; private look: Look | null = null; private lookSig = ""; private wear: Wear | null = null; private feet: Feet = "shoes"; private keys = new Set<string>(); private pick: THREE.Mesh; private fx: Effects = {}; private bits = new Map<string, THREE.Object3D>(); private ticks = new Map<string, Prop>(); private wearGoal: Wear; private a = new THREE.Vector3(); private b = new THREE.Vector3();
   constructor(public kind: PersonKind, private o: PersonOptions = {}) {
     const rig = makeRig(DIMS[kind]); this.root.name = o.pick ?? kind; this.outfit = o.outfit ?? "home"; this.wearGoal = this.outfit;
     this.skin = new THREE.SkinnedMesh(new THREE.BufferGeometry(), bodyMat); this.skin.castShadow = this.skin.receiveShadow = true; this.skin.frustumCulled = false; this.skin.name = "body";
     this.root.add(rig.bones.hips, this.skin); this.skin.bind(rig.skeleton, new THREE.Matrix4());
     const face = o.face === undefined ? makeFace(kind, HAIR[kind], kind === "shu") : o.face; if (face) rig.bones.head.add(face.group);
-    this.motion = new Motion(rig, this.root, kind, face, { phase: o.phase });
+    this.motion = new Motion(rig, this.root, kind, face, { phase: o.phase, main: !o.clothes && !o.head && !o.pick });
     this.motion.setGirth(o.weight ? girthOf(kind, o.weight) : 1.04, true);
     this.pick = new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.8, 3, 8), new THREE.MeshBasicMaterial({ visible: false })); this.pick.userData.character = o.pick ?? kind; this.pick.name = "pick"; this.root.add(this.pick); this.pickTargets = [this.pick];
     this.nameTag = o.noTag ? new THREE.Sprite() : nameplate(o.name ?? (kind === "tuan" ? "小團" : "小鼠"), kind); this.nameTag.visible = !o.noTag; this.root.add(this.nameTag);
@@ -98,11 +98,12 @@ export class Person implements PersonCharacter {
   get pose() { return this.motion.pose; } get action() { return this.motion.action; } get busy() { return this.motion.busy; }
   setPose(p: PersonPose, o?: PoseOptions) { this.motion.setPose(p, o); this.dressNow(); }
   setAction(a: PersonAction | null, o?: ActionOptions) { this.motion.setAction(a, o); }
+  setCarry(h: Held | null) { this.motion.setCarry(h); } get touching() { return this.motion.touching; }
   enter(a: WorldAnchor, blend?: number) { this.motion.enter(a, blend); this.dressNow(); }
   leave(blend?: number) { this.motion.leave(blend); if (this.wearGoal !== "swim") this.dressNow(); }
   setLookAt(p: THREE.Vector3 | null) { this.motion.setLookAt(p); }
   setExpression(e: Expression | null) { this.motion.expression = e; }
-  hop() { if (this.hopK <= 0) this.hopK = 1; }
+  hop() { if (this.motion.hopT < 0) this.motion.hopT = 0; }
   snap(x: number, z: number, heading: number) { this.root.position.x = x; this.root.position.z = z; this.motion.snap(heading); this.motion.update(1e-4, 0, heading); }
   /* ---- extras worn or floating ---- */
   setEffects(e: Effects) {
@@ -202,7 +203,7 @@ export class Person implements PersonCharacter {
   }
   /* ---- every frame ---- */
   update(dt: number, speed: number, heading: number) {
-    const m = this.motion; if (this.hopK > 0) { this.hopK = Math.max(0, this.hopK - dt * 2.1); m.jump = Math.sin((1 - this.hopK) * Math.PI) * 0.15; } else m.jump = 0;
+    const m = this.motion;
     m.update(dt, speed, heading);
     if (this.wearGoal !== this.wear || this.unshod() !== (this.feet !== "shoes") || (this.wear === "swim" && m.pose === "stand" && !m.busy && !(this.fx.cupping || this.fx.cupMarks || this.fx.swim))) this.dressNow();
     for (const p of this.ticks.values()) if (p.obj.visible) p.tick?.(m.t, 1);
