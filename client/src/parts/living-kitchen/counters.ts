@@ -547,11 +547,11 @@ export interface RunOpts {
 export const RUN_STRAIGHT: RunUnit[] = [{ type: "doors", w: 0.6, slot: "rice-cooker" }, { type: "stove", w: 0.76 }, { type: "drawers", w: 0.5, slot: "seasoning" }, { type: "sink", w: 0.9 }, { type: "dishwasher", w: 0.6, slot: "rack" }, { type: "doors", w: 0.54, slot: "microwave" }];
 export const RUN_SIDE: RunUnit[] = [{ type: "drawers", w: 0.6, slot: "drinks-a" }, { type: "doors", w: 0.6, slot: "drinks-b" }, { type: "doors", w: 0.6, slot: "drinks-c" }];
 /** Whole counter under one worktop. Origin: floor centre of the back row (its corner square included when L-shaped), back at z = -0.31.
-    userData: acts (all units together), slots, burners, flames, rects (solid floor rectangles [x, z, w, d]). */
+    userData: acts (all units together), cabinets (one by one, by the anchor in front), slots, burners, flames, rects (solid floor rectangles [x, z, w, d]). */
 export function buildKitchenRun(o: RunOpts = {}): Piece {
   const g = new THREE.Group(), units = o.units ?? RUN_STRAIGHT, side = o.side ?? [], L = side.length > 0, cw = D + 0.06, uo = { color: o.color, top: false } as UnitOpts;
   const W = units.reduce((a, u) => a + u.w, L ? cw : 0), x0 = -W / 2, sideLen = L ? side.reduce((a, u) => a + u.w, cw) : 0;
-  const acts: Acts = {}, lists: Record<string, Fx[]> = {}, anchors: Anchor[] = [], slots: Slot[] = [], burners: P3[] = [], flames: Fx[] = [], sinks: number[] = [], seen: Record<string, number> = {};
+  const acts: Acts = {}, lists: Record<string, Fx[]> = {}, anchors: Anchor[] = [], slots: Slot[] = [], burners: P3[] = [], flames: Fx[] = [], cabinets: Acts = {}, sinks: number[] = [], seen: Record<string, number> = {};
   const place = (u: RunUnit, x: number, z: number, ry: number) => {
     const p = u.type === "stove" ? buildStoveUnit(u.w, uo) : u.type === "sink" ? buildSinkUnit(u.w, uo) : u.type === "dishwasher" ? buildDishwasherUnit(u.w, uo) : buildBaseCabinet(u.w, u.type, uo);
     p.position.set(x, 0, z); p.rotation.y = ry; g.add(p); p.updateMatrixWorld(true);
@@ -559,6 +559,7 @@ export function buildKitchenRun(o: RunOpts = {}): Piece {
     p.updateMatrix();
     for (const [k, f] of Object.entries(p.userData.acts as Acts)) (lists[k] ??= []).push(f);
     const n = (seen[u.type] = (seen[u.type] ?? 0) + 1), id = n > 1 ? `${u.type}${n}` : u.type;
+    if (u.type === "doors" || u.type === "drawers") cabinets[`${id}-use`] = (p.userData.acts as Acts)["廚房櫃子"]!;
     for (const a of p.userData.piece.anchors) { const at = T(a.at), ap = T([a.approach[0], 0, a.approach[1]]); anchors.push({ ...a, name: `${id}-${a.name}`, at, facing: a.facing + ry, approach: [ap[0], ap[2]] }); }
     if (u.type === "stove") { (p.userData.burners as P3[]).forEach((b) => burners.push(T(b))); flames.push(...(p.userData.flames as Fx[])); }
     else if (u.type === "sink") sinks.push(x);
@@ -587,6 +588,6 @@ export function buildKitchenRun(o: RunOpts = {}): Piece {
   }
   for (const [k, fs] of Object.entries(lists)) acts[k] = (a, t) => fs.forEach((f) => f(a, t));
   const p = done("kitchen-run", g, { label: "廚房櫃子", footprint: [W, D], height: o.uppers ? 1.9 : H + sp, anchors }, acts, "廚房櫃子");
-  Object.assign(p.userData, { slots, burners, flames, rects: L ? [[0, 0, W, D], [x0 + D / 2, -D / 2 + sideLen / 2, D, sideLen]] : [[0, 0, W, D]] });
+  Object.assign(p.userData, { slots, burners, flames, cabinets, rects: L ? [[0, 0, W, D], [x0 + D / 2, -D / 2 + sideLen / 2, D, sideLen]] : [[0, 0, W, D]] });
   return p;
 }
