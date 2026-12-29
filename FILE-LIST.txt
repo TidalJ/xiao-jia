@@ -1,5 +1,5 @@
-# xiao-jia v62 脫敏源碼包 — 文件清單
-# 生成: 2026-12-29 03:33 ACDT
+# xiao-jia v64 脫敏源碼包 — 文件清單
+# 生成: 2026-12-29 03:47 ACDT
 
        102  .gitignore
        996  BINARY-FILES.md
@@ -13,7 +13,7 @@
      74545  client/src/House3D.tsx
      31014  client/src/SyncPanels.tsx
      50948  client/src/WeChat.tsx
-    127258  client/src/actors.ts
+    127806  client/src/actors.ts
        935  client/src/api.ts
       7545  client/src/babyshop.ts
       6269  client/src/buttonIcons.ts
@@ -54,9 +54,9 @@
      39225  client/src/parts/beach/stall.ts
      12763  client/src/parts/car/carModel.ts
       5749  client/src/parts/carshop/place.ts
-     21725  client/src/parts/characters/acts.ts
-      4955  client/src/parts/characters/body.ts
-     61082  client/src/parts/characters/extras.ts
+     22344  client/src/parts/characters/acts.ts
+      5090  client/src/parts/characters/body.ts
+     61433  client/src/parts/characters/extras.ts
      23106  client/src/parts/characters/head.ts
      14949  client/src/parts/characters/idle.ts
        426  client/src/parts/characters/index.ts
@@ -69,7 +69,7 @@
      67582  client/src/parts/characters/props.ts
      19710  client/src/parts/characters/sdf.ts
       7270  client/src/parts/characters/skeleton.ts
-      9950  client/src/parts/characters/types.ts
+      9966  client/src/parts/characters/types.ts
      40307  client/src/parts/clinic/ambulance.ts
       8847  client/src/parts/clinic/bake.ts
      48959  client/src/parts/clinic/consult.ts
@@ -246,7 +246,7 @@
      17292  client/src/placesRounds.ts
       7220  client/src/placesTypes.ts
      13125  client/src/plan.ts
-     10089  client/src/pregnancy.ts
+     10112  client/src/pregnancy.ts
       5735  client/src/robot.ts
       7692  client/src/sceneTypes.ts
      45470  client/src/scenes.ts
