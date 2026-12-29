@@ -64,16 +64,16 @@ export function buildBaby(opts: { blanket?: string; skin?: string; hair?: string
 
   /* ---- head: round face turned up toward whoever looks in ---- */
   const head = new THREE.Group();
-  head.position.set(0, 0.2, -0.23); head.scale.setScalar(1.14); // newborn: big head, short body
+  head.position.set(0, 0.2, -0.23); head.scale.setScalar(1.02); // newborn: big head, short body
   head.rotation.x = -0.42; // face tips up and toward the crib side
   body.add(head);
   head.add(sph(0.145, skin, [0, 0, 0], [1, 0.96, 0.98]));
   // ears
   for (const sd of [-1, 1]) head.add(sph(0.032, skin, [sd * 0.14, -0.01, 0], [0.55, 1, 0.8]));
   // soft cap over the back/top of the head, face clear; wispy hair tufts peek out
-  const cap = sph(0.152, blanketM, [0, 0.085, -0.07], [1, 0.62, 0.92]);
+  const cap = sph(0.128, blanketM, [0, 0.1, -0.075], [0.96, 0.5, 0.88]);
   head.add(cap);
-  const capBand = new THREE.Mesh(new THREE.TorusGeometry(0.148, 0.016, 8, 24), foldM);
+  const capBand = new THREE.Mesh(new THREE.TorusGeometry(0.126, 0.014, 8, 24), foldM);
   capBand.position.set(0, 0.08, -0.02); capBand.rotation.x = 1.25; capBand.castShadow = true;
   head.add(capBand);
   for (let i = 0; i < 5; i++) {

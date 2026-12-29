@@ -232,6 +232,21 @@ export function buildBabyShop(): ShopPlace {
     for (const sx of [-0.36, 0.36]) put(crib, cyl(0.03, 0.03, 0.42, 8), mat("walnut", "satin"), { at: [sx, 0.21, sz] });
   }
   sign(group, "嬰兒床", 0.95, [4.7, 1.5, 1.75], -PI / 2);
+  // child safety seat on a display stand, pink with headrest + harness
+  const carseat = new THREE.Group(); carseat.position.set(3.1, 0, 2.6); carseat.rotation.y = -0.5; group.add(carseat);
+  put(carseat, rbox(0.7, 0.08, 0.7, 0.03), mat("oak", "satin"), { at: [0, 0.34, 0] });
+  for (const [lx, lz] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]] as const)
+    put(carseat, cyl(0.025, 0.025, 0.34, 8), mat("walnut", "satin"), { at: [lx, 0.17, lz] });
+  put(carseat, rbox(0.46, 0.16, 0.46, 0.06), cloth("#e8a0b4"), { at: [0, 0.46, 0] });
+  put(carseat, rbox(0.46, 0.62, 0.14, 0.06), cloth("#e8a0b4"), { at: [0, 0.8, -0.2], rot: [-0.16, 0, 0] });
+  put(carseat, rbox(0.32, 0.2, 0.11, 0.05), cloth("#f6c9d4"), { at: [0, 1.14, -0.27], rot: [-0.16, 0, 0] });
+  for (const sd of [-1, 1]) {
+    put(carseat, rbox(0.05, 0.44, 0.02, 0.008), cloth("#2e2c34"), { at: [sd * 0.1, 0.82, -0.09], rot: [0.12, 0, sd * 0.18] });
+    put(carseat, rbox(0.09, 0.36, 0.32, 0.04), cloth("#f6c9d4"), { at: [sd * 0.25, 0.7, -0.05] });
+  }
+  put(carseat, rbox(0.09, 0.11, 0.03, 0.01), cloth("#c94f4f", "gloss"), { at: [0, 0.6, 0.03] });
+  sign(group, "兒童安全座椅", 1.05, [3.1, 1.55, 2.6], -0.5);
+  obstacles.push([3.1, 2.6, 0.9, 0.9]);
   obstacles.push([4.7, 1.75, 1.6, 0.95]);
   // centre table: today's new arrivals in today's colours
   const table = new THREE.Group(); table.position.set(0, 0, -0.95); group.add(table);
