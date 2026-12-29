@@ -246,7 +246,7 @@ export function buildWindow(opts: WindowOpts = {}): Piece {
 export type CurtainColor = "sky" | "blush" | "sage" | "cream";
 export interface CurtainOpts {
   /** the window they belong to */ w?: number; h?: number; y?: number; t?: number;
-  color?: CurtainColor; rail?: "oak" | "brass"; /** true: to the floor, false: just below the sill */ long?: boolean; /** rail's distance from the wall face */ out?: number;
+  color?: CurtainColor; rail?: "oak" | "brass" | "none"; /** true: to the floor, false: just below the sill */ long?: boolean; /** rail's distance from the wall face */ out?: number;
 }
 let clothMat: THREE.MeshStandardMaterial | undefined;
 /** White cloth that takes its colour from the vertices (so valleys can be deeper in tone), seen from both sides. */
@@ -257,16 +257,26 @@ const cloth = () => {
 const FOLD = [0, 0.16, 0.38, 0.62, 0.84] as const; // sample points across one fold
 
 export function buildCurtains(opts: CurtainOpts = {}): Piece {
-  const { w = 1.2, h = 0.9, y = 0.75, t = 0.12, color = "sky", rail = "oak", long = true, out = 0.175 } = opts;
-  const g = new THREE.Group(), zc = t / 2 + out, yR = y + h + 0.17, X0 = w / 2 + 0.27, yTop = yR - 0.05, yHem = long ? 0.025 : y - 0.14, drop = yTop - yHem;
+  /* No curtain rod anywhere in the home, by default: the long gold-brown
+     rod rendered as a diagonal bar across the master balcony glass, and
+     the same rod on the other rooms' windows could read the same way
+     from some angles. Every curtain in the house hangs from its rings
+     and brackets only; the cloth itself stays. */
+  const { w = 1.2, h = 0.9, y = 0.75, t = 0.12, color = "sky", rail = "none", long = true, out = 0.175 } = opts;
+  /* Long curtains hem above the floor, clear of the sliding-door track:
+     a hem at floor level clipped the threshold and left green specks. */
+  const g = new THREE.Group(), zc = t / 2 + out, yR = y + h + 0.17, X0 = w / 2 + 0.1, yTop = yR - 0.05, yHem = long ? 0.07 : y - 0.14, drop = yTop - yHem;
   const yTie = yHem + drop * (long ? 0.42 : 0.3), half = X0 + 0.012, N = Math.max(3, Math.min(9, Math.round(half / 0.175)));
   const key = JSON.stringify([w, h, y, t, color, long, out]);
 
   // rail, round ends, brackets, tie hooks
-  const wood = mat(rail, rail === "brass" ? "metal" : "satin"), brass = mat("brass", "metal"), RL = X0 * 2 + 0.05;
-  put(g, bar(RL, 0.05, 0.05, 0.025), wood, { at: [0, yR, zc] });
+  const wood = mat(rail === "none" ? "oak" : rail, rail === "brass" ? "metal" : "satin"), brass = mat("brass", "metal"), RL = X0 * 2 + 0.05;
+  /* rail "none": no rod at all (the master glass curtains hang from their
+     rings and brackets only; the long rod there rendered as a diagonal
+     bar across the balcony glass to the bedroom floor). */
+  if (rail !== "none") put(g, cyl(0.024, 0.024, RL, 12), wood, { at: [0, yR, zc], rot: [0, 0, Math.PI / 2] }); // round rail, horizontal along the glass
   for (const s of [-1, 1]) {
-    put(g, lathe([[0, -0.05], [0.036, -0.037], [0.052, 0], [0.04, 0.034], [0.026, 0.046], [0.034, 0.058], [0.026, 0.07]], 12), wood, { at: [s * (RL / 2 + 0.055), yR, zc], rot: [0, 0, s * Math.PI / 2] });
+    if (rail !== "none") put(g, lathe([[0, -0.05], [0.036, -0.037], [0.052, 0], [0.04, 0.034], [0.026, 0.046], [0.034, 0.058], [0.026, 0.07]], 12), wood, { at: [s * (RL / 2 + 0.055), yR, zc], rot: [0, 0, s * Math.PI / 2] });
     put(g, bar(out, 0.032, 0.032, 0.014, 0, 0, 1), brass, { at: [s * (X0 + 0.012), yR - 0.012, t / 2 + out / 2], rot: [0, Math.PI / 2, 0] });
     put(g, cyl(0.036, 0.042, 0.02, 12), brass, { at: [s * (X0 + 0.012), yR - 0.012, t / 2 + 0.01], rot: [Math.PI / 2, 0, 0] });
     put(g, pipe([[0, 0, 0], [0, 0.004, 0.05], [0, 0.03, 0.07]], 0.013, 4, 6), brass, { at: [s * (X0 + 0.03), yTie + 0.02, t / 2] });
