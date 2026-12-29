@@ -1,5 +1,5 @@
-# xiao-jia v61 脫敏源碼包 — 文件清單
-# 生成: 2026-12-29 02:32 ACDT
+# xiao-jia v62 脫敏源碼包 — 文件清單
+# 生成: 2026-12-29 03:33 ACDT
 
        102  .gitignore
        996  BINARY-FILES.md
@@ -13,7 +13,7 @@
      74545  client/src/House3D.tsx
      31014  client/src/SyncPanels.tsx
      50948  client/src/WeChat.tsx
-    125708  client/src/actors.ts
+    127258  client/src/actors.ts
        935  client/src/api.ts
       7545  client/src/babyshop.ts
       6269  client/src/buttonIcons.ts
@@ -226,7 +226,7 @@
      13423  client/src/parts/travel/sceneKit.ts
       7277  client/src/perf.ts
      32550  client/src/photos.tsx
-     32773  client/src/placeActs.ts
+     32775  client/src/placeActs.ts
      29317  client/src/places.ts
       1898  client/src/placesBeach.ts
      47889  client/src/placesBeachActs.ts
