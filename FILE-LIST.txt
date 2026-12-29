@@ -223,6 +223,7 @@ client/src/parts/shops/place.ts
 client/src/parts/tcm/place.ts
 client/src/parts/travel/destinations.ts
 client/src/parts/travel/sceneKit.ts
+client/src/parts/upstairs/place.ts
 client/src/perf.ts
 client/src/photos.tsx
 client/src/placeActs.ts
@@ -246,6 +247,7 @@ client/src/placesRounds.ts
 client/src/placesTypes.ts
 client/src/plan.ts
 client/src/pregnancy.ts
+client/src/rental.ts
 client/src/robot.ts
 client/src/sceneTypes.ts
 client/src/scenes.ts
@@ -297,5 +299,3 @@ server/src/schema.ts
 server/tsconfig.json
 space.json
 tsconfig.base.json
-FILE-LIST.txt
-SHA256SUMS.txt
