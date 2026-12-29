@@ -138,6 +138,7 @@ export function townFloorAt(x: number, z: number): number {
 
 /** Where a vehicle stands: at the kerb beside the door; at a place outside the town beside its way in. */
 export function parkingOf(id: PlaceId | "home"): Point {
+  if (id === "upstairs") return [PLACE_ORIGIN[id][0] + 6.5, PLACE_ORIGIN[id][1] + 10.8]; // in the street below its stairs
   if (!isInTown(id)) return [PLACE_ORIGIN[id][0] + 5.6, PLACE_ORIGIN[id][1] + 5.4];
   const [x, z] = TOWN_DOORS[id].outside;
   return [x - 3.5, streetOf(z).b + 0.98];

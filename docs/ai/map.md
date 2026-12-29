@@ -5,10 +5,10 @@ All under `client/src/`. The second half is written by `node tools/xj.mjs guide 
 ## The app
 | File | What it does |
 |---|---|
-| `main.tsx` | start; loads `perf.ts` first |
+| `main.tsx` | start |
 | `App.tsx` | the state of the game, timetable, sheets, `RUN`, `goOut`, `doThere`, money |
 | `HomeUI.tsx` | bars, sheets, buttons, bubble, rows; `HOME_VERSION` |
-| `theme.css` | colours, letters and spacing of the interface |
+| `theme.css` | colours, letters, spacing |
 | `buttonIcons.ts` | which icon belongs to which label |
 | `interact.ts` | what a tap offers; deeds, visits, the 做事 sheet |
 | `api.ts` | calls to the server. Don't edit |
@@ -36,6 +36,7 @@ All under `client/src/`. The second half is written by `node tools/xj.mjs guide 
 | `yuesao.ts` | the 月嫂: who applies, the questions, what she does |
 | `tcm.ts` | patients of 中醫院 and how their treatment goes on |
 | `pregnancy.ts` | the pregnancy story |
+| `romance.ts` | whom the grown child meets |
 | `tv.ts` | channels and their pictures |
 | `screens.ts` | what computers, scales, menus and labels show |
 
@@ -79,7 +80,7 @@ All under `client/src/`. The second half is written by `node tools/xj.mjs guide 
 | `furnishMerge.ts` | joins a room into few meshes |
 | `furnishMoves.ts` | made by a program: what moves in each piece. Not by hand |
 | `homeState.ts` | opens, lights, runs, fills and empties the things in the home |
-| `towelStand.ts` | a small piece, a good example |
+| `towelStand.ts` | a good example |
 
 ## The places outside
 | File | What it does |

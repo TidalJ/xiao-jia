@@ -260,7 +260,8 @@ function openHomeView(
     const car = actors.vehicleFocus();
     if (car) { // boarding / driving / parking: the camera follows the car
       anchor.primary.copy(car);
-      anchor.companion.copy(car);
+      if (rig.driveInside) { anchor.primary.x += 2.3; anchor.primary.y += 0.55; } // over the dashboard at the road
+      anchor.companion.copy(anchor.primary);
       return anchor;
     }
     anchor.primary.set(me.pos.x, height0(me), me.pos.z);
@@ -468,6 +469,7 @@ function openHomeView(
   };
   /** Someone in focus settles somewhere: the view turns to them once, unless the user has just chosen an angle. */
   const viewOn = (): void => {
+    if (actors?.vehicleFocus()) return; // driving: the chosen car view holds
     if (rig.mode !== "follow" || rig.turnedAgo < OWN_ANGLE_MS) return;
     rig.glideTo(chooseYaw(rig.yaw));
   };
@@ -541,6 +543,7 @@ function openHomeView(
   const cover = (text: string): void => { veil.textContent = text; };
   let covered = true;
   const lift = (): void => {
+    try { sessionStorage.setItem("home-loaded-once", "1"); } catch { /* ignore */ }
     veil.style.transition = "opacity 340ms ease-in";
     veil.style.opacity = "0";
     covered = false;
@@ -633,6 +636,7 @@ function openHomeView(
       window.addEventListener("drive-view", (e) => {
         const v = (e as CustomEvent).detail as string;
         rig.setDriveView(v === "inside");
+        actors?.setDriveInside(v === "inside");
       });
     }
     if (host.dataset.cameraFollowTarget !== readout.followTarget) host.dataset.cameraFollowTarget = readout.followTarget;
@@ -1166,7 +1170,22 @@ function openHomeView(
   let tree: THREE.Object3D | null = null;
   /** Everybody and everything is in place; what is left is preparation nobody sees. */
   let ready = false;
-  const loaded = (percent: number): void => cover(`小團和小鼠的小家載入中 ${Math.round(percent)}%`);
+  let alreadyLoaded = false;
+  try { alreadyLoaded = sessionStorage.getItem("home-loaded-once") === "1"; } catch { /* ignore */ }
+  if (alreadyLoaded) {
+    // A remount mid-interaction (new version, memory pressure) must not
+    // flash a full loading screen over the family: keep the veil
+    // transparent with a small corner note while the scene rebuilds.
+    veil.style.background = "transparent";
+    veil.style.alignItems = "flex-end";
+    veil.style.justifyContent = "flex-start";
+    veil.style.padding = "0 0 96px 16px";
+    veil.style.fontSize = "12px";
+  }
+  const loaded = (percent: number): void => {
+    veil.textContent = alreadyLoaded ? `場景更新中 ${Math.round(percent)}%` : `小團和小鼠的小家載入中 ${Math.round(percent)}%`;
+    if (percent >= 100) { try { sessionStorage.setItem("home-loaded-once", "1"); } catch { /* ignore */ } }
+  };
   const steps: (() => boolean)[] = [
     () => {
       markStage("decor-start");

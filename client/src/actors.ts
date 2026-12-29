@@ -1968,6 +1968,7 @@ export class Actors {
   /** The baby in 小鼠's arms (discharge day, held properly). */
   private readonly heldBaby: BabyFigure;
   private readonly babyTag: THREE.Sprite;
+  private babyTagText = "";
   /** Crib -> lift -> arms -> lower -> crib: the baby moves continuously, never teleports. */
   private heldPhase: "crib" | "lift" | "arms" | "lower" | "toStroller" | "stroller" | "fromStroller" = "crib";
   private heldT = 0;
@@ -1989,6 +1990,14 @@ export class Actors {
   private readonly childBody: THREE.Group;
   private readonly childHead: THREE.Group;
   private readonly childHair: THREE.Mesh;
+  private readonly childPack: THREE.Mesh;
+  private readonly childCap: THREE.Group;
+  private readonly partner: THREE.Group;
+  private readonly grandchild: THREE.Group;
+  private readonly partnerBelly: THREE.Mesh;
+  private readonly partnerTopMat: THREE.MeshStandardMaterial;
+  private partnerTagText = "";
+  private partnerTag!: THREE.Sprite;
   private readonly childHat: THREE.Mesh;
   private readonly childTopMat: THREE.MeshStandardMaterial;
   private readonly childLegMat: THREE.MeshStandardMaterial;
@@ -2101,7 +2110,7 @@ export class Actors {
     this.babyTag = nameplate("小小团", "tuan");
     this.babyTag.position.set(0, 1.42, 0);
     this.babyTag.scale.set(0.6, 0.25, 1); // big and clear over the crib; hidden while held, so it never covers the buttons
-    this.crib.add(this.babyTag);
+    this.baby.add(this.babyTag);
     // the same baby held in 小鼠's arms, head supported, close to her chest
     this.heldBaby = buildBaby({ blanket: "#e8a0a8", seed: 7 });
     this.heldBaby.group.scale.setScalar(0.72);
@@ -2175,6 +2184,95 @@ export class Actors {
     this.childBody.add(this.childArmL, this.childArmR, this.childLegL, this.childLegR);
     this.child.visible = false;
     this.baby.add(this.child);
+    /* School backpack (kindergarten to university), graduation cap at
+       22, and her partner from the married stage — life stages you can
+       see, not just read. */
+    this.childPack = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.26, 0.1),
+      new THREE.MeshStandardMaterial({ color: "#e58aa5", roughness: 0.85 }));
+    this.childPack.position.set(0, 0.56, -0.17);
+    const packFlap = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, 0.11),
+      new THREE.MeshStandardMaterial({ color: "#c94f72", roughness: 0.85 }));
+    packFlap.position.set(0, 0.66, -0.17);
+    this.childBody.add(this.childPack, packFlap);
+    this.childCap = new THREE.Group();
+    const capBoard = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.02, 0.34),
+      new THREE.MeshStandardMaterial({ color: "#2c3e5a", roughness: 0.8 }));
+    const capTop = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.11, 0.07, 14),
+      new THREE.MeshStandardMaterial({ color: "#2c3e5a", roughness: 0.8 }));
+    capTop.position.y = -0.04;
+    const tassel = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.14, 6),
+      new THREE.MeshStandardMaterial({ color: "#f2c14e", roughness: 0.7 }));
+    tassel.position.set(0.16, -0.06, 0.16);
+    this.childCap.add(capBoard, capTop, tassel);
+    this.childCap.position.set(0, 0.16, 0);
+    this.childCap.rotation.z = 0.08;
+    this.childHead.add(this.childCap);
+    this.partner = new THREE.Group();
+    {
+      const pSkin = new THREE.MeshStandardMaterial({ color: "#f2c9a0", roughness: 0.8 });
+      const pTop = new THREE.MeshStandardMaterial({ color: "#e58aa5", roughness: 0.9 });
+      this.partnerTopMat = pTop;
+      const pLeg = new THREE.MeshStandardMaterial({ color: "#5b4a3a", roughness: 0.9 });
+      const torso = new THREE.Mesh(new THREE.SphereGeometry(0.16, 18, 14), pTop);
+      torso.position.y = 0.52; torso.scale.set(1, 1.25, 0.82);
+      const hips = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 12), pLeg);
+      hips.position.y = 0.34; hips.scale.set(1.05, 0.8, 0.85);
+      const head = new THREE.Group(); head.position.y = 0.86;
+      const face = new THREE.Mesh(new THREE.SphereGeometry(0.155, 20, 16), pSkin);
+      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 12),
+        new THREE.MeshStandardMaterial({ color: "#2e2c34", roughness: 0.95 }));
+      hair.position.set(0, 0.04, -0.02); hair.scale.set(1, 0.75, 1);
+      head.add(face, hair);
+      const limb2 = (mat: THREE.MeshStandardMaterial, r: number, len: number) => {
+        const g = new THREE.Group();
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.85, len, 10), mat);
+        m.position.y = -len / 2;
+        const end = new THREE.Mesh(new THREE.SphereGeometry(r * 1.05, 10, 8), pSkin);
+        end.position.y = -len;
+        g.add(m, end); return g;
+      };
+      const aL = limb2(pTop, 0.042, 0.3); aL.position.set(0.16, 0.66, 0);
+      const aR = limb2(pTop, 0.042, 0.3); aR.position.set(-0.16, 0.66, 0);
+      const lL = limb2(pLeg, 0.052, 0.34); lL.position.set(0.075, 0.34, 0);
+      const lR = limb2(pLeg, 0.052, 0.34); lR.position.set(-0.075, 0.34, 0);
+      const belly = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12), pTop);
+      belly.position.set(0, 0.46, 0.13); belly.scale.set(1, 1.1, 0.9);
+      this.partnerBelly = belly;
+      const tag = nameplate("小小团的伴侶", "tuan");
+      this.partnerTag = tag;
+      tag.position.set(0, 1.18, 0); tag.scale.set(0.56, 0.2, 1);
+      this.partner.add(torso, hips, head, aL, aR, lL, lR, tag, belly);
+      this.partner.scale.setScalar(1.28 / 1.02);
+      this.partner.visible = false;
+    }
+    this.baby.add(this.partner);
+    /* The grandchild: a tiny baby in a small crib beside the family,
+       growing at the same 1-hour-per-month pace. */
+    this.grandchild = new THREE.Group();
+    {
+      const wood = new THREE.MeshStandardMaterial({ color: "#c9a06a", roughness: 0.85 });
+      const baseM = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.4), wood);
+      baseM.position.y = 0.3;
+      this.grandchild.add(baseM);
+      for (const [x, z] of [[-0.28, -0.17], [0.28, -0.17], [-0.28, 0.17], [0.28, 0.17]] as const) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 8), wood);
+        leg.position.set(x, 0.15, z); this.grandchild.add(leg);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.34, 8), wood);
+        post.position.set(x, 0.5, z); this.grandchild.add(post);
+      }
+      const blanket = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12),
+        new THREE.MeshStandardMaterial({ color: "#f6c9d4", roughness: 0.95 }));
+      blanket.position.y = 0.4; blanket.scale.set(1.5, 0.55, 0.95);
+      const gHead = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12),
+        new THREE.MeshStandardMaterial({ color: "#ffd9b8", roughness: 0.8 }));
+      gHead.position.set(-0.2, 0.46, 0);
+      const tag = nameplate("孫輩", "shu");
+      tag.position.set(0, 0.85, 0); tag.scale.set(0.44, 0.17, 1);
+      this.grandchild.add(blanket, gHead, tag);
+      this.grandchild.position.set(-0.85, 0, 0.85);
+      this.grandchild.visible = false;
+    }
+    this.baby.add(this.grandchild);
     // toy ball with stripes, milk bottle, and a stroller beside the crib
     this.babyToy = new THREE.Group();
     const ball = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12),
@@ -2718,11 +2816,12 @@ export class Actors {
   }
 
   /** Where the vehicle parks: home front door, or the place entrance. */
-  private vehicleSpot(): { x: number; z: number } | null {
+  private vehicleSpot(): { x: number; y: number; z: number } | null {
     const { area } = this.tuan;
     const away = area !== "town" && localStorage.getItem("home-arrival") === "vehicle";
     const [x, z] = parkingOf(away ? area : "home");
-    return { x, z };
+    // upstairs is a floor above the street
+    return { x, y: away && area === "upstairs" ? -2.82 : 0, z };
   }
   private readGarage(): { shape: CarShape; color: string; baby: boolean } | null {
     try {
@@ -2747,6 +2846,33 @@ export class Actors {
       }
     }
     return mesh;
+  }
+  private fadedShell: { mesh: THREE.Mesh; material: THREE.Material }[] = [];
+  /** Cabin view: fade the vehicle shell so the dashboard, wheel, the
+      couple and the road ahead are actually visible from inside;
+      follow view restores the solid body. People stay solid. */
+  setDriveInside(inside: boolean): void {
+    for (const f of this.fadedShell) f.mesh.material = f.material;
+    this.fadedShell = [];
+    if (!inside || !this.vehicleMesh) return;
+    const people = new Set<THREE.Object3D>();
+    if (this.driveClones) {
+      this.driveClones.tuan.root.traverse((o) => people.add(o));
+      this.driveClones.shu.root.traverse((o) => people.add(o));
+    }
+    /* Dashboard, wheel, gauges and seats stay solid: only the shell fades. */
+    this.vehicleMesh.getObjectByName("mv-interior")?.traverse((o) => people.add(o));
+    this.vehicleMesh.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || people.has(o)) return;
+      const mat = o.material as THREE.MeshStandardMaterial;
+      if (!mat || mat.transparent) return; // glass stays as it is
+      this.fadedShell.push({ mesh: o, material: mat });
+      const faded = mat.clone();
+      faded.transparent = true;
+      faded.opacity = 0.14;
+      faded.depthWrite = false;
+      o.material = faded;
+    });
   }
   /** Where the camera looks while a drive sequence runs: the car itself. */
   vehicleFocus(): THREE.Vector3 | null {
@@ -3030,7 +3156,7 @@ export class Actors {
     // parked: child seat fitted, but the baby is with the family, not left in the car
     this.vehicleMesh = this.buildVehicleMesh(want.shape, want.color, want.baby, false);
     this.vehicle.add(this.vehicleMesh);
-    this.vehicle.position.set(spot.x, 0, spot.z);
+    this.vehicle.position.set(spot.x, spot.y, spot.z);
     this.vehicle.rotation.y = Math.PI / 2;
     this.vehicle.visible = true;
   }
@@ -3219,18 +3345,36 @@ export class Actors {
     }
     const born = v.stage === "born";
     const atHospital = this.people.some((p) => p.area === "hospital");
-    // In her bed whenever that house stands open; in arms, the stroller or the child seat she is drawn for herself.
-    this.baby.visible = born && this.shown === (atHospital ? "hospital" : "home");
-    if (!born) return;
     const months = v.babyMonths;
+    // In her bed whenever that house stands open; in arms, the stroller or the child seat she is drawn for herself.
+    // Grown up she is where they are.
+    this.baby.visible = born && (this.shown === (atHospital ? "hospital" : "home") || (months >= 216 && this.shu.area !== "home"));
+    if (!born) return;
     const stage = babyStage(months);
+    /* Nameplate shows name + current age + stage, refreshed as she
+       grows (1 real hour = 1 month), same on both phones. */
+    const tagText = "小小团"; // name only overhead; age shows when tapped
+    if (tagText !== this.babyTagText) {
+      this.babyTagText = tagText;
+      const fresh = nameplate(tagText, "tuan");
+      (this.babyTag.material as THREE.SpriteMaterial).map = (fresh.material as THREE.SpriteMaterial).map;
+      (this.babyTag.material as THREE.SpriteMaterial).needsUpdate = true;
+      this.babyTag.scale.set(0.6, 0.25, 1);
+    }
     const girl = v.gender === "girl";
     this.babyFigure.setBlanket(girl ? "#e8a0a8" : "#a9cbd9");
     this.heldBaby.setBlanket(girl ? "#e8a0a8" : "#a9cbd9");
     const hourNow = new Date().getHours();
     const dayHome = hourNow >= 7 && hourNow < 22;
     // at home the baby is where the family is: living room by day, crib at night — never vanished
-    if (atHospital) { const [hx, hz] = PLACE_ORIGIN.hospital; this.baby.position.set(hx + 8.7, 0.18, hz - 4.25); this.baby.rotation.y = 0; }
+    if (months >= 216 && this.shu.area !== "home") {
+      // Grown up: 小小团 and his partner are where the family is —
+      // dates, the wedding at the park, visiting upstairs.
+      const p = this.shu.pos;
+      this.baby.position.set(p.x + 1.1, 0, p.z + 0.6);
+      this.baby.rotation.y = 0;
+    }
+    else if (atHospital) { const [hx, hz] = PLACE_ORIGIN.hospital; this.baby.position.set(hx + 8.7, 0.18, hz - 4.25); this.baby.rotation.y = 0; }
     else if (dayHome) { this.baby.position.set(1.6, 0, -2.0); this.baby.rotation.y = 0.35; } // west of the sofa, out of the middle of the rug but in frame
     else { this.baby.position.set(-14.2, 0, -2.1); this.baby.rotation.y = 0; }
     this.babyT += dt;
@@ -3323,7 +3467,9 @@ export class Actors {
     }
     this.heldBaby.group.visible = !["crib", "stroller"].includes(this.heldPhase);
     this.strollerBaby.group.visible = this.heldPhase === "stroller";
-    this.babyTag.visible = this.heldPhase === "crib";
+    this.babyTag.visible = this.heldPhase === "crib" || months >= 3;
+    if (months >= 3) this.babyTag.position.set(this.child.position.x, stage.height + 0.42, this.child.position.z);
+    else this.babyTag.position.set(0, 1.42, 0);
     try {
       if (localStorage.getItem("home-baby-phase") !== this.heldPhase) localStorage.setItem("home-baby-phase", this.heldPhase);
     } catch { /* ignore */ }
@@ -3344,12 +3490,47 @@ export class Actors {
     this.child.visible = true;
     this.babyFigure.group.visible = false; // the child figure is the baby now, never both, never neither
     const clothes: Record<string, [string, string]> = girl
-      ? { sit: ["#f6c9d4", "#fdf3e6"], crawl: ["#e58aa5", "#f6ead6"], stand: ["#f2a8bc", "#bcd2e4"], toddle: ["#e58aa5", "#f5d67b"], toddler: ["#c94f72", "#f6ead6"], child: ["#a83a5a", "#e8ddc8"] }
-      : { sit: ["#bcd2e4", "#fdf3e6"], crawl: ["#8fb2cc", "#f6ead6"], stand: ["#5b7fa6", "#e8ddc8"], toddle: ["#3fa7c9", "#f5d67b"], toddler: ["#2c4a8a", "#bcd2e4"], child: ["#2c3e5a", "#8fb2cc"] };
+      ? { sit: ["#f6c9d4", "#fdf3e6"], crawl: ["#e58aa5", "#f6ead6"], stand: ["#f2a8bc", "#bcd2e4"], toddle: ["#e58aa5", "#f5d67b"], toddler: ["#c94f72", "#f6ead6"], child: ["#a83a5a", "#e8ddc8"], kindergarten: ["#f2a8bc", "#fdf3e6"], primary: ["#ffffff", "#2c4a8a"], secondary: ["#bcd2e4", "#2c3e5a"], university: ["#c94f72", "#f6ead6"], work: ["#41603b", "#e8ddc8"], married: ["#fdf6ec", "#e8a0a8"] }
+      : { sit: ["#bcd2e4", "#fdf3e6"], crawl: ["#8fb2cc", "#f6ead6"], stand: ["#5b7fa6", "#e8ddc8"], toddle: ["#3fa7c9", "#f5d67b"], toddler: ["#2c4a8a", "#bcd2e4"], child: ["#2c3e5a", "#8fb2cc"], kindergarten: ["#3fa7c9", "#fdf3e6"], primary: ["#ffffff", "#2c4a8a"], secondary: ["#bcd2e4", "#2c3e5a"], university: ["#2c4a8a", "#e8ddc8"], work: ["#2c3e5a", "#5b4a3a"], married: ["#2c3e5a", "#fdf6ec"] };
     const [top, legs] = clothes[stage.id] ?? clothes.toddler!;
     this.childTopMat.color.set(top);
     this.childLegMat.color.set(legs);
     this.childHat.visible = months < 9;
+    this.childPack.visible = months >= 48 && months < 264; // school years
+    this.childCap.visible = months >= 252 && months < 276; // graduation season
+    let romanceStage = ""; let grandchildAt = 0;
+    try {
+      const r = JSON.parse(localStorage.getItem("home-romance") ?? "{}") as { stage?: string; grandchildBornAt?: number; girlId?: string; grandchildDueAt?: number };
+      romanceStage = r.stage ?? ""; grandchildAt = r.grandchildBornAt ?? 0;
+      this.partnerBelly.visible = (r.grandchildDueAt ?? 0) > 0 && grandchildAt === 0;
+      this.partnerTopMat.color.set(romanceStage === "married" ? "#fdf6ec" : "#e58aa5"); // wedding dress white
+      const girlNames: Record<string, string> = { xiaoyu: "林小雨", aqing: "陳阿晴", meiling: "王美玲", xinyi: "劉欣怡", qiqi: "周琪琪", jingjing: "何靜靜" };
+      const tagText = girlNames[r.girlId ?? ""] ?? "小小团的伴侶";
+      if (tagText !== this.partnerTagText && this.partnerTag) {
+        this.partnerTagText = tagText;
+        const fresh = nameplate(tagText, "shu");
+        (this.partnerTag.material as THREE.SpriteMaterial).map = (fresh.material as THREE.SpriteMaterial).map;
+        (this.partnerTag.material as THREE.SpriteMaterial).needsUpdate = true;
+      }
+      if (r.girlId && romanceStage !== "none") romanceStage = romanceStage || "knowing";
+    } catch { /* ignore */ }
+    this.partner.visible = months >= 216 && ["knowing", "dating", "married"].includes(romanceStage) || months >= 300;
+    this.grandchild.visible = grandchildAt > 0;
+    if (this.grandchild.visible) {
+      const gm = Math.min(360, (Date.now() - grandchildAt) / 3_600_000);
+      const gs = 0.8 + Math.min(1.6, gm / 60);
+      this.grandchild.scale.setScalar(gs);
+      // Grandparents holding the grandchild: moves into 小鼠's arms.
+      let holdUntil = 0;
+      try { holdUntil = Number(localStorage.getItem("home-hold-grandchild") ?? 0) || 0; } catch { /* ignore */ }
+      if (Date.now() < holdUntil && this.shu.area === "home") {
+        const p = this.shu.pos;
+        const local = this.baby.worldToLocal(new THREE.Vector3(p.x, 0.55, p.z + 0.35));
+        this.grandchild.position.lerp(local, Math.min(1, dt * 3));
+      } else {
+        this.grandchild.position.lerp(new THREE.Vector3(-0.85, Math.abs(Math.sin(t * 3)) * 0.01, 0.85), Math.min(1, dt * 3));
+      }
+    }
     this.childHair.visible = months >= 6;
     this.childHair.scale.set(1, months < 18 ? 0.55 : 0.82, 1);
     const s = stage.height / 1.02;
@@ -3393,10 +3574,14 @@ export class Actors {
     } else {
       // Toddling, then walking and talking: a small round of the room,
       // arms swinging, stopping to wave and babble.
-      const speed = stage.id === "toddle" ? 0.32 : stage.id === "toddler" ? 0.5 : 0.65;
+      const speed = stage.id === "toddle" ? 0.32 : stage.id === "toddler" ? 0.5 : months >= 48 ? 0.42 : 0.65;
       const a = t * speed;
       const radius = stage.id === "toddle" ? 0.4 : 0.62;
       this.child.position.set(Math.sin(a) * radius, floorY + bob * (stage.id === "toddle" ? 1.4 : 1), 0.85 + Math.cos(a) * radius * 0.7);
+      if (this.partner.visible) {
+        this.partner.position.set(Math.sin(a) * radius + 0.42, floorY + bob, 0.85 + Math.cos(a) * radius * 0.7);
+        this.partner.rotation.y = a + Math.PI / 2;
+      }
       this.child.rotation.y = a + Math.PI / 2;
       this.childBody.rotation.z = Math.sin(t * 6) * (stage.id === "toddle" ? 0.09 : 0.045);
       this.childArmL.rotation.x = swing * 0.7;
