@@ -169,7 +169,16 @@ export const ROWS: Record<PlaceId, readonly Row[]> = {
     row("classPractice", "聽課練習", "小團小鼠聽老師講課，點頭回應，拿娃娃練習抱寶寶", at(-2.05, 1.74, 0, 0.465), at(-2.95, 1.74, 0, 0.465),
       does("sit", "talk", { effects: { hearts: true } }), does("sit", "cheer", { effects: { hearts: true } }), [[-2.05, 2.32], [-2.95, 2.32]]),
     row("delivery", "生產", "產房：醫護人員都在，小團握著小鼠的手陪產，寶寶要出生啦", at(3.55, -3.0, PI / 2), at(4.75, -3.0, PI, 0.78, [3.55, -1.8]), does("stand", "talk"), does("sleep")),
-    row("nursery", "看寶寶", "嬰兒房：寶寶睡在小床裡，護士在旁邊照顧", at(8.25, -3.35, PI), at(9.15, -3.35, PI), does("stand", "wave"), does("stand", "talk")),
+    row("nursery", "看寶寶", "嬰兒房：寶寶睡在小床裡，萌萌的臉，小手小腳揮動，護士在旁邊照顧", at(8.25, -3.35, PI), at(9.15, -3.35, PI), does("stand", "wave"), does("stand", "talk")),
+    /* After delivery they stay one night in the postnatal ward: 小鼠
+       rests in the ward bed with the baby in the crib beside her,
+       小團 keeps her company and sleeps on the companion sofa-bed,
+       the nurse does rounds and brings meals. */
+    row("ward", "住院一晚", "產後病房：小鼠躺病床休息，寶寶在旁邊嬰兒床睡覺，小團陪床握著她的手，護士查房送月子餐", at(5.15, 2.35, -PI / 2), at(4.35, 2.35, PI, 0.72, [5.15, 1.15]), does("stand", "talk"), does("sleep")),
+    row("wardNight", "陪床過夜", "夜裡病房安安靜靜：小鼠和寶寶睡了，小團在陪床沙發上睡，半夜寶寶哼哼他起來看看", at(5.6, 4.25, PI / 2, 0.55, [5.6, 3.3]), at(4.35, 2.35, PI, 0.72, [5.15, 1.15]), does("side"), does("sleep")),
+    /* Next morning: discharge — 小鼠 holds the baby properly in her
+       arms, 小團 carries the bags, and they head home together. */
+    row("discharge", "抱寶寶出院", "第二天出院啦：醫生檢查完說可以回家，小鼠抱著寶寶（托住頭和屁股貼近胸口），小團提著待產包，兩個人抱寶寶回家", at(5.9, 3.15, 0.3), at(5.05, 3.15, -0.2), does("stand", "carry"), does("stand", "holdBaby")),
     row("entry", "門口", "到醫院啦", at(-8.45, 4.3, 0.15), at(-7.55, 4.3, -0.15), STAND, does("stand", "wave")),
   ],
   play: [

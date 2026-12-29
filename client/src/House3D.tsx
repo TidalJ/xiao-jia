@@ -1173,7 +1173,7 @@ function openHomeView(
       shell.standAll(home!.wallBase);
       shell.setObstacles(home!.obstacles);
       homeGroup.add(actors!.cat.char.root);
-      world3.add(actors!.tuan.char.root, actors!.shu.char.root, actors!.fan.char.root, actors!.baby, actors!.vehicle);
+      world3.add(actors!.tuan.char.root, actors!.shu.char.root, actors!.fan.char.root, actors!.baby, actors!.vehicle, actors!.yuesao);
       stays(actors!.fan.char.root);
       stays(actors!.baby);
       stays(actors!.vehicle);

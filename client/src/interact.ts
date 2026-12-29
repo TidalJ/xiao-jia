@@ -50,6 +50,9 @@ export const DEEDS = {
   come: ["叫過來", "call", "cat"], tunnel: ["鑽隧道", "tunnel", "cat"], scratch: ["抓柱子", "scratch", "cat"], knead: ["踩奶", "paw", "cat"],
   /* people outside */
   chat: ["聊天", "message", "love"], treat: ["中醫看診", "pulse", "body"], nurse: ["照顧", "stethoscope", "body"],
+  /* the baby */
+  babyHug: ["抱抱", "hug", "love"], babyFeed: ["餵奶", "feed", "food"], babyNappy: ["換尿布", "washer", "wash"], babySleep: ["哄睡", "sleep", "rest"],
+  babyPlay: ["逗笑", "petCat", "love"], babyBath: ["洗澡", "shower", "wash"], babySong: ["唱歌", "message", "love"], babyPhoto: ["拍照", "camera", "love"],
 } as const satisfies Record<string, Row>;
 export type DeedId = keyof typeof DEEDS;
 
@@ -189,6 +192,8 @@ export function usesOf(t: TapTarget, m: Moment): Answer | null {
       const title = need(m.cat);
       return { title, uses: m.cat.litter < 35 && m.cat.hunger >= 35 ? go("pet", "comb", "wand", "scoop") : go("pet", "comb", "wand", "feed") };
     }
+    case "baby":
+      return { title: "寶寶", uses: go("babyHug", "babyFeed", "babyNappy", "babySleep", "babyPlay", "babyBath", "babySong", "babyPhoto") };
     case "visitor":
       return { uses: m.patients.includes(t.id) ? go("chat", "treat", "nurse") : go("chat") };
     case "vacuum": return { uses: robot(m) };
@@ -217,6 +222,7 @@ export const WISHES: { id: string; label: string; wishes: readonly Wish[] }[] = 
   { id: "body", label: "養身", wishes: [["dumbbell", "dumbbellOne"], ["hoop", "hoopOne"], ["scale", "scaleOne"], ["foot", null], ["cupping", null], ["guasha", null], ["acupuncture", null]] },
   { id: "home", label: "家務", wishes: [["work", "workOne"], ["laundry", null], ["sweep", null], ["water", "water"], ["scoop", "scoop"], ["restock", null]] },
   { id: "cat", label: "libie", wishes: [["pet", "pet"], ["comb", "comb"], ["wand", "wand"], ["feed", "feed"], ["come", "come"], ["tunnel", "tunnel"], ["scratch", "scratch"], ["knead", "knead"]] },
+  { id: "baby", label: "寶寶", wishes: [["babyHug", "babyHug"], ["babyFeed", "babyFeed"], ["babyNappy", "babyNappy"], ["babySleep", "babySleep"], ["babyPlay", "babyPlay"], ["babyBath", "babyBath"], ["babySong", "babySong"], ["babyPhoto", "babyPhoto"]] },
 ];
 
 /* ---- where the finger was, for a host that does not know TapTarget yet ---- */
