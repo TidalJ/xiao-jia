@@ -7,6 +7,7 @@ import { NavGrid } from "./nav";
 import { HOME, WALLS, roomAt, wallRects, type Point, type Rect } from "./plan";
 import { getPlace, placeIfBuilt, PLACE_ORIGIN, type SpotLive } from "./places";
 import { buildShu, buildTuan } from "./parts/characters";
+import { nameplate } from "./parts/characters/people";
 import { buildVehicle, childSeat, type CarShape } from "./parts/car/carModel";
 import { vehicleModel, type Garage } from "./vehicles";
 import { bellyGeometry } from "./parts/characters/body";
@@ -1748,6 +1749,7 @@ export class Actors {
       after 小鼠 and the baby around the home. */
   readonly yuesao = new THREE.Group();
   private yuesaoChar: PersonCharacter | null = null;
+  private yuesaoTag = "";
   private yuesaoId = "";
   private yuesaoMover: Mover | null = null;
   private yuesaoTask = 0;
@@ -1769,7 +1771,10 @@ export class Actors {
   /** 母嬰店 things brought home: a toy ball, a milk bottle, a stroller. */
   private readonly babyToy: THREE.Group;
   private readonly babyBottle: THREE.Group;
-  private readonly stroller: THREE.Group;
+  readonly stroller: THREE.Group;
+  private readonly strollerBaby: BabyFigure;
+  private readonly strollerWheels: THREE.Object3D[] = [];
+  private strollerAt = new THREE.Vector3(4.7, 0, -1.5);
   private babyT = 0;
   private babyMoodUntil = 0;
   private photoPoseUntil = 0;
@@ -1809,17 +1814,32 @@ export class Actors {
     this.crib = new THREE.Group();
     this.baby.add(this.crib);
     const cribMat = new THREE.MeshStandardMaterial({ color: "#fdfcfa", roughness: 0.6 });
-    const cribBase = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.42, 0.62), cribMat);
+    const cribBase = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.42, 0.66), cribMat);
     cribBase.position.y = 0.42;
     this.crib.add(cribBase);
-    for (let i = 0; i < 6; i++) {
-      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.42, 6), cribMat);
-      bar.position.set(-0.36 + i * 0.145, 0.82, 0.29);
-      this.crib.add(bar);
+    const mattress = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.09, 0.57), new THREE.MeshStandardMaterial({ color: "#fdeef0", roughness: 0.95 }));
+    mattress.position.y = 0.66;
+    this.crib.add(mattress);
+    for (const rz of [0.31, -0.31]) {
+      for (let i = 0; i < 7; i++) {
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.42, 6), cribMat);
+        bar.position.set(-0.42 + i * 0.14, 0.86, rz);
+        this.crib.add(bar);
+      }
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.05, 0.05), cribMat);
+      rail.position.set(0, 1.08, rz);
+      this.crib.add(rail);
     }
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.05, 0.05), cribMat);
-    rail.position.set(0, 1.04, 0.29);
-    this.crib.add(rail);
+    for (const rx of [0.46, -0.46]) {
+      for (let i = 0; i < 4; i++) {
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.42, 6), cribMat);
+        bar.position.set(rx, 0.86, -0.21 + i * 0.14);
+        this.crib.add(bar);
+      }
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.66), cribMat);
+      rail.position.set(rx, 1.08, 0);
+      this.crib.add(rail);
+    }
     for (const [lx, lz] of [[-0.36, -0.24], [0.36, -0.24], [-0.36, 0.24], [0.36, 0.24]] as const) {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.24, 8), cribMat);
       leg.position.set(lx, 0.12, lz);
@@ -1828,8 +1848,14 @@ export class Actors {
     // the newborn: cute face, waving arms, kicking legs, breathing,
     // sleeping / awake / crying by personality and its own clock
     this.babyFigure = buildBaby({ blanket: "#e8a0a8", seed: 7 });
-    this.babyFigure.group.position.set(0, 0.64, 0.02);
+    this.babyFigure.group.position.set(0, 0.7, 0);
+    this.babyFigure.group.rotation.y = Math.PI / 2;
+    this.babyFigure.group.scale.setScalar(0.9);
     this.crib.add(this.babyFigure.group);
+    const babyTag = nameplate("小小团", "tuan");
+    babyTag.position.set(0, 1.42, 0);
+    babyTag.scale.set(0.46, 0.19, 1);
+    this.crib.add(babyTag);
     // the same baby held in 小鼠's arms, head supported, close to her chest
     this.heldBaby = buildBaby({ blanket: "#e8a0a8", seed: 7 });
     this.heldBaby.group.scale.setScalar(0.78);
@@ -1922,28 +1948,70 @@ export class Actors {
     teat.position.y = 0.15;
     this.babyBottle.add(bottleBody, teat);
     this.babyBottle.position.set(-0.5, 0.62, 0.3);
+    /* A proper pram: blush fabric bassinet with a cream rim, scalloped
+       canopy, cushion and harness, chrome frame, spoked wheels with
+       whitewalls, a storage basket underneath and a curved handle. */
     this.stroller = new THREE.Group();
-    const strollerMat = new THREE.MeshStandardMaterial({ color: "#7d9b76", roughness: 0.85 });
-    const bassinet = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.24, 0.85), strollerMat);
-    bassinet.position.y = 0.52;
-    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 10), strollerMat);
-    canopy.position.set(0, 0.66, -0.28); canopy.scale.set(0.95, 0.75, 1);
-    this.stroller.add(bassinet, canopy);
-    const frameMat = new THREE.MeshStandardMaterial({ color: "#4a4a52", roughness: 0.5, metalness: 0.5 });
-    for (const [lx, lz] of [[-0.24, -0.32], [0.24, -0.32], [-0.24, 0.32], [0.24, 0.32]] as const) {
-      const legBar = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.42, 8), frameMat);
-      legBar.position.set(lx, 0.24, lz);
-      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.024, 8, 18), frameMat);
-      wheel.position.set(lx, 0.075, lz); wheel.rotation.y = Math.PI / 2;
+    const fabric = new THREE.MeshStandardMaterial({ color: "#e8b4c4", roughness: 0.95 });
+    const fabricDeep = new THREE.MeshStandardMaterial({ color: "#d48ba3", roughness: 0.95 });
+    const cream = new THREE.MeshStandardMaterial({ color: "#fdf6ec", roughness: 0.9 });
+    const chrome = new THREE.MeshStandardMaterial({ color: "#c8ccd2", roughness: 0.3, metalness: 0.8 });
+    const bassinet = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 16), fabric);
+    bassinet.scale.set(0.72, 0.52, 1.05); bassinet.position.y = 0.62; bassinet.castShadow = true;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.028, 10, 32), cream);
+    rim.scale.set(0.72, 1.05, 1); rim.rotation.x = Math.PI / 2; rim.position.y = 0.8;
+    const cushion = new THREE.Mesh(new THREE.SphereGeometry(0.38, 20, 14), cream);
+    cushion.scale.set(0.68, 0.3, 0.98); cushion.position.y = 0.76;
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.4, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), fabricDeep);
+    canopy.scale.set(0.74, 0.8, 1); canopy.position.set(0, 0.78, -0.22); canopy.rotation.x = -0.5; canopy.castShadow = true;
+    const canopyTrim = new THREE.Mesh(new THREE.TorusGeometry(0.39, 0.016, 8, 28), cream);
+    canopyTrim.scale.set(0.74, 1, 1); canopyTrim.position.set(0, 0.92, -0.34); canopyTrim.rotation.x = Math.PI / 2 - 0.5;
+    this.stroller.add(bassinet, rim, cushion, canopy, canopyTrim);
+    for (const sd of [-1, 1]) { // harness straps over the cushion
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.012, 0.34), fabricDeep);
+      strap.position.set(sd * 0.09, 0.86, 0.08); strap.rotation.y = sd * 0.35;
+      this.stroller.add(strap);
+    }
+    const basket = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.16, 0.6),
+      new THREE.MeshStandardMaterial({ color: "#c9a06a", roughness: 0.95 }));
+    basket.position.y = 0.3;
+    this.stroller.add(basket);
+    for (const [lx, lz, r] of [[-0.3, -0.34, 0.13], [0.3, -0.34, 0.13], [-0.3, 0.36, 0.09], [0.3, 0.36, 0.09]] as const) {
+      const legBar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.44, 8), chrome);
+      legBar.position.set(lx * 0.85, 0.36, lz * 0.9); legBar.rotation.z = lx > 0 ? 0.18 : -0.18;
+      const wheel = new THREE.Group(); wheel.position.set(lx, r, lz);
+      const tyre = new THREE.Mesh(new THREE.TorusGeometry(r, 0.026, 10, 24),
+        new THREE.MeshStandardMaterial({ color: "#3a3a42", roughness: 0.8 }));
+      tyre.rotation.y = Math.PI / 2;
+      const wall = new THREE.Mesh(new THREE.TorusGeometry(r * 0.82, 0.012, 8, 24), cream);
+      wall.rotation.y = Math.PI / 2;
+      wheel.add(tyre, wall);
+      for (let sp = 0; sp < 3; sp++) {
+        const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, r * 1.8, 6), chrome);
+        spoke.rotation.x = (sp * Math.PI) / 3;
+        wheel.add(spoke);
+      }
+      this.strollerWheels.push(wheel);
       this.stroller.add(legBar, wheel);
     }
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.5, 8), frameMat);
-    handle.position.set(0, 0.78, 0.52); handle.rotation.z = Math.PI / 2;
+    for (const sd of [-1, 1]) {
+      const armBar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.52, 8), chrome);
+      armBar.position.set(sd * 0.27, 0.78, 0.52); armBar.rotation.x = 0.7;
+      this.stroller.add(armBar);
+    }
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.56, 10),
+      new THREE.MeshStandardMaterial({ color: "#8a5a3b", roughness: 0.7 }));
+    handle.position.set(0, 0.98, 0.68); handle.rotation.z = Math.PI / 2;
     this.stroller.add(handle);
-    this.stroller.position.set(0.85, 0, -0.15);
+    this.strollerBaby = buildBaby({ blanket: "#a9cbd9", seed: 7 });
+    this.strollerBaby.group.scale.setScalar(0.82);
+    this.strollerBaby.group.position.set(0, 0.74, 0.02);
+    this.strollerBaby.group.visible = false;
+    this.stroller.add(this.strollerBaby.group);
+    this.stroller.position.copy(this.strollerAt);
     this.stroller.rotation.y = -0.4;
     this.babyToy.visible = this.babyBottle.visible = this.stroller.visible = false;
-    this.baby.add(this.babyToy, this.babyBottle, this.stroller);
+    this.baby.add(this.babyToy, this.babyBottle);
     this.baby.visible = false;
     this.baby.position.set(-14.2, 0, -2.1); // beside the master bed at home
     // manual check-in photo: both raise a phone and pose for a moment
@@ -2302,7 +2370,7 @@ export class Actors {
         const cand = yuesaoById(want);
         if (cand) {
           this.yuesaoChar = buildExtra("nurse", { seed: cand.seed, build: "shu" });
-          this.yuesaoChar.nameTag.visible = false;
+          this.yuesaoTag = "";
           this.yuesaoChar.setExpression("smile");
           this.yuesaoChar.root.position.set(0.8, 0, -1.2); // living room
           this.yuesaoChar.root.rotation.y = Math.PI;
@@ -2314,6 +2382,23 @@ export class Actors {
     }
     const char = this.yuesaoChar;
     if (!char || !this.yuesaoMover) return;
+    {
+      const cand = yuesaoById(this.yuesaoId);
+      let hiredNow = false;
+      try {
+        const st = JSON.parse(localStorage.getItem("home-yuesao") ?? "{}") as { hiredId?: string; interviewId?: string };
+        hiredNow = !st.interviewId && st.hiredId === this.yuesaoId;
+      } catch { hiredNow = false; }
+      const label = cand ? (hiredNow ? `月嫂${cand.name}` : `面試·${cand.name}`) : "";
+      if (label && label !== this.yuesaoTag) {
+        this.yuesaoTag = label;
+        char.root.remove(char.nameTag);
+        char.nameTag = nameplate(label, "shu");
+        char.nameTag.scale.set(0.56, 0.175, 1);
+        char.nameTag.visible = true;
+        char.root.add(char.nameTag);
+      }
+    }
     let hired = false;
     try {
       const st = JSON.parse(localStorage.getItem("home-yuesao") ?? "{}") as { hiredId?: string; interviewId?: string };
@@ -2379,15 +2464,11 @@ export class Actors {
     const mesh = buildVehicle(shape, color);
     if (baby && shape !== "scooter" && shape !== "bike") {
       childSeat(mesh, (mesh.userData.seatX as number) || 0.4, mesh.userData.backZ as number);
-      const bundle = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 11),
-        new THREE.MeshStandardMaterial({ color: "#f6c9d4", roughness: 0.95 }));
-      bundle.position.set((mesh.userData.seatX as number) || 0.4, 0.86, mesh.userData.backZ as number);
-      bundle.scale.set(1, 1.25, 0.9);
-      mesh.add(bundle);
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 11),
-        new THREE.MeshStandardMaterial({ color: "#ffd9b8", roughness: 0.8 }));
-      head.position.set((mesh.userData.seatX as number) || 0.4, 1.12, (mesh.userData.backZ as number) - 0.02);
-      mesh.add(head);
+      const seatBaby = buildBaby({ blanket: "#f6c9d4", seed: 7 });
+      seatBaby.group.scale.setScalar(0.72);
+      seatBaby.group.position.set((mesh.userData.seatX as number) || 0.4, 0.78, (mesh.userData.backZ as number) + 0.05);
+      seatBaby.group.rotation.x = -0.55; // reclined in the safety seat, face up
+      mesh.add(seatBaby.group);
     }
     return mesh;
   }
@@ -2395,15 +2476,22 @@ export class Actors {
     if (this.driveAnim) {
       const a = this.driveAnim;
       a.t += dt;
-      const k = Math.min(1, a.t / 2.4);
+      const k = Math.min(1, a.t / 3.6);
       const ease = 1 - Math.pow(1 - k, 3);
       this.vehicle.position.set(a.fromX + (a.toX - a.fromX) * ease, Math.abs(Math.sin(a.t * 9)) * 0.012, a.z);
       this.vehicle.rotation.y = Math.PI / 2;
+      const wheel = this.vehicleMesh?.getObjectByName("mv-wheel");
+      if (wheel) wheel.rotation.z = Math.sin(a.t * 1.7) * 0.55 * (k < 1 ? 1 : 0);
+      const doorOpen = a.t < 0.7 ? Math.sin((a.t / 0.7) * Math.PI) : k >= 1 ? Math.min(1, (a.t - 3.6) / 0.5) : 0;
+      for (const name of ["mv-door-l", "mv-door-r"]) {
+        const door = this.vehicleMesh?.getObjectByName(name);
+        if (door) door.rotation.y = (name === "mv-door-l" ? -1 : 1) * doorOpen * 0.85;
+      }
       if (this.driveClones) {
         this.driveClones.tuan.update(dt, 0, 0);
         this.driveClones.shu.update(dt, 0, 0);
       }
-      if (k >= 1) {
+      if (a.t >= 4.4) {
         this.driveAnim = null;
         if (this.driveClones) {
           this.driveClones.tuan.root.visible = false;
@@ -2463,6 +2551,8 @@ export class Actors {
     };
     seat(this.driveClones.tuan, bike ? 0 : -seatX, frontZ);
     seat(this.driveClones.shu, bike ? 0 : seatX, bike ? backZ : frontZ);
+    this.driveClones.tuan.setAction("push"); // hands on the wheel
+    this.driveClones.shu.setAction("talk");
     this.tuan.char.root.visible = false;
     this.shu.char.root.visible = false;
     this.vehicle.visible = true;
@@ -2538,7 +2628,25 @@ export class Actors {
     const items = v.babyItems;
     this.babyToy.visible = items.some((id) => id.includes("toy") || id.includes("ball") || id.includes("teddy") || id.includes("blocks"));
     this.babyBottle.visible = items.some((id) => id.includes("bottle"));
-    this.stroller.visible = items.some((id) => id.includes("stroller"));
+    this.stroller.visible = born && items.some((id) => id.includes("stroller"));
+    let strolling = false;
+    try { strolling = localStorage.getItem("home-stroller") === "1"; } catch { strolling = false; }
+    this.strollerBaby.group.visible = strolling && months < 12;
+    if (this.strollerBaby.group.visible) this.strollerBaby.tick(t);
+    if (strolling && this.shu.area !== "hospital") {
+      const p = this.shu.pos;
+      const fx = Math.sin(this.shu.char.root.rotation.y), fz = Math.cos(this.shu.char.root.rotation.y);
+      const target = new THREE.Vector3(p.x + fx * 0.62, 0, p.z + fz * 0.62);
+      const moved = target.distanceTo(this.strollerAt);
+      this.strollerAt.lerp(target, Math.min(1, dt * 3.2));
+      this.stroller.position.copy(this.strollerAt);
+      this.stroller.rotation.y = this.shu.char.root.rotation.y + Math.PI;
+      for (const w of this.strollerWheels) w.rotation.x += moved * dt * 14;
+    } else if (!strolling) {
+      this.strollerAt.set(4.7, 0, -1.5);
+      this.stroller.position.copy(this.strollerAt);
+      this.stroller.rotation.y = -0.4;
+    }
     // held in arms on discharge day (App sets the flag), not in the crib
     let held = false;
     try { held = localStorage.getItem("home-held-baby") === "1"; } catch { held = false; }
@@ -2548,7 +2656,7 @@ export class Actors {
       // Newborn in the crib, kicking / crying / laughing by personality.
       this.crib.visible = true;
       this.child.visible = false;
-      this.babyFigure.group.visible = !this.heldBaby.group.visible;
+      this.babyFigure.group.visible = !this.heldBaby.group.visible && !this.strollerBaby.group.visible;
       if (performance.now() > this.babyMoodUntil) this.babyFigure.setMood(pers.sleep > 0.7 ? "sleep" : pers.cry > 0.6 && Math.sin(t * 0.35) > 0.45 ? "cry" : null);
       this.babyFigure.tick(t * (0.8 + pers.kick * 0.5));
       return;

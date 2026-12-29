@@ -273,9 +273,9 @@ export function buildHospital(): HospitalPlace {
       put(crib, cyl(0.014, 0.014, 0.42, 6), mat("steel", "metal"), { at: [-0.3 + b * 0.15, 0.95, 0.27] });
     put(crib, rbox(0.78, 0.05, 0.05, 0.01), mat("steel", "metal"), { at: [0, 1.17, 0.27] });
     obstacles.push([x, -4.25, 0.92, 0.72]);
-    if (i !== 1) nurseryBabies.push(babyDoll(group, [x, 0.8, -4.2], 0, i % 2 ? "#a9cbd9" : "#e8a0a8", 0.92).group);
+    if (i !== 1) nurseryBabies.push(babyDoll(group, [x, 0.82, -4.25], PI / 2, i % 2 ? "#a9cbd9" : "#e8a0a8", 0.92).group);
   });
-  const ownBaby = babyDoll(group, [8.7, 0.8, -4.2], 0, "#e8a0a8", 0.95);
+  const ownBaby = babyDoll(group, [8.7, 0.82, -4.25], PI / 2, "#e8a0a8", 0.95);
   ownBaby.group.visible = false;
   sign(group, "嬰兒房", 1.1, [8.7, 1.9, -4.72], 0, "#fdeef0", "#a03a4a");
   person("nurse", 9.7, -3.1, -PI / 2, "talk");
@@ -290,7 +290,7 @@ export function buildHospital(): HospitalPlace {
   put(teachTable, rbox(1.7, 0.07, 0.7, 0.02), mat("oak", "satin"), { at: [0, 0.72, 0] });
   for (const [lx, lz] of [[-0.78, -0.28], [0.78, -0.28], [-0.78, 0.28], [0.78, 0.28]] as const)
     put(teachTable, cyl(0.03, 0.03, 0.72, 8), mat("walnut", "satin"), { at: [lx, 0.36, lz] });
-  babyDoll(group, [-2.85, 0.76, 3.75], 0, "#a9cbd9");
+  babyDoll(group, [-2.85, 0.76, 3.75], PI / 2, "#a9cbd9");
   put(teachTable, cyl(0.05, 0.06, 0.22, 10), paint("#f3d48a"), { at: [0.45, 0.87, 0] }); // milk bottle
   put(teachTable, rbox(0.4, 0.1, 0.32, 0.02), mat("porcelain"), { at: [0.05, 0.81, 0.05] }); // nappies
   obstacles.push([-2.5, 3.75, 1.85, 0.85]);
@@ -309,7 +309,7 @@ export function buildHospital(): HospitalPlace {
     obstacles.push([cx, 2.92, 1.65, 0.75]);
   };
   practiceTable(-4.25); practiceTable(-2.5); practiceTable(-0.75);
-  babyDoll(group, [-2.5, 0.74, 2.92], 0, "#f3d48a");
+  babyDoll(group, [-2.5, 0.74, 2.92], PI / 2, "#f3d48a");
   // other parents learning too (a pregnant mother's bump is part of her
   // own body, in her top's colour — see extras.ts)
   const classSeats: [number, number, boolean][] = [
@@ -321,8 +321,8 @@ export function buildHospital(): HospitalPlace {
     // back clear of the backrest, belly clear of the table
     person(pregnant ? "patient" : "shopper", x, z + 0.04, 0, "talk", 0.465, "sit");
   });
-  babyDoll(group, [-4.25, 0.74, 2.92], 0, "#9db59a", 0.9);
-  babyDoll(group, [-0.75, 0.74, 2.92], 0, "#b9a8d0", 0.9);
+  babyDoll(group, [-4.25, 0.74, 2.92], PI / 2, "#9db59a", 0.9);
+  babyDoll(group, [-0.75, 0.74, 2.92], PI / 2, "#b9a8d0", 0.9);
 
   /* ---- washroom: pregnancy test ---- */
   const sink = new THREE.Group(); sink.position.set(1.35, 0, 4.5); group.add(sink);
@@ -381,7 +381,7 @@ export function buildHospital(): HospitalPlace {
   for (const [lx, lz] of [[-0.32, -0.24], [0.32, -0.24], [-0.32, 0.24], [0.32, 0.24]] as const)
     put(wardCrib, cyl(0.028, 0.028, 0.3, 8), mat("steel", "metal"), { at: [lx, 0.15, lz] });
   obstacles.push([5.75, 1.75, 0.92, 0.76]);
-  const wardBaby = babyDoll(group, [5.75, 0.8, 1.8], 0, "#e8a0a8", 0.95);
+  const wardBaby = babyDoll(group, [5.75, 0.82, 1.75], PI / 2, "#e8a0a8", 0.95);
   wardBaby.group.visible = false;
   wardBaby.setMood("sleep");
   // companion sofa-bed where 小團 stays the night

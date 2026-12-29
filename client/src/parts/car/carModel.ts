@@ -55,12 +55,12 @@ function seat(parent: THREE.Object3D, x: number, z: number, withBelt = true): vo
 /** Child safety seat in the back, with harness straps. */
 export function childSeat(parent: THREE.Object3D, x: number, z: number): THREE.Group {
   const g = new THREE.Group(); g.position.set(x, 0, z); parent.add(g);
-  put(g, rbox(0.44, 0.16, 0.44, 0.05), paint("#7d9b76", 0.9), { at: [0, 0.6, 0] });
-  put(g, rbox(0.44, 0.58, 0.13, 0.05), paint("#7d9b76", 0.9), { at: [0, 0.92, -0.2], rot: [-0.16, 0, 0] });
-  put(g, rbox(0.3, 0.18, 0.1, 0.04), paint("#9db59a", 0.9), { at: [0, 1.24, -0.26], rot: [-0.16, 0, 0] });
+  put(g, rbox(0.44, 0.16, 0.44, 0.05), paint("#e8a0b4", 0.95), { at: [0, 0.6, 0] });
+  put(g, rbox(0.44, 0.58, 0.13, 0.05), paint("#e8a0b4", 0.95), { at: [0, 0.92, -0.2], rot: [-0.16, 0, 0] });
+  put(g, rbox(0.3, 0.18, 0.1, 0.04), paint("#f6c9d4", 0.95), { at: [0, 1.24, -0.26], rot: [-0.16, 0, 0] });
   for (const sd of [-1, 1]) {
     put(g, rbox(0.05, 0.42, 0.02, 0.008), beltMat, { at: [sd * 0.1, 0.94, -0.1], rot: [0.12, 0, sd * 0.18] });
-    put(g, rbox(0.09, 0.34, 0.3, 0.04), paint("#9db59a", 0.9), { at: [sd * 0.24, 0.82, -0.05] });
+    put(g, rbox(0.09, 0.34, 0.3, 0.04), paint("#f6c9d4", 0.95), { at: [sd * 0.24, 0.82, -0.05] });
   }
   put(g, rbox(0.09, 0.11, 0.03, 0.01), paint("#c94f4f", 0.5), { at: [0, 0.72, 0.02] });
   return g;
@@ -113,7 +113,19 @@ function carBody(shape: "sedan" | "suv" | "hatch" | "mini", color: string): THRE
   }
   // interior: dashboard, steering wheel, front seats, back bench
   put(g, rbox(w * 0.8, 0.16, 0.34, 0.05), paint("#4a423c", 0.85), { at: [0, bodyY + bodyH / 2 + 0.08, cabinZ + cabinLen * 0.4] });
-  put(g, torus(0.17, 0.025, 8, 22), beltMat, { at: [-w * 0.24, bodyY + bodyH / 2 + 0.22, cabinZ + cabinLen * 0.3], rot: [0.5, 0, 0] });
+  const wheelG = new THREE.Group(); wheelG.name = "mv-wheel";
+  wheelG.position.set(-w * 0.24, bodyY + bodyH / 2 + 0.22, cabinZ + cabinLen * 0.3);
+  wheelG.rotation.x = 0.5; g.add(wheelG);
+  put(wheelG, torus(0.17, 0.025, 8, 22), beltMat, {});
+  put(wheelG, rbox(0.3, 0.035, 0.03, 0.01), beltMat, {});
+  put(wheelG, sph(0.045, 10, 8), chromeMat, {});
+  for (const sd of [-1, 1]) {
+    const door = new THREE.Group(); door.name = sd < 0 ? "mv-door-l" : "mv-door-r";
+    door.position.set(sd * (w / 2 + 0.01), bodyY + 0.28, cabinZ + cabinLen * 0.38);
+    g.add(door);
+    put(door, rbox(0.035, bodyH * 0.92, cabinLen * 0.42, 0.02), body, { at: [0, 0, -cabinLen * 0.21] });
+    put(door, rbox(0.03, cabinH * 0.8, cabinLen * 0.36, 0.02), glassMat, { at: [0, bodyH * 0.62, -cabinLen * 0.21], shadow: false });
+  }
   seat(g, -w * 0.24, cabinZ + 0.32);
   seat(g, w * 0.24, cabinZ + 0.32);
   put(g, rbox(w * 0.78, 0.15, 0.52, 0.05), seatMat, { at: [0, 0.54, cabinZ - cabinLen * 0.32] });
