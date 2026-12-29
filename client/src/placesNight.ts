@@ -40,6 +40,7 @@ const EVENING: Record<PlaceId, Evening> = {
   island: { power: 0.5, least: 0.6 },
   carshop: { power: 0.9, least: 1.25 },
   garden: { power: 0.55, least: 0.7 },
+  upstairs: { power: 0.9, least: 1.25 },
   play: { power: 0.55, least: 0.6 },
 };
 const STEP = 4.4;

@@ -236,6 +236,12 @@ function openHomeView(
     if (!actors || !me) return anchor;
     const mate = me === actors.tuan ? actors.shu : actors.tuan;
     anchor.id = me.who;
+    const car = actors.vehicleFocus();
+    if (car) { // boarding / driving / parking: the camera follows the car
+      anchor.primary.copy(car);
+      anchor.companion.copy(car);
+      return anchor;
+    }
     anchor.primary.set(me.pos.x, height0(me), me.pos.z);
     if (paired > 0) anchor.primary.lerp(v2.set(mate.pos.x, height0(mate), mate.pos.z), 0.5 * paired * paired * (3 - 2 * paired));
     anchor.companion.copy(mate.pos);
@@ -251,6 +257,7 @@ function openHomeView(
     anchor: refreshAnchor,
     viewport: () => ({ width, height }),
     clampTarget: (t) => {
+      if (actors?.vehicleFocus()) return t; // the road runs past the area bounds
       const [x1, z1, x2, z2] = areaBounds();
       t.x = Math.min(x2 - 0.4, Math.max(x1 + 0.4, t.x));
       t.z = Math.min(z2 - 0.4, Math.max(z1 + 0.4, t.z));
@@ -1110,10 +1117,12 @@ function openHomeView(
       shell.standAll(home!.wallBase);
       shell.setObstacles(home!.obstacles);
       homeGroup.add(actors!.cat.char.root);
-      world3.add(actors!.tuan.char.root, actors!.shu.char.root, actors!.fan.char.root, actors!.baby, actors!.vehicle, actors!.yuesao, actors!.stroller);
+      world3.add(actors!.tuan.char.root, actors!.shu.char.root, actors!.fan.char.root, actors!.baby, actors!.vehicle, actors!.yuesao, actors!.stroller, actors!.tenants, actors!.road);
       stays(actors!.fan.char.root);
       stays(actors!.baby);
       stays(actors!.vehicle);
+      stays(actors!.tenants);
+      stays(actors!.road);
       visitors[0] = actors!.tuan.pos;
       visitors[1] = actors!.shu.pos;
       movers.push(actors!.tuan.pos, actors!.shu.pos, actors!.cat.pos, robot!.pos, visitor);
