@@ -555,10 +555,19 @@ export function App() {
     if (INSPECT_MODE || gamesCheckedRef.current || !syncData.data) return;
     gamesCheckedRef.current = true;
     const gamesMeta = syncData.data.meta.find((m) => m.key === "games");
+    const age = gamesMeta?.syncedAt ? Date.now() - gamesMeta.syncedAt : Infinity;
     const stale =
       syncData.data.deals.length === 0 ||
-      !gamesMeta?.syncedAt ||
-      Date.now() - gamesMeta.syncedAt > 12 * 60 * 60 * 1000;
+      age > 12 * 60 * 60 * 1000 ||
+      // A board carrying an unreleased title or missing discount
+      // deadlines refreshes on open (at most hourly) so the real
+      // Steam data replaces it without waiting half a day.
+      (age > 60 * 60 * 1000 &&
+        syncData.data.deals.some(
+          (deal) =>
+            !deal.discountExpiration ||
+            /Forza Horizon 6|FC\s*27|ACE COMBAT 8/i.test(deal.name),
+        ));
     if (stale) refreshGameDeals.mutate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncData.data]);
@@ -4682,6 +4691,9 @@ export function App() {
         body: (
           <>
             <Tabs label="種類" value={list.id} onChange={setWish} items={WISHES.map((w) => [w.id, w.label] as const)} />
+            <div className="mb-2">
+              <Tile wide label="冰箱（食物 · 日曆 · 菜譜）" onClick={() => openPanel("fridge")} />
+            </div>
             <div className="min-h-[170px]">
               <Picks>
                 {list.wishes.flatMap(([both, one]) => {

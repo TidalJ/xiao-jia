@@ -168,12 +168,13 @@ export class HouseCameraController {
   private current: CameraState | null = null;
   private followScale = 1;
   /** Portrait phones pull back: the narrow frame must still hold both
-      of them, the whole sofa, libie and the coffee table together.
+      of them, the whole sofa, libie, the coffee table and the kitchen
+      sink counter at the frame's edge together, none of it cropped.
       Landscape/desktop keeps the original distance. */
   private followDist(): number {
     const { width, height } = this.viewport();
     const aspect = width / Math.max(1, height);
-    const portrait = aspect < 0.8 ? 1.38 + (0.8 - aspect) * 0.75 : aspect < 1 ? 1.18 : 1;
+    const portrait = aspect >= 1 ? 1 : Math.min(2.15, 1.18 + (1 - aspect) * 1.8);
     return FOLLOW_DIST * this.followScale * portrait;
   }
   private followPitch = FOLLOW_PITCH_DEG;
@@ -355,7 +356,7 @@ export class HouseCameraController {
        its furniture fit the narrow width, not just the middle slice. */
     const { width, height } = this.viewport();
     const aspect = width / Math.max(1, height);
-    const pullBack = aspect >= 1 ? 1 : Math.min(1.55, Math.sqrt(1 / aspect));
+    const pullBack = aspect >= 1 ? 1 : Math.min(2, Math.pow(1 / aspect, 0.75));
     this.goal = {
       target: framing.target.clone(),
       yawDeg: framing.yawDeg,
