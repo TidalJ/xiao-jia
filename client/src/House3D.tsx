@@ -598,6 +598,13 @@ function openHomeView(
     document.documentElement.dataset.camera = JSON.stringify(readout);
     host.dataset.cameraMode = readout.mode;
     host.dataset.cameraFocus = readout.focus;
+    if (!host.dataset.driveViewBound) {
+      host.dataset.driveViewBound = "1";
+      window.addEventListener("drive-view", (e) => {
+        const v = (e as CustomEvent).detail as string;
+        rig.setDriveView(v === "inside");
+      });
+    }
     host.dataset.cameraFollowTarget = readout.followTarget;
   };
 
@@ -1173,7 +1180,7 @@ function openHomeView(
       shell.standAll(home!.wallBase);
       shell.setObstacles(home!.obstacles);
       homeGroup.add(actors!.cat.char.root);
-      world3.add(actors!.tuan.char.root, actors!.shu.char.root, actors!.fan.char.root, actors!.baby, actors!.vehicle, actors!.yuesao);
+      world3.add(actors!.tuan.char.root, actors!.shu.char.root, actors!.fan.char.root, actors!.baby, actors!.vehicle, actors!.yuesao, actors!.stroller);
       stays(actors!.fan.char.root);
       stays(actors!.baby);
       stays(actors!.vehicle);

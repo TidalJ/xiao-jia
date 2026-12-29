@@ -162,8 +162,8 @@ const SHORT: Record<string, string> = { 拔罐刮痧針灸: "拔罐針灸", 抓�
 const CLINIC_BREAK = new Set(["bed", "wait", "rest", "water", "wash", "read"]);
 
 /** What the button on a notice does. */
-type NoticeAct = "greet" | "laundry" | "heat" | "nap" | "snack" | "medicine";
-const NOTICE_ACT: Record<NoticeAct, string> = { greet: "回早安", laundry: "去晾", heat: "拿去吃", nap: "小睡", snack: "吃點東西", medicine: "喝茶吃藥" };
+type NoticeAct = "greet" | "laundry" | "heat" | "nap" | "snack" | "medicine" | "babyshop";
+const NOTICE_ACT: Record<NoticeAct, string> = { greet: "回早安", laundry: "去晾", heat: "拿去吃", nap: "小睡", snack: "吃點東西", medicine: "喝茶吃藥", babyshop: "去母嬰店買" };
 interface Notice {
   id: number;
   time: string;
@@ -694,7 +694,11 @@ export function App() {
   const [yuesao, setYuesao] = useKept<{ hiredId: string; interviewId: string; hiredAt: number; lastPaidDay: string }>(
     "home-yuesao", { hiredId: "", interviewId: "", hiredAt: 0, lastPaidDay: "" });
   const [yuesaoAsked, setYuesaoAsked] = useState<Record<string, number[]>>({});
+  const [babyName] = useKept<{ name: string }>("home-baby-name", { name: "小小团" });
   const [babyBond, setBabyBond] = useKept<{ bond: number; plays: number }>("home-baby-bond", { bond: 10, plays: 0 });
+  const [babySupplies, setBabySupplies] = useKept<{ nappy: number; formula: number; wipes: number; clothes: number }>(
+    "home-baby-supplies", { nappy: 12, formula: 8, wipes: 10, clothes: 6 });
+  const [driveView, setDriveView] = useState<"follow" | "inside">("follow");
   const [arrival, setArrival] = useState<"walk" | "vehicle" | "bus">(
     () => (readStored("home-arrival") as "walk" | "vehicle" | "bus" | null) ?? "walk");
   const [pendingDest, setPendingDest] = useState<PlaceId | null>(null);
@@ -1170,9 +1174,16 @@ export function App() {
   /** Baby things from the 母嬰店: paid from the wallet, brought home,
       kept with the baby and used when caring for them. */
   const buyBabyItem = (item: BabyItem) => {
-    if (babyItems.ids.includes(item.id)) { say(`${item.name}家裡已經有啦，寶寶在用`); return; }
+    const restock = item.id.includes("diaper") ? { nappy: 12 } : item.id.includes("wipes") ? { wipes: 10 }
+      : item.id.includes("formula") ? { formula: 8 } : item.category === "嬰兒衣服" ? { clothes: 4 } : null;
+    if (!restock && babyItems.ids.includes(item.id)) { say(`${item.name}家裡已經有啦，寶寶在用`); return; }
     if (!spend(item.price, item.name, "母嬰店", "小團小鼠")) return;
-    setBabyItems((o) => ({ ids: [...o.ids, item.id] }));
+    if (!babyItems.ids.includes(item.id)) setBabyItems((o) => ({ ids: [...o.ids, item.id] }));
+    if (restock) setBabySupplies((o) => {
+      const next = { ...o };
+      for (const k of Object.keys(restock) as (keyof typeof next)[]) next[k] += restock[k as keyof typeof restock] ?? 0;
+      return next;
+    });
     const step = PLACE_ACTS.babyshop.findIndex((a) => a.step === "pay");
     if (step >= 0) doThere("babyshop", step, true);
     say(`${item.name}買好了，裝袋帶回家。${item.use}`);
@@ -1463,7 +1474,7 @@ export function App() {
       if (hospitalSeq.current !== seq) return;
       goHome();
       say("抱寶寶到家啦！libie 在門口迎接，聞聞寶寶。坐月子可以招月嫂幫忙：在出門面板醫院區或狀態裡點月嫂面試，選人錄用");
-      savePhoto("shu", "couple", "抱寶寶出院回家", "家門口");
+      savePhoto("shu", "couple", "抱小小团出院回家", "家門口");
     }, 7500);
     // the baby stays in arms until put back in the crib (哄睡) — never just vanishes
   };
@@ -2297,6 +2308,11 @@ export function App() {
       const v = activeVehicle;
       if (!v) { say("還沒有車哦，先去車行買車，或者選走路、坐車"); setPendingDest(place); return; }
       const model = vehicleModel(v.modelId)!;
+      if (pregnancy.stage === "born" && model.kind !== "ebike" && !babyItems.ids.includes("baby-carseat")) {
+        say("車後座還沒有兒童安全座椅哦，先去母嬰店買一個裝好，小小团坐進去系好再開車", "babyshop");
+        setPendingDest(place);
+        return;
+      }
       if (model.kind === "ebike" && pregnancy.stage === "born") {
         say("電瓶車不載寶寶哦，寶寶要坐汽車或小電車的兒童座椅，換個交通方式吧");
         setPendingDest(place);
@@ -2325,8 +2341,13 @@ export function App() {
           }));
         } catch { /* ignore */ }
       }, 350);
+      window.setTimeout(() => say(pickLine("drive-board", [
+        "走到車邊，開車門上車，關門系安全帶",
+        "小團開駕駛門，小鼠坐副駕，安全帶扣好",
+        "上車坐穩，車門關好，準備出發",
+      ])), 900);
       say(pickLine("drive-out", [
-        `上車啦，安全帶扣好${pregnancy.stage === "born" && model.kind !== "ebike" ? "，寶寶坐兒童座椅" : ""}，${driveVerb(v)}去${placeName}，比走路快多啦`,
+        `上車啦，安全帶扣好${pregnancy.stage === "born" && model.kind !== "ebike" ? "，小小团坐兒童座椅系好" : ""}，${driveVerb(v)}去${placeName}，比走路快多啦`,
         `出發！${model.name}開起來，${placeName}很快就到`,
         `坐穩啦，${driveVerb(v)}去${placeName}，到了停好車再下車`,
       ]));
@@ -3371,11 +3392,17 @@ export function App() {
   };
   const babySection = () => {
     if (pregnancy.stage !== "born") return null;
-    const acts: [string, string][] = [["hug", "抱抱"], ["feed", "餵奶"], ["nappy", "換尿布"], ["sleep", "哄睡"], ["play", "逗笑"], ["bath", "洗澡"], ["song", "唱歌"], ["photo", "拍照"]];
+    const acts: [string, string][] = [["hug", "抱抱"], ["feed", "餵奶"], ["nappy", "換尿布"], ["sleep", "哄睡"], ["play", "逗笑"], ["bath", "洗澡"], ["song", "唱歌"], ["photo", "拍照"], ["stroll", "推車散步"]];
     return (
-      <section aria-label="和寶寶互動" className="mt-4">
-        <h3 className="text-base font-semibold">和寶寶互動</h3>
-        <p className="mt-1 text-sm text-dim">寶寶在家裡：白天在客廳嬰兒床，晚上在主臥。點寶寶也有圓按鈕。親密度 {babyBond.bond}，陪玩 {babyBond.plays} 次。</p>
+      <section aria-label="和小小团互動" className="mt-4">
+        <h3 className="text-base font-semibold">和{babyName.name}互動</h3>
+        <p className="mt-1 text-sm text-dim">小小团在家裡：白天在客廳嬰兒床，晚上在主臥。點寶寶也有圓按鈕。親密度 {babyBond.bond}，陪玩 {babyBond.plays} 次。</p>
+        <p className="mt-1 text-sm">用品庫存：尿布 {babySupplies.nappy} · 奶粉 {babySupplies.formula} · 濕巾 {babySupplies.wipes} · 寶寶衣服 {babySupplies.clothes}
+          {(babySupplies.nappy <= 3 || babySupplies.formula <= 3 || babySupplies.wipes <= 3 || babySupplies.clothes <= 3)
+            ? " —— 有用品快用完了！" : ""}</p>
+        <div className="mt-2">
+          <button type="button" className="press rounded-full bg-tile px-4 py-2 text-sm font-medium" onClick={() => { closePanel(); depart("babyshop", "walk"); }}>去母嬰店買寶寶用品</button>
+        </div>
         <div className="mt-2 flex flex-wrap gap-2">
           {acts.map(([id, label]) => (
             <button key={id} type="button" className="press rounded-full bg-tile px-4 py-2 text-sm font-medium" onClick={() => babyPlay(id)}>{label}</button>
@@ -3394,33 +3421,61 @@ export function App() {
     const heldFlag = (on: boolean) => { try { on ? localStorage.setItem("home-held-baby", "1") : localStorage.removeItem("home-held-baby"); } catch { /* ignore */ } };
     const spots = day ? { tuan: "sofa.tuan" as const, shu: "sofa.shu" as const } : { tuan: "bed.tuan" as const, shu: "bed.shu" as const };
     const lines: Record<string, [string[], string[], string]> = {
-      hug: [["寶寶，媽媽抱抱，貼著胸口最安心", "來，抱緊緊，寶寶身上奶香奶香的"], ["爸爸也抱一下，小小一團好軟", "托著頭托著屁股，這樣抱最穩"], "awake"],
-      feed: [["慢慢喝，喝完拍拍嗝", "餓了吧？媽媽餵你"], ["爸爸在旁邊看著，喝得好香", "小嘴巴一動一動的，好可愛"], "awake"],
-      nappy: [["換乾淨尿布，清清爽爽", "小屁股擦乾淨，舒服了"], ["爸爸遞尿布，媽媽手好巧", "換好了，不哭不鬧真乖"], "awake"],
+      hug: [["小小团，媽媽抱抱，貼著胸口最安心", "來，抱緊緊，寶寶身上奶香奶香的"], ["爸爸也抱一下，小小团小小一團好軟", "托著頭托著屁股，這樣抱最穩"], "awake"],
+      feed: [["慢慢喝，喝完拍拍嗝", "小小团餓了吧？媽媽餵你"], ["爸爸在旁邊看著，喝得好香", "小小团小嘴巴一動一動的，好可愛"], "awake"],
+      nappy: [["給小小团換乾淨尿布，清清爽爽", "小屁股擦乾淨，舒服了"], ["爸爸遞尿布，媽媽手好巧", "換好了，不哭不鬧真乖"], "awake"],
       sleep: [["噓，睡吧，媽媽在旁邊", "搖一搖，眼睛閉上了"], ["爸爸輕輕拍，睡得好香", "放回嬰兒床，蓋好小被子"], "sleep"],
-      play: [["逗逗你，笑一個給媽媽看", "小手揮揮，是不是認得媽媽"], ["爸爸做鬼臉，寶寶笑了", "咯咯笑出聲了，真好聽"], "awake"],
-      bath: [["水溫剛剛好，慢慢洗", "小腳丫踢水，好開心"], ["爸爸扶著，媽媽洗頭髮", "洗香香了，擦乾包好"], "awake"],
-      song: [["小星星，一閃一閃亮晶晶", "媽媽唱歌，寶寶聽得入神"], ["爸爸也哼兩句，跑調了", "聽著歌，眼睛慢慢眯起來"], "sleep"],
-      photo: [["看鏡頭，寶寶第一張全家福", "笑一個，這張要洗出來"], ["爸爸抱著，媽媽拍", "拍好了，存進相冊"], "awake"],
+      play: [["逗逗小小团，笑一個給媽媽看", "小小团小手揮揮，是不是認得媽媽"], ["爸爸做鬼臉，小小团笑了", "咯咯笑出聲了，真好聽"], "awake"],
+      bath: [["小小团，水溫剛剛好，慢慢洗", "小腳丫踢水，好開心"], ["爸爸扶著，媽媽洗頭髮", "洗香香了，擦乾包好"], "awake"],
+      song: [["小星星，一閃一閃亮晶晶", "媽媽唱歌，小小团聽得入神"], ["爸爸也哼兩句，跑調了", "聽著歌，眼睛慢慢眯起來"], "sleep"],
+      photo: [["看鏡頭，小小团第一張全家福", "笑一個，這張要洗出來"], ["爸爸抱著，媽媽拍", "拍好了，存進相冊"], "awake"],
+      stroll: [["小小团坐推車，媽媽推你散步看風景", "推車輪子轉轉，小小团揮揮手"], ["爸爸在旁邊走，推車好穩", "小小团看花看樹，眼睛亮亮的"], "awake"],
     };
     const entry = lines[kind] ?? lines.hug!;
     if (kind === "hug" || kind === "feed" || kind === "song" || kind === "photo") heldFlag(true);
-    if (kind === "sleep") heldFlag(false);
-    const shuAction = ({ hug: "holdBaby", feed: "holdBaby", nappy: "press", sleep: "holdBaby", play: "wave", bath: "washHands", song: "holdBaby", photo: "holdBaby" } as const)[kind as "hug"] ?? "holdBaby";
-    const tuanAction = ({ hug: "talk", feed: "talk", nappy: "carry", sleep: "talk", play: "cheer", bath: "carry", song: "talk", photo: "wave" } as const)[kind as "hug"] ?? "talk";
+    if (kind === "sleep") { heldFlag(false); try { localStorage.removeItem("home-stroller"); } catch { /* ignore */ } }
+    if (kind === "stroll") {
+      heldFlag(false);
+      try { localStorage.setItem("home-stroller", "1"); } catch { /* ignore */ }
+      window.setTimeout(() => setOwn((all) => ({ ...all,
+        shu: { label: "推小小团散步", scene: { spot: "entry.shu" as const, pose: "stand" as const, action: "push" as const }, seconds: 14 },
+        tuan: { label: "陪散步", scene: { spot: "entry.tuan" as const, pose: "stand" as const, action: "talk" as const }, seconds: 14 },
+      })), 3500);
+      window.setTimeout(() => setOwn((all) => ({ ...all,
+        shu: { label: "推回客廳", scene: { spot: "sofa.shu" as const, pose: "stand" as const, action: "push" as const }, seconds: 12 },
+        tuan: { label: "陪散步", scene: { spot: "sofa.tuan" as const, pose: "stand" as const, action: "talk" as const }, seconds: 12 },
+      })), 15000);
+    }
+    const shuAction = ({ hug: "holdBaby", feed: "holdBaby", nappy: "press", sleep: "holdBaby", play: "wave", bath: "washHands", song: "holdBaby", photo: "holdBaby", stroll: "push" } as const)[kind as "hug"] ?? "holdBaby";
+    const tuanAction = ({ hug: "talk", feed: "talk", nappy: "carry", sleep: "talk", play: "cheer", bath: "carry", song: "talk", photo: "wave", stroll: "talk" } as const)[kind as "hug"] ?? "talk";
     setOwn((all) => ({ ...all,
-      shu: { label: "陪寶寶", scene: { spot: spots.shu, pose: "stand" as const, action: shuAction }, seconds: 16 },
-      tuan: { label: "陪寶寶", scene: { spot: spots.tuan, pose: "stand" as const, action: tuanAction }, seconds: 16 },
+      shu: { label: "陪小小团", scene: { spot: spots.shu, pose: "stand" as const, action: shuAction }, seconds: 16 },
+      tuan: { label: "陪小小团", scene: { spot: spots.tuan, pose: "stand" as const, action: tuanAction }, seconds: 16 },
     }));
-    if (kind === "photo") window.setTimeout(() => { playShutter(); savePhoto("shu", "couple", "寶寶全家福", "家裡客廳"); }, 2600);
+    if (kind === "photo") window.setTimeout(() => { playShutter(); savePhoto("shu", "couple", "小小团全家福", "家裡客廳"); }, 2600);
     mood(entry[2]);
     if (kind === "play" || kind === "hug") window.setTimeout(() => playBabyCoo(0.5), 2500);
     if (kind === "song") showSpeech("小鼠", "小星星，一閃一閃亮晶晶，滿天都是小星星", 1.25, "#b34f68", "affection", 0.9);
     else showSpeech("小鼠", pickLine(`baby-${kind}-shu`, entry[0]), 1.25, "#b34f68", "affection");
     window.setTimeout(() => showSpeech("小團", pickLine(`baby-${kind}-tuan`, entry[1]), 0.85, "#2c5f6e", "affection"), 4200);
+    const use: Partial<typeof babySupplies> = kind === "nappy" ? { nappy: 1, wipes: 1 }
+      : kind === "feed" ? { formula: 1 } : kind === "bath" ? { wipes: 1, clothes: 1 } : {};
+    if (Object.keys(use).length) {
+      const next = { ...babySupplies };
+      for (const k of Object.keys(use) as (keyof typeof next)[]) next[k] = Math.max(0, next[k] - (use[k] ?? 0));
+      setBabySupplies(next);
+      const NAMES = { nappy: "尿布", formula: "奶粉", wipes: "濕巾", clothes: "寶寶衣服" } as const;
+      const low = (Object.keys(use) as (keyof typeof next)[]).filter((k) => next[k] <= 3);
+      if (low.length) {
+        const what = low.map((k) => `${NAMES[k]}剩 ${next[k]}`).join("、");
+        window.setTimeout(() => say(`寶寶用品快用完了：${what}，去母嬰店補貨吧`, "babyshop"), 6000);
+        const hired = yuesaoById(yuesao.hiredId);
+        if (hired) window.setTimeout(() => showSpeech(`月嫂${hired.name}`, `提醒一下，${what}，記得去母嬰店買哦`, 1.02, "#41603b", "calm"), 9000);
+      }
+    }
     setBabyBond((b) => ({ bond: Math.min(100, b.bond + 2), plays: b.plays + 1 }));
     bump({ mood: 3 });
-    say(`陪寶寶玩了一會，親密度 ${Math.min(100, babyBond.bond + 2)}`);
+    say(`陪小小团玩了一會，親密度 ${Math.min(100, babyBond.bond + 2)}`);
   };
   const RUN: Record<DeedId, (t?: TapTarget) => void> = {
     sofaOne: () => goAlone(controlWho, "sofa"), sofa: () => choose("sofa"),
@@ -3465,7 +3520,7 @@ export function App() {
     hug: couple("hug"), holdHands: couple("holdHands"), talk: couple("talk"), highFive: couple("highFive"), photo: takePicture, call: callHome, goHome,
     pet: care("pet"), comb: care("brush"), wand: care("wand"), feed: care("feed"), scoop: care("scoop"), come: care("come"), tunnel: care("tunnel"), scratch: care("scratch"), knead: care("knead"),
     babyHug: () => babyPlay("hug"), babyFeed: () => babyPlay("feed"), babyNappy: () => babyPlay("nappy"), babySleep: () => babyPlay("sleep"),
-    babyPlay: () => babyPlay("play"), babyBath: () => babyPlay("bath"), babySong: () => babyPlay("song"), babyPhoto: () => babyPlay("photo"),
+    babyPlay: () => babyPlay("play"), babyBath: () => babyPlay("bath"), babySong: () => babyPlay("song"), babyPhoto: () => babyPlay("photo"), babyStroll: () => babyPlay("stroll"),
     chat: (t) => { if (t?.kind === "visitor") { setNpcId(t.id); openPanel("npc"); } },
     treat: (t) => { if (t?.kind === "visitor") goTcm(0, Math.max(0, TCM_PATIENTS.findIndex((p) => patientId(p.name) === t.id))); closePanel(); },
     nurse: () => doThere("clinic", 0),
@@ -3652,6 +3707,7 @@ export function App() {
     else if (n.act === "laundry") { closePanel(); if (laundry === "done") hangClothes(); }
     else if (n.act === "heat") { closePanel(); if (microwave === "done") takeFood(); }
     else if (n.act === "medicine") takeMedicine();
+    else if (n.act === "babyshop") { closePanel(); depart("babyshop", "walk"); }
     else if (n.act) RUN[n.act]();
   };
 
@@ -5967,6 +6023,17 @@ export function App() {
           onGone={() => setBubble(null)}
           choices={bubble.uses.map((use) => ({ ...faceOf(use), onClick: () => run(use, bubble.target) }))}
         />
+      )}
+      {arrival === "vehicle" && (
+        <div className="absolute right-3 top-36 z-20 flex gap-1.5">
+          {(["follow", "inside"] as const).map((v) => (
+            <button key={v} type="button" aria-pressed={driveView === v}
+              className={`press min-h-11 rounded-full px-3 text-[13px] font-bold ${driveView === v ? "bg-sage text-white" : "glass text-ink"}`}
+              onClick={() => { setDriveView(v); try { window.dispatchEvent(new CustomEvent("drive-view", { detail: v })); } catch { /* ignore */ } }}>
+              {v === "follow" ? "跟車視角" : "車內視角"}
+            </button>
+          ))}
+        </div>
       )}
       {notice && !phoneReaction && (
         <NoticeLine
