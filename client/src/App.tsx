@@ -63,6 +63,10 @@ import {
   type BasketItem, type Chickens, type Plot,
 } from "./garden";
 import { YUESAO_CANDIDATES, YUESAO_QUESTIONS, interviewIntro, yuesaoById, type YuesaoCandidate } from "./yuesao";
+import {
+  RENTAL_ROOMS, RENT_PERIOD_MS, TENANT_QUESTIONS, applicantsFor, freshRental, rentDateText, tenantById,
+  type RentalState, type TenantCandidate,
+} from "./rental";
 
 /* Calendar / recipes / game-deals panels are not first screen: their
    code loads on first open, off the critical path, instead of being
@@ -142,7 +146,7 @@ type PanelId =
   | "dish" | "cook" | "drink" | "snack" | "fridge" | "microwave" | "tv" | "pc" | "roundSofa"
   | "wellness" | "soak" | "fitness" | "groom" | "toilet" | "shower" | "clothes" | "wardrobe" | "laundry"
   | "sweep" | "vacuum" | "libie" | "npc" | "patient" | "deals" | "web"
-  | "market" | "gym" | "calendar" | "recipes" | "sale" | "wallet";
+  | "market" | "gym" | "calendar" | "recipes" | "sale" | "wallet" | "rental";
 /** Sheets that list other sheets. */
 const MENUS: readonly PanelId[] = ["do", "rooms", "more", "status", "notices", "console"];
 void MENUS;
@@ -321,7 +325,7 @@ const pickLine = (key: string, pool: string[]): string => {
   lastLinePick.set(key, i);
   return pool[i]!;
 };
-const PLACE_TINT: Record<PlaceId, Tint> = { it: "home", clinic: "body", tcm: "body", market: "food", pool: "wash", gym: "love", travel: "wash", play: "cat", clothing: "love", jewelry: "love", estate: "home", hospital: "body", babyshop: "love", mountain: "home", onsen: "wash", oldtown: "food", city: "home", farm: "food", island: "wash", carshop: "home", garden: "home" };
+const PLACE_TINT: Record<PlaceId, Tint> = { it: "home", clinic: "body", tcm: "body", market: "food", pool: "wash", gym: "love", travel: "wash", play: "cat", clothing: "love", jewelry: "love", estate: "home", hospital: "body", babyshop: "love", mountain: "home", onsen: "wash", oldtown: "food", city: "home", farm: "food", island: "wash", carshop: "home", garden: "home", upstairs: "home" };
 /** The clinic's patients the Chinese doctor knows, as the people one can tap there. */
 const patientId = (name: string): string | undefined =>
   NPC_CONTACTS.find((c) => c.id.startsWith("npc-clinic-") && c.name.endsWith(name))?.id;
@@ -672,6 +676,8 @@ export function App() {
     return Number.isFinite(kept) ? kept : 320;
   });
   useEffect(() => store("home-money", String(money)), [money]);
+  const moneyRef = useRef(money);
+  moneyRef.current = money;
   /* Wallet ledger: every income/expense with date, item, place, who. */
   const [ledger, setLedger] = useKept<{ entries: LedgerEntry[] }>("home-wallet-ledger", { entries: [] });
   const recordLedger = (amount: number, label: string, place: string, who: string, balanceAfter: number) => {
@@ -717,6 +723,12 @@ export function App() {
   const [yuesao, setYuesao] = useKept<{ hiredId: string; interviewId: string; hiredAt: number; lastPaidDay: string }>(
     "home-yuesao", { hiredId: "", interviewId: "", hiredAt: 0, lastPaidDay: "" });
   const [yuesaoAsked, setYuesaoAsked] = useState<Record<string, number[]>>({});
+  /* 二樓出租層: five rooms, applicants, interviews, leases, rent every
+     two weeks into the wallet. Kept on this phone like the 月嫂. */
+  const [rental, setRental] = useKept<RentalState>("home-rental", freshRental());
+  const [tenantAsked, setTenantAsked] = useState<Record<string, number[]>>({});
+  const rentalRef = useRef(rental);
+  rentalRef.current = rental;
   const [babyName] = useKept<{ name: string }>("home-baby-name", { name: "小小团" });
   const [babyBond, setBabyBond] = useKept<{ bond: number; plays: number }>("home-baby-bond", { bond: 10, plays: 0 });
   const [babySupplies, setBabySupplies] = useKept<{ nappy: number; formula: number; wipes: number; clothes: number }>(
@@ -1586,6 +1598,116 @@ export function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [yuesao.hiredId]);
+  /* ---- 二樓出租: list, interview, sign, rent every two weeks ---- */
+  const tenantSays = (c: TenantCandidate, text: string) =>
+    showSpeech(c.name, text, c.build === "shu" ? 1.18 : 0.88, "#41603b", "calm", 0.98);
+  const setRoom = (idx: number, patch: Partial<RentalState["rooms"][number]>) =>
+    setRental((r) => ({ ...r, rooms: r.rooms.map((room, i) => (i === idx ? { ...room, ...patch } : room)) }));
+  const listRoom = (idx: number) => {
+    unlockAudio();
+    const room = RENTAL_ROOMS[idx]!;
+    setRental((r) => ({
+      ...r,
+      rooms: r.rooms.map((x, i) => (i === idx
+        ? { ...x, status: "listed" as const, tenantId: "", listSeed: x.listSeed + 1 } : x)),
+    }));
+    say(`二樓${room.name}發布出租啦：${room.detail}。租金 $${room.rent}/兩星期，押金 $${room.rent}。外樓梯獨立出入口，家具齊全，申請人馬上就來`);
+  };
+  const unlistRoom = (idx: number) => {
+    setRoom(idx, { status: "empty" });
+    if (rental.interviewRoom === idx) setRental((r) => ({ ...r, interviewRoom: -1, interviewId: "" }));
+    say(`二樓${RENTAL_ROOMS[idx]!.name}先不租了，空著隨時可以再發布`);
+  };
+  const startTenantInterview = (idx: number, c: TenantCandidate) => {
+    unlockAudio();
+    setRental((r) => ({ ...r, interviewRoom: idx, interviewId: c.id }));
+    if (out) goHome();
+    const room = RENTAL_ROOMS[idx]!;
+    say(`${c.name}來家裡面試二樓${room.name}啦：${c.age} 歲，${c.job}，週收入 $${c.income}，${c.personality}。${c.habits}。小團小鼠坐在客廳提問，聽完再決定簽不簽`);
+    window.setTimeout(() => tenantSays(c, `小團小鼠你們好，我是${c.name}，做${c.job}。二樓${room.name}我很喜歡，外樓梯獨立出入口太方便了。`), 2600);
+  };
+  const askTenant = (c: TenantCandidate, qi: number) => {
+    unlockAudio();
+    setTenantAsked((m) => ({ ...m, [c.id]: [...new Set([...(m[c.id] ?? []), qi])] }));
+    if (qi % 2 === 0) shuSays(TENANT_QUESTIONS[qi]!); else tuanSays(TENANT_QUESTIONS[qi]!);
+    window.setTimeout(() => tenantSays(c, c.answers[qi]!), 3200);
+  };
+  const endTenantInterview = () => {
+    const c = tenantById(rental.interviewId);
+    setRental((r) => ({ ...r, interviewRoom: -1, interviewId: "" }));
+    if (c) say(`${c.name}面試結束先回去啦，想好了再簽約，或者看看其他申請人`);
+  };
+  const signLease = (idx: number, c: TenantCandidate) => {
+    unlockAudio();
+    const room = RENTAL_ROOMS[idx]!;
+    const now = Date.now();
+    const total = room.rent * 2; // first two weeks + bond
+    const before = moneyRef.current;
+    const balance = Math.round((before + total) * 10) / 10;
+    moneyRef.current = balance;
+    setMoney(balance);
+    recordLedger(room.rent, `二樓${room.name}租金（首兩星期，租客${c.name}）`, "二樓出租層", "小團小鼠", Math.round((before + room.rent) * 10) / 10);
+    recordLedger(room.rent, `二樓${room.name}押金（租客${c.name}，退租退還）`, "二樓出租層", "小團小鼠", balance);
+    setRental((r) => ({
+      interviewRoom: -1, interviewId: "",
+      rooms: r.rooms.map((x, i) => (i === idx
+        ? { ...x, status: "occupied" as const, tenantId: c.id, signedAt: now, nextRentAt: now + RENT_PERIOD_MS } : x)),
+    }));
+    say(`簽約啦！${c.name}搬進二樓${room.name}：首兩星期租金 $${room.rent} 加押金 $${room.rent} 進錢包，餘額 ${moneyText(balance)}。下次收租 ${rentDateText(now + RENT_PERIOD_MS)}，每兩星期一次。${c.name}從外樓梯上樓，開始二樓生活啦`);
+    window.setTimeout(() => tenantSays(c, pickLine(`tenant-in-${c.id}`, [
+      "謝謝小團小鼠！房間家具齊全，我今晚就搬進來，租金每兩星期準時轉。",
+      "簽好啦！外樓梯進出好方便，我會把共用廚房浴室收拾乾淨的。",
+    ])), 2800);
+    bump({ mood: 10 });
+  };
+  const collectRent = (idx: number, auto = false): boolean => {
+    const state = rentalRef.current.rooms[idx];
+    const room = RENTAL_ROOMS[idx]!;
+    const c = tenantById(state?.tenantId);
+    if (!state || state.status !== "occupied" || !c) return false;
+    if (Date.now() < state.nextRentAt) {
+      if (!auto) say(`二樓${room.name}下次收租是 ${rentDateText(state.nextRentAt)}，每兩星期一次，還沒到哦`);
+      return false;
+    }
+    let periods = 0;
+    let next = state.nextRentAt;
+    while (next <= Date.now() && periods < 6) { next += RENT_PERIOD_MS; periods += 1; }
+    const amount = room.rent * periods;
+    const balance = Math.round((moneyRef.current + amount) * 10) / 10;
+    moneyRef.current = balance; // several rooms due in one sweep accumulate
+    setMoney(balance);
+    recordLedger(amount, `二樓${room.name}租金（租客${c.name}，${periods} 期）`, "二樓出租層", "小團小鼠", balance);
+    setRoom(idx, { nextRentAt: next });
+    say(`收租啦：二樓${room.name}租客${c.name}交了 $${amount}（${periods} 期，每兩星期一期），進錢包餘額 ${moneyText(balance)}。下次收租 ${rentDateText(next)}`);
+    window.setTimeout(() => tenantSays(c, pickLine(`tenant-rent-${c.id}`, c.lines)), 2400);
+    return true;
+  };
+  const endLease = (idx: number) => {
+    unlockAudio();
+    const room = RENTAL_ROOMS[idx]!;
+    const c = tenantById(rental.rooms[idx]?.tenantId);
+    if (!c) return;
+    const balance = Math.round((moneyRef.current - room.rent) * 10) / 10;
+    moneyRef.current = balance;
+    setMoney(balance);
+    recordLedger(-room.rent, `二樓${room.name}退租退押金（租客${c.name}）`, "二樓出租層", "小團小鼠", balance);
+    setRoom(idx, { status: "empty", tenantId: "", signedAt: 0, nextRentAt: 0 });
+    say(`${c.name}退租啦，押金 $${room.rent} 退還，錢包餘額 ${moneyText(balance)}。二樓${room.name}空出來了，收拾乾淨隨時可以再發布出租`);
+    window.setTimeout(() => tenantSays(c, "謝謝小團小鼠這段時間的照顧，二樓住得很舒服。我搬走啦，房間收拾乾淨了。"), 2400);
+  };
+  /* Rent lands by itself every two weeks: checked on open and while
+     the home is open, each payment into the wallet with a ledger line. */
+  useEffect(() => {
+    const check = () => {
+      rentalRef.current.rooms.forEach((room, idx) => {
+        if (room.status === "occupied" && Date.now() >= room.nextRentAt) collectRent(idx, true);
+      });
+    };
+    const first = window.setTimeout(check, 3500);
+    const timer = window.setInterval(check, 60_000);
+    return () => { window.clearTimeout(first); window.clearInterval(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /** Care for the baby: how they care changes with age, and each care
       session the baby grows a month (real days grow the baby too).
       小鼠小團 themselves never change or grow older. */
@@ -2353,9 +2475,67 @@ export function App() {
   };
   /** Leave for a place by the chosen transport. Driving shows the
       vehicle arriving and parking with both seated; the bus too. */
+  /** One full drive, seen end to end: walk to the vehicle, doors open,
+      sit down, seatbelts on (baby in the child seat), drive past trees,
+      lamps and houses with follow/inside views, park, get out. */
+  const driveTrip = (
+    shape: string, color: string, kind: string,
+    from: [number, number], to: [number, number], arrive: () => void, destName: string,
+  ) => {
+    const baby = pregnancy.stage === "born";
+    const bus = shape === "bus";
+    setDriving(true);
+    setDriveView("follow");
+    try { window.dispatchEvent(new CustomEvent("drive-view", { detail: "follow" })); } catch { /* ignore */ }
+    unlockAudio();
+    playDrive(kind as Parameters<typeof playDrive>[0]);
+    closePanel();
+    try {
+      window.dispatchEvent(new CustomEvent("drive-depart", {
+        detail: { shape, color, baby, at: from },
+      }));
+    } catch { /* ignore */ }
+    const boardMs = bus ? 4800 : 2600;
+    say(bus
+      ? `巴士來啦，停在路邊，車門打開，小團小鼠上車${baby ? "，小鼠抱著小小团" : ""}，坐好系安全帶`
+      : pickLine("drive-board", [
+        "走到車邊，小團開駕駛門，小鼠開副駕門，準備上車",
+        "兩個人走到車邊，車門打開，上車坐穩",
+      ]));
+    window.setTimeout(() => say(bus
+      ? "坐穩啦，巴士開動，靠窗看路上風景"
+      : `上車啦，關門系安全帶${baby ? "，小小团坐後座兒童安全座椅，卡扣扣緊" : ""}，小團握方向盤出發去${destName}`), boardMs + 700);
+    window.setTimeout(() => say(pickLine("drive-road", [
+      "路上風景一排排過去：樹、路燈、房子，方向盤輕輕轉彎",
+      "車開得穩穩的，路邊花草和房子往後退，快到了",
+    ])), boardMs + 3200);
+    const switchMs = bus ? 10900 : 8700;
+    window.setTimeout(() => {
+      arrive();
+      try {
+        window.dispatchEvent(new CustomEvent("drive-arrive", {
+          detail: { shape, color, baby, at: to },
+        }));
+      } catch { /* ignore */ }
+      say(`到${destName}啦，停好車，車門打開，下車${baby ? "，抱小小团下車" : ""}`);
+    }, switchMs);
+    window.setTimeout(() => {
+      setDriving(false);
+      setDriveView("follow");
+      try { window.dispatchEvent(new CustomEvent("drive-view", { detail: "follow" })); } catch { /* ignore */ }
+    }, switchMs + 7200);
+  };
+  const carSpotHere = (): [number, number] => {
+    if (out && doing?.kind === "outing") {
+      const [ox, oz] = PLACE_ORIGIN[doing.place];
+      return [ox + 5.6, oz + 5.4];
+    }
+    return [4.6, 14.6];
+  };
   const depart = (place: PlaceId, transport: "walk" | "vehicle" | "bus", dest?: Destination) => {
     setPendingDest(null);
     setTravelPicker(false);
+    if (driving) { say("正在開車路上呢，到了再選下一個地方"); return; }
     const placeName = dest?.place ?? OUTINGS.find((o) => o.id === place)?.at ?? "外面";
     if (transport === "vehicle") {
       const v = activeVehicle;
@@ -2383,52 +2563,18 @@ export function App() {
       }));
       setArrival("vehicle");
       store("home-arrival", "vehicle");
-      setDriving(true);
-      window.setTimeout(() => { setDriving(false); setDriveView("follow");
-        try { window.dispatchEvent(new CustomEvent("drive-view", { detail: "follow" })); } catch { /* ignore */ } }, 5200);
-      unlockAudio();
-      playDrive(model.kind);
-      goOut(place, dest);
       const [ox, oz] = PLACE_ORIGIN[place];
-      window.setTimeout(() => {
-        try {
-          window.dispatchEvent(new CustomEvent("drive-arrive", {
-            detail: { shape: model.shape, color: v.color, baby: pregnancy.stage === "born", at: [ox + 5.6, oz + 5.4] },
-          }));
-        } catch { /* ignore */ }
-      }, 350);
-      window.setTimeout(() => say(pickLine("drive-board", [
-        "走到車邊，開車門上車，關門系安全帶",
-        "小團開駕駛門，小鼠坐副駕，安全帶扣好",
-        "上車坐穩，車門關好，準備出發",
-      ])), 900);
-      say(pickLine("drive-out", [
-        `上車啦，安全帶扣好${pregnancy.stage === "born" && model.kind !== "ebike" ? "，小小团坐兒童座椅系好" : ""}，${driveVerb(v)}去${placeName}，比走路快多啦`,
-        `出發！${model.name}開起來，${placeName}很快就到`,
-        `坐穩啦，${driveVerb(v)}去${placeName}，到了停好車再下車`,
-      ]));
+      driveTrip(model.shape, v.color, model.kind, carSpotHere(), [ox + 5.6, oz + 5.4],
+        () => goOut(place, dest), placeName);
       return;
     }
     if (transport === "bus") {
       if (!spend(6, `坐車去${placeName}車費`, "巴士站", "小團小鼠")) return;
       setArrival("bus");
       store("home-arrival", "bus");
-      unlockAudio();
-      playDrive("bus");
-      goOut(place, dest);
       const [ox, oz] = PLACE_ORIGIN[place];
-      window.setTimeout(() => {
-        try {
-          window.dispatchEvent(new CustomEvent("drive-arrive", {
-            detail: { shape: "bus", color: "#7fb3b0", baby: false, at: [ox + 5.6, oz + 5.4] },
-          }));
-        } catch { /* ignore */ }
-      }, 350);
-      say(pickLine("bus-out", [
-        `坐巴士去${placeName}，靠窗坐看風景，車費 $6`,
-        `巴士來啦，上車坐好，去${placeName}`,
-        `坐車去${placeName}，不用走路，輕輕鬆鬆`,
-      ]));
+      driveTrip("bus", "#7fb3b0", "bus", carSpotHere(), [ox + 5.6, oz + 5.4],
+        () => goOut(place, dest), placeName);
       return;
     }
     setArrival("walk");
@@ -2777,6 +2923,9 @@ export function App() {
       say(activeVehicle
         ? `到車行啦：${vehicleName(activeVehicle)}車牌 ${activeVehicle.plate}，${energyLabel(activeVehicle)} ${Math.round(activeVehicle.energy)}%，清潔 ${Math.round(activeVehicle.clean)}%，可以加油充電洗車，也可以再看新車`
         : "到車行啦：轎車、SUV、掀背車、小電車、電瓶車都有，挑一輛買回家停家門口");
+    } else if (place === "upstairs") {
+      const occ = rentalRef.current.rooms.filter((r) => r.status === "occupied").length;
+      say(`上外樓梯到二樓出租層啦：五間房、兩間衛浴、客廳、廚房、洗衣區，獨立出入口${occ > 0 ? `，${occ} 間已租出，租客在二樓生活` : "，還沒有租客，去發布出租吧"}`);
     } else if (place === "garden") {
       const ready = gardenState.plots.filter((p) => plotStage(p) >= 5).length;
       say(`到後花園啦：菜畦、花圃、雞舍${ready > 0 ? `，有 ${ready} 畦成熟可以親手摘` : ""}${chickens.count > 0 ? `，${chickens.count} 隻雞在園子走動` : ""}，libie 在花邊玩`);
@@ -2798,7 +2947,7 @@ export function App() {
       }
     }
     if (place === "market" || place === "gym") openPanel(place);
-    else if (place === "estate" || place === "hospital" || place === "clothing" || place === "jewelry" || place === "tcm" || place === "babyshop" || place === "carshop" || place === "garden" || isDestination(place)) openPanel("outing");
+    else if (place === "estate" || place === "hospital" || place === "clothing" || place === "jewelry" || place === "tcm" || place === "babyshop" || place === "carshop" || place === "garden" || place === "upstairs" || isDestination(place)) openPanel("outing");
     else closePanel();
   };
   /** On a working day each of them is somewhere else, so there is no one thing to name. */
@@ -2870,32 +3019,28 @@ export function App() {
   };
   const goHome = () => {
     closePanel();
-    if (arrival === "vehicle" && activeVehicle) {
+    if (driving) { say("正在開車路上呢，到了再回家"); return; }
+    const babyLine = pregnancy.stage === "born"
+      ? (yuesao.hiredId
+        ? `小小团在家裡，月嫂${yuesaoById(yuesao.hiredId)?.name ?? ""}照看著，在嬰兒床睡得香香的`
+        : "小小团在客廳嬰兒床裡睡得香香的，一直都在家等你們")
+      : "";
+    const arriveHome = () => {
+      if (workday) { goActivity("sofa", "今天先回家，窩在沙發休息"); }
+      else begin(null);
+      if (babyLine) window.setTimeout(() => say(`回到家啦，libie 在門口迎接。${babyLine}`), 7600);
+    };
+    if (arrival === "vehicle" && activeVehicle && out) {
       const model = vehicleModel(activeVehicle.modelId)!;
-      setDriving(true);
-      window.setTimeout(() => { setDriving(false); setDriveView("follow");
-        try { window.dispatchEvent(new CustomEvent("drive-view", { detail: "follow" })); } catch { /* ignore */ } }, 5200);
-      unlockAudio();
-      playDrive(model.kind);
-      say(pickLine("drive-home", [
-        `${driveVerb(activeVehicle)}回家，停在家門口車位，下車進屋`,
-        `開車回家啦，${model.name}停好，安全到家`,
-        `坐穩回家，到了停好車，libie 在門口等`,
-      ]));
-      window.setTimeout(() => {
-        try {
-          window.dispatchEvent(new CustomEvent("drive-arrive", {
-            detail: { shape: model.shape, color: activeVehicle.color, baby: pregnancy.stage === "born", at: [4.6, 14.6] },
-          }));
-        } catch { /* ignore */ }
-      }, 350);
-    } else if (arrival === "bus") {
-      say(pickLine("bus-home", ["坐巴士回家，靠窗看夕陽", "巴士到站，下車走幾步就到家"]));
+      driveTrip(model.shape, activeVehicle.color, model.kind, carSpotHere(), [4.6, 14.6], arriveHome, "家");
+      return;
     }
-    // During working hours home means a break: the timetable would send them straight back.
-    if (workday) return goActivity("sofa", "今天先回家，窩在沙發休息");
-    begin(null);
-    say("回到家啦");
+    if (arrival === "bus" && out) {
+      driveTrip("bus", "#7fb3b0", "bus", carSpotHere(), [4.6, 14.6], arriveHome, "家");
+      return;
+    }
+    arriveHome();
+    say(babyLine ? `回到家啦。${babyLine}` : "回到家啦");
   };
   const marketGo = (step: number) => {
     closePanel();
@@ -4143,6 +4288,122 @@ export function App() {
       </Section>
     );
   };
+  /* 二樓出租層: list a room, interview applicants at home, sign,
+     collect rent every two weeks, end a lease and list again. */
+  const rentalSection = () => {
+    const occupied = rental.rooms.filter((r) => r.status === "occupied").length;
+    const fortnightIncome = rental.rooms.reduce((sum, r, i) =>
+      sum + (r.status === "occupied" ? RENTAL_ROOMS[i]!.rent : 0), 0);
+    return (
+      <Section title="二樓出租層 · 外樓梯獨立出入口">
+        <p className="mb-2 text-sm text-dim">
+          二樓有 5 房、2 衛浴、1 客廳、1 廚房和洗衣區，家具齊全。租客從外置樓梯獨立出入口上下樓，不經過一樓主人家。
+          發布出租後申請人來申請，請來家裡面試，小團小鼠提問選人，簽約後租客搬入二樓生活，租金每兩星期收一次進錢包。
+          {occupied > 0 ? ` 現在 ${occupied} 間已租出，每兩星期租金收入 $${fortnightIncome}。` : ""}
+        </p>
+        <div className="mb-2 flex flex-wrap gap-2">
+          <button type="button" aria-label="上外樓梯去二樓出租層看看"
+            onClick={() => { closePanel(); goOut("upstairs"); }}
+            className="min-h-11 rounded-full bg-sage px-4 text-sm font-bold text-white">上二樓看看</button>
+          <button type="button" aria-label="打開錢包看租金賬本"
+            onClick={() => openPanel("wallet")}
+            className="min-h-11 rounded-full bg-tile px-4 text-sm font-semibold">錢包賬本</button>
+        </div>
+        <div className="grid gap-2">
+          {RENTAL_ROOMS.map((room, idx) => {
+            const state = rental.rooms[idx]!;
+            const tenant = tenantById(state.tenantId);
+            const applicants = applicantsFor(rental, idx);
+            const interviewing = rental.interviewRoom === idx ? tenantById(rental.interviewId) : null;
+            const rentDue = state.status === "occupied" && Date.now() >= state.nextRentAt;
+            return (
+              <div key={room.id} className="rounded-2xl bg-tile px-3 py-2.5">
+                <span className="block text-sm font-semibold">
+                  二樓{room.name} · ${room.rent}/兩星期
+                  {state.status === "occupied" && tenant ? ` · 已租給${tenant.name}` : state.status === "listed" ? " · 出租中，接受申請" : " · 空房"}
+                </span>
+                <span className="block text-[13px] text-dim">{room.detail}。押金 ${room.rent}，共用客廳、廚房、衛浴和洗衣區。</span>
+                {state.status === "empty" && (
+                  <button type="button" aria-label={`發布出租二樓${room.name}，租金每兩星期 ${room.rent} 元`}
+                    onClick={() => listRoom(idx)}
+                    className="mt-1.5 min-h-11 w-full rounded-full bg-sage px-2 text-sm font-semibold text-white">發布出租</button>
+                )}
+                {state.status === "listed" && (
+                  <>
+                    <p className="mt-1.5 text-[13px] font-semibold text-sage-deep">申請人（{applicants.length} 位），請來家裡面試再選：</p>
+                    <div className="mt-1 grid gap-1.5">
+                      {applicants.map((c) => {
+                        const isInterviewing = interviewing?.id === c.id;
+                        const asked = tenantAsked[c.id] ?? [];
+                        return (
+                          <div key={c.id} className="rounded-xl bg-white px-3 py-2">
+                            <span className="block text-sm font-semibold">
+                              {c.name} · {c.age} 歲 · {c.job} · 週收入 ${c.income}
+                            </span>
+                            <span className="block text-[13px] text-dim">{c.personality}。{c.habits}</span>
+                            {!isInterviewing ? (
+                              <button type="button" aria-label={`請${c.name}來家裡面試二樓${room.name}`}
+                                onClick={() => startTenantInterview(idx, c)}
+                                className="mt-1.5 min-h-11 w-full rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">請他來面試</button>
+                            ) : (
+                              <>
+                                <p className="mt-1.5 text-[13px] font-semibold text-sage-deep">{c.name}在客廳面試中，小團小鼠提問：</p>
+                                <div className="mt-1 grid gap-1.5">
+                                  {TENANT_QUESTIONS.map((q, qi) => (
+                                    <button key={q} type="button" aria-label={`問${c.name}：${q}`}
+                                      onClick={() => askTenant(c, qi)}
+                                      className={`min-h-11 rounded-full px-3 text-left text-sm ${asked.includes(qi) ? "bg-sage-soft text-sage-deep" : "bg-tile"}`}>
+                                      {asked.includes(qi) ? "✓ " : ""}{q}
+                                    </button>
+                                  ))}
+                                </div>
+                                <div className="mt-1.5 flex gap-1.5">
+                                  <button type="button" aria-label={`和${c.name}簽租約，二樓${room.name}租金每兩星期 ${room.rent} 元`}
+                                    onClick={() => signLease(idx, c)}
+                                    className="min-h-11 flex-1 rounded-full bg-[#a03a4a] px-2 text-sm font-bold text-white">簽租約 · {c.name}搬入</button>
+                                  <button type="button" aria-label={`結束${c.name}的面試，再看看其他申請人`}
+                                    onClick={endTenantInterview}
+                                    className="min-h-11 flex-1 rounded-full bg-tile px-2 text-sm font-semibold">再看看其他人</button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <button type="button" aria-label={`取消出租二樓${room.name}`}
+                      onClick={() => unlistRoom(idx)}
+                      className="mt-1.5 min-h-11 w-full rounded-full bg-white px-2 text-sm font-semibold">先不租了</button>
+                  </>
+                )}
+                {state.status === "occupied" && tenant && (
+                  <>
+                    <p className="mt-1 text-[13px]">
+                      租客{tenant.name}（{tenant.job}）住在二樓{room.name}，{rentDateText(state.signedAt)}簽約。
+                      {rentDue ? "租金到期啦，可以收租。" : `下次收租 ${rentDateText(state.nextRentAt)}，每兩星期一次，自動進錢包。`}
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      <button type="button" aria-label={`收二樓${room.name}租金 ${room.rent} 元`}
+                        onClick={() => collectRent(idx)}
+                        className={`min-h-11 flex-1 rounded-full px-2 text-sm font-bold ${rentDue ? "bg-sage text-white" : "bg-white"}`}>
+                        {rentDue ? `收租 $${room.rent}` : `下次收租 ${rentDateText(state.nextRentAt)}`}
+                      </button>
+                      <button type="button" aria-label={`聽租客${tenant.name}說說二樓生活`}
+                        onClick={() => tenantSays(tenant, pickLine(`tenant-life-${tenant.id}`, tenant.lines))}
+                        className="min-h-11 flex-1 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">聽{tenant.name}說說</button>
+                      <button type="button" aria-label={`租客${tenant.name}退租，退還押金，${room.name}空出再出租`}
+                        onClick={() => endLease(idx)}
+                        className="min-h-11 flex-1 rounded-full bg-coral-soft px-2 text-sm font-semibold text-coral">退租換人</button>
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </Section>
+    );
+  };
   const babyshopSection = () => {
     const daily = dailyBabyNewArrivals();
     return (
@@ -4802,7 +5063,7 @@ export function App() {
           <Picks>
             {OUTINGS.map((o) => (
               <Pick key={o.id} icon={PLACE_ICON[o.label] ?? "door"} label={o.label}
-                sub={o.id === "travel" ? "選目的地" : o.id === "carshop" ? (activeVehicle ? vehicleName(activeVehicle) : "買車") : o.id === "garden" ? "種菜養雞" : undefined}
+                sub={o.id === "travel" ? "選目的地" : o.id === "carshop" ? (activeVehicle ? vehicleName(activeVehicle) : "買車") : o.id === "garden" ? "種菜養雞" : o.id === "upstairs" ? "5房出租" : undefined}
                 tint={PLACE_TINT[o.id]}
                 on={out && doing?.kind === "outing" && doing.place === o.id}
                 onClick={() => o.id === "travel" ? setTravelPicker((v) => !v) : goOut(o.id)} />
@@ -4850,11 +5111,19 @@ export function App() {
           {suppliesSection()}
           {estateSection()}
           {hospitalSection()}
+          {out && doing?.kind === "outing" && doing.place === "upstairs" && rentalSection()}
           {yuesaoSection()}{babySection()}
           {babyshopSection()}
           {out && doing?.kind === "outing" && doing.place === "tcm" && tcmSection()}
         </>
       ),
+    }),
+
+    rental: () => ({
+      title: "二樓出租",
+      note: `錢包 ${moneyText(money)} · 租金每兩星期收一次`,
+      tall: true,
+      body: <>{rentalSection()}</>,
     }),
 
     status: () => ({
@@ -4918,6 +5187,7 @@ export function App() {
         ["健身", () => openPanel("fitness")],
         ["圓沙發", () => openPanel("roundSofa")],
         ["待售", () => openPanel("sale")],
+        ["二樓出租", () => openPanel("rental")],
         ["錢包", () => openPanel("wallet")],
         ["通知", () => openPanel("notices")],
         ["控制台", () => openPanel("console")],
