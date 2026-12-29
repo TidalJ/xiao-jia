@@ -1745,6 +1745,12 @@ export class Actors {
   private readonly babyFigure: BabyFigure;
   /** The baby in 小鼠's arms (discharge day, held properly). */
   private readonly heldBaby: BabyFigure;
+  private readonly babyTag: THREE.Sprite;
+  /** Crib -> lift -> arms -> lower -> crib: the baby moves continuously, never teleports. */
+  private heldPhase: "crib" | "lift" | "arms" | "lower" | "toStroller" | "stroller" | "fromStroller" = "crib";
+  private heldT = 0;
+  private readonly heldFromPos = new THREE.Vector3();
+  private readonly heldFromQuat = new THREE.Quaternion();
   /** The 月嫂: interviewing in the living room, or hired and looking
       after 小鼠 and the baby around the home. */
   readonly yuesao = new THREE.Group();
@@ -1852,15 +1858,15 @@ export class Actors {
     this.babyFigure.group.rotation.y = Math.PI / 2;
     this.babyFigure.group.scale.setScalar(0.9);
     this.crib.add(this.babyFigure.group);
-    const babyTag = nameplate("小小团", "tuan");
-    babyTag.position.set(0, 1.42, 0);
-    babyTag.scale.set(0.46, 0.19, 1);
-    this.crib.add(babyTag);
+    this.babyTag = nameplate("小小团", "tuan");
+    this.babyTag.position.set(0, 1.42, 0);
+    this.babyTag.scale.set(0.6, 0.25, 1); // big and clear over the crib; hidden while held, so it never covers the buttons
+    this.crib.add(this.babyTag);
     // the same baby held in 小鼠's arms, head supported, close to her chest
     this.heldBaby = buildBaby({ blanket: "#e8a0a8", seed: 7 });
-    this.heldBaby.group.scale.setScalar(0.78);
-    this.heldBaby.group.position.set(0.02, 0.9, 0.24);
-    this.heldBaby.group.rotation.set(-0.15, Math.PI / 2, 0.42);
+    this.heldBaby.group.scale.setScalar(0.72);
+    this.heldBaby.group.position.set(0, 0.74, 0.3);
+    this.heldBaby.group.rotation.set(-0.38, Math.PI / 2, 0.3);
     this.heldBaby.group.visible = false;
     this.shu.char.root.add(this.heldBaby.group);
     /* The growing child, built once at unit height and scaled/posed by
@@ -2619,7 +2625,7 @@ export class Actors {
     const dayHome = hourNow >= 7 && hourNow < 22;
     // at home the baby is where the family is: living room by day, crib at night — never vanished
     if (atHospital) { this.baby.position.set(1300 + 8.7, 0.18, -4.25); this.baby.rotation.y = 0; }
-    else if (dayHome) { this.baby.position.set(3.4, 0, -3.1); this.baby.rotation.y = 0.5; }
+    else if (dayHome) { this.baby.position.set(1.6, 0, -2.0); this.baby.rotation.y = 0.35; } // west of the sofa, out of the middle of the rug but in frame
     else { this.baby.position.set(-14.2, 0, -2.1); this.baby.rotation.y = 0; }
     this.babyT += dt;
     const pers = personalityById(v.personality);
@@ -2643,14 +2649,78 @@ export class Actors {
       this.stroller.rotation.y = this.shu.char.root.rotation.y + Math.PI;
       for (const w of this.strollerWheels) w.rotation.x += moved * dt * 14;
     } else if (!strolling) {
-      this.strollerAt.set(4.7, 0, -1.5);
+      this.strollerAt.lerp(new THREE.Vector3(4.55, 0, -0.45), Math.min(1, dt * 2));
       this.stroller.position.copy(this.strollerAt);
       this.stroller.rotation.y = -0.4;
     }
-    // held in arms on discharge day (App sets the flag), not in the crib
+    // Held in arms (App sets the flag after sending 小鼠 to the crib):
+    // the lift only starts once she is actually beside the crib, the
+    // baby arcs out of the crib into her arms, is cradled diagonal
+    // across her chest or lap with the face out, transfers into the
+    // stroller and back the same way, and is lowered into the crib
+    // only once she has carried her back beside it. One continuous
+    // movement throughout — never a teleport, never floating at her
+    // shoulder, never flying across the room to meet her.
     let held = false;
     try { held = localStorage.getItem("home-held-baby") === "1"; } catch { held = false; }
-    this.heldBaby.group.visible = held && months < 6;
+    const wantHeld = held && months < 6;
+    const wantStroll = strolling && months < 12;
+    const root = this.shu.char.root;
+    const seatedNow = this.shu.seated || ["sit", "lounge", "tuck"].includes(this.shu.char.pose);
+    const armsLocal = new THREE.Vector3(0, seatedNow ? 0.62 : 0.74, seatedNow ? 0.34 : 0.3);
+    const armsQuatLocal = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.38, Math.PI / 2, 0.3));
+    const worldOf = (g: THREE.Group) => {
+      g.updateWorldMatrix(true, false);
+      return { pos: g.getWorldPosition(new THREE.Vector3()), quat: g.getWorldQuaternion(new THREE.Quaternion()) };
+    };
+    const cribW = worldOf(this.babyFigure.group);
+    const nearCrib = Math.hypot(root.position.x - cribW.pos.x, root.position.z - cribW.pos.z) < 1.05;
+    const capture = () => {
+      const w = worldOf(this.heldBaby.group);
+      this.heldFromPos.copy(w.pos); this.heldFromQuat.copy(w.quat); this.heldT = 0;
+    };
+    if (wantHeld && this.heldPhase === "crib" && (nearCrib || this.shu.area === "hospital")) {
+      if (this.shu.area === "hospital") this.heldPhase = "arms";
+      else { this.heldFromPos.copy(cribW.pos); this.heldFromQuat.copy(cribW.quat); this.heldT = 0; this.heldPhase = "lift"; }
+    }
+    if (this.heldPhase === "arms" && wantStroll) { capture(); this.heldPhase = "toStroller"; }
+    if (this.heldPhase === "stroller" && !wantStroll) {
+      const w = worldOf(this.strollerBaby.group);
+      this.heldFromPos.copy(w.pos); this.heldFromQuat.copy(w.quat); this.heldT = 0;
+      this.heldPhase = "fromStroller";
+    }
+    if (!wantHeld && this.heldPhase === "lift") { capture(); this.heldPhase = "lower"; }
+    if (!wantHeld && this.heldPhase === "arms" && nearCrib) { capture(); this.heldPhase = "lower"; }
+    if (["lift", "lower", "toStroller", "fromStroller"].includes(this.heldPhase)) {
+      this.heldT = Math.min(1, this.heldT + dt / 1.5);
+      const k = this.heldT * this.heldT * (3 - 2 * this.heldT);
+      root.updateWorldMatrix(true, false);
+      const rootQuat = root.getWorldQuaternion(new THREE.Quaternion());
+      const armsPos = root.localToWorld(armsLocal.clone());
+      const armsQuat = rootQuat.clone().multiply(armsQuatLocal);
+      const strollW = worldOf(this.strollerBaby.group);
+      const to = this.heldPhase === "lift" || this.heldPhase === "fromStroller" ? { pos: armsPos, quat: armsQuat }
+        : this.heldPhase === "toStroller" ? strollW : cribW;
+      const worldPos = this.heldFromPos.clone().lerp(to.pos, k);
+      worldPos.y += Math.sin(k * Math.PI) * 0.16; // lifted over the crib rail
+      const worldQuat = this.heldFromQuat.clone().slerp(to.quat, k);
+      this.heldBaby.group.position.copy(root.worldToLocal(worldPos.clone()));
+      this.heldBaby.group.quaternion.copy(rootQuat.clone().invert().multiply(worldQuat));
+      if (this.heldT >= 1) {
+        this.heldPhase = this.heldPhase === "lift" || this.heldPhase === "fromStroller" ? "arms"
+          : this.heldPhase === "toStroller" ? "stroller" : "crib";
+      }
+    } else if (this.heldPhase === "arms") {
+      const blend = Math.min(1, dt * 4);
+      this.heldBaby.group.position.lerp(armsLocal, blend);
+      this.heldBaby.group.quaternion.slerp(armsQuatLocal, blend);
+    }
+    this.heldBaby.group.visible = !["crib", "stroller"].includes(this.heldPhase);
+    this.strollerBaby.group.visible = this.heldPhase === "stroller";
+    this.babyTag.visible = this.heldPhase === "crib";
+    try {
+      if (localStorage.getItem("home-baby-phase") !== this.heldPhase) localStorage.setItem("home-baby-phase", this.heldPhase);
+    } catch { /* ignore */ }
     if (this.heldBaby.group.visible) this.heldBaby.tick(t);
     if (months < 3) {
       // Newborn in the crib, kicking / crying / laughing by personality.

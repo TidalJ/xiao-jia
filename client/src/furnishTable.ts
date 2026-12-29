@@ -181,8 +181,11 @@ export const PLACES: readonly Place[] = [
   { id: "side-table", room: "livingRoom", make: K.buildSideTable, x: 0.88, z: -2.62, round: true },
   { id: "side-table-lamp", room: "livingRoom", make: K.buildTableLamp, x: 0.88, z: -2.62, y: 0.46 },
   { id: "armchair", room: "livingRoom", make: () => K.buildArmchair("cream"), x: 3.7, z: -1.8, ry: 2.75, label: "單人沙發", sit: { seat: "lounge" } },
-  { id: "foot-basin-tuan", room: "livingRoom", make: K.buildFootBasin, x: 1.62, z: -2.6, label: "泡腳盆", loose: true, shade: false },
-  { id: "foot-basin-shu", room: "livingRoom", make: K.buildFootBasin, x: 2.26, z: -2.5, label: "泡腳盆", loose: true, shade: false },
+  /* Parked at the rug's south-east edge beside the crib, in plain view
+     in portrait — not behind the sofa, not in the middle of the rug.
+     They still slide to the feet for a soak (furnish.ts park/soak). */
+  { id: "foot-basin-tuan", room: "livingRoom", make: K.buildFootBasin, x: 2.3, z: -1.95, label: "泡腳盆", loose: true, shade: false },
+  { id: "foot-basin-shu", room: "livingRoom", make: K.buildFootBasin, x: 2.95, z: -1.7, label: "泡腳盆", loose: true, shade: false },
   { id: "floor-lamp", room: "livingRoom", make: K.buildFloorLamp, x: 0.8, z: -6.62, label: "落地燈", shade: LAMP, round: true },
   { id: "bookshelf", room: "livingRoom", make: K.buildBookshelf, x: 5.72, z: -2.55, ry: WEST, label: "客廳書架" },
   { id: "rug-reading", room: "livingRoom", make: () => K.buildRugRound(1.45, "sage"), x: -2.75, z: -6.95 },

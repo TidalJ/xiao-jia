@@ -50,6 +50,8 @@ export const HOME_PEOPLE_SPOTS = [
   "catPlay", // on the floor cushions in the leisure room, libie between them
   "catFeed", "catScoop",
   "entry", // inside the front door
+  "crib", // beside the baby's crib in the living room by day
+  "cribNight", // beside the crib by the master bed at night
 ] as const;
 export type HomePlace = (typeof HOME_PEOPLE_SPOTS)[number];
 
