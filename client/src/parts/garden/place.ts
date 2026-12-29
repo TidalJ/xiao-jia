@@ -85,7 +85,9 @@ function plantMesh(cropId: string, stage: number): THREE.Group {
 
 function chickenMesh(i: number): THREE.Group {
   const g = new THREE.Group();
-  const body = paint(i % 3 === 0 ? "#c98a6a" : i % 3 === 1 ? "#fdf6ec" : "#e8cf8a", 0.95);
+  const chick = i >= 3; // the little ones trail after the hens
+  if (chick) g.scale.setScalar(0.55);
+  const body = paint(chick ? "#f7d774" : i % 3 === 0 ? "#c98a6a" : i % 3 === 1 ? "#fdf6ec" : "#e8cf8a", 0.95);
   put(g, sph(0.21, 14, 11), body, { at: [0, 0.3, 0], scale: [1.15, 0.95, 0.9] });
   put(g, sph(0.13, 12, 10), body, { at: [0.2, 0.48, 0] });
   put(g, cyl(0.005, 0.045, 0.13, 8), paint("#e8a541", 0.7), { at: [0.35, 0.46, 0], rot: [0, 0, -PI / 2] });

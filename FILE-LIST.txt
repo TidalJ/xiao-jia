@@ -5,16 +5,17 @@
      497  bunfig.toml
      361  client/build.mjs
     4399  client/index.html
-  342176  client/src/App.tsx
-   87442  client/src/HomeUI.tsx
-   74826  client/src/House3D.tsx
-   31014  client/src/SyncPanels.tsx
-   50948  client/src/WeChat.tsx
+  345403  client/src/App.tsx
+   88531  client/src/HomeUI.tsx
+   73364  client/src/House3D.tsx
+   31284  client/src/SyncPanels.tsx
+   50999  client/src/WeChat.tsx
   139920  client/src/actors.ts
      935  client/src/api.ts
     7715  client/src/babyshop.ts
     6269  client/src/buttonIcons.ts
-   28658  client/src/camera.ts
+   28711  client/src/camera.ts
+   11120  client/src/capture.ts
    19663  client/src/catActor.ts
    20556  client/src/clearing.ts
     4895  client/src/estate.ts
@@ -24,7 +25,7 @@
     9812  client/src/furnishMoves.ts
    35490  client/src/furnishTable.ts
     8056  client/src/furnishWalls.ts
-    5120  client/src/garden.ts
+    6269  client/src/garden.ts
     6817  client/src/gestures.ts
      223  client/src/globals.d.ts
    50916  client/src/homeState.ts
@@ -94,7 +95,7 @@
    55884  client/src/parts/estate/place.ts
    20055  client/src/parts/estate/styles.ts
    42105  client/src/parts/garden/ground.ts
-   17425  client/src/parts/garden/place.ts
+   17547  client/src/parts/garden/place.ts
    47464  client/src/parts/garden/plants.ts
    22098  client/src/parts/gym/dumbbells.ts
    34032  client/src/parts/gym/extras.ts
@@ -233,7 +234,7 @@
    13713  client/src/placesGym.ts
    11653  client/src/placesJoin.ts
     2204  client/src/placesKit.ts
-   13608  client/src/placesLive.ts
+   13734  client/src/placesLive.ts
    33053  client/src/placesMarket.ts
     3066  client/src/placesNight.ts
     2744  client/src/placesOffice.ts
@@ -255,7 +256,7 @@
    13357  client/src/shellMesh.ts
    53102  client/src/social.ts
    27605  client/src/sound.ts
-   13577  client/src/stage.ts
+   13671  client/src/stage.ts
    12200  client/src/surfaces.ts
    25702  client/src/taps.ts
    20972  client/src/tcm.ts

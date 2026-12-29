@@ -65,7 +65,7 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
   const { inspect } = opts;
   const phone = Math.min(window.innerWidth, window.innerHeight) < 700;
   const renderer = new THREE.WebGLRenderer({
-    antialias: true, alpha: false, stencil: false, powerPreference: "high-performance", preserveDrawingBuffer: inspect,
+    antialias: !inspect, alpha: false, stencil: false, powerPreference: "high-performance", preserveDrawingBuffer: inspect,
   });
   const dpr = window.devicePixelRatio || 1;
   const cap = (r: number) => Math.min(dpr, r);
@@ -108,7 +108,7 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
     pmrem.dispose();
     scene.environment = env.texture;
   };
-  reflect();
+  if (!inspect) reflect(); // one static frame needs no room reflections; PMREM is slow on software GL
   // after the phone took the graphics memory away three uploads models and pictures again, but not what was only drawn there
   el.addEventListener("webglcontextrestored", reflect);
 

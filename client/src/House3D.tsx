@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import { Actors, CatActor, PersonActor, World, type AreaId } from "./actors";
+import {
+  INSPECT_MODE, isAnimationPaused, markAuditReady, setAnimationPaused, subscribeAnimationPaused,
+} from "./capture";
 import { Clearing, cuts, melts, roomRects, stays, type Block, type ClearView, type Seen } from "./clearing";
 import {
   fitBox, FOLLOW_DIST, FOLLOW_FOV, FOLLOW_PITCH_DEG, HouseCameraController, type CameraFocus, type CameraFraming, type CameraReadout, type FollowAnchor,
@@ -33,85 +36,11 @@ export type { OutfitId } from "./parts/characters/types";
 /* what the interface understands.                                      */
 /* ------------------------------------------------------------------ */
 
-/* Inspect mode: screenshot / capture tools get one small static frame
-   and window.__READY__ = true instead of a running animation loop, so
-   they can wait for the marker and capture immediately. It turns on
-   automatically in a capture environment — an automated browser
-   (navigator.webdriver), a headless user agent, a flag the capture
-   harness injected on window, or an explicit ?inspect=1 (also
-   capture/screenshot/audit/probe) parameter — not only via the
-   parameter. ?inspect=0 opts back out. Normal browsing is untouched:
-   full resolution, every item, every interaction. */
-function detectInspectMode(): { inspect: boolean; reason: string } {
-  if (typeof window === "undefined") return { inspect: false, reason: "none" };
-  const params = new URLSearchParams(window.location.search);
-  const hashParams = new URLSearchParams(window.location.hash.replace(/^#\??/, ""));
-  const param = (name: string) => params.get(name) ?? hashParams.get(name);
-  if (param("inspect") === "0" || param("capture") === "0") {
-    return { inspect: false, reason: "opt-out" };
-  }
-  for (const name of ["inspect", "capture", "screenshot", "audit", "probe"]) {
-    const value = param(name);
-    if (value === "1" || value === "true" || value === "yes" || value === "") {
-      return { inspect: true, reason: `param:${name}` };
-    }
-  }
-  const flags = window as unknown as Record<string, unknown>;
-  for (const name of [
-    "__CAPTURE__", "__SCREENSHOT__", "__INSPECT__", "__AUDIT__",
-    "__PLAYWRIGHT__", "__PUPPETEER__", "_phantom", "callPhantom",
-  ]) {
-    if (flags[name]) return { inspect: true, reason: `flag:${name}` };
-  }
-  if (typeof navigator !== "undefined" && navigator.webdriver) {
-    return { inspect: true, reason: "webdriver" };
-  }
-  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
-  if (/HeadlessChrome|Headless|Playwright|Puppeteer|PhantomJS|Selenium|WebDriver/i.test(ua)) {
-    return { inspect: true, reason: "headless-ua" };
-  }
-  return { inspect: false, reason: "none" };
-}
-
-const inspectDetection = detectInspectMode();
-export const INSPECT_MODE = inspectDetection.inspect;
-export const INSPECT_REASON = inspectDetection.reason;
-
-if (INSPECT_MODE && typeof document !== "undefined") {
-  // Freeze CSS motion too, so the captured frame is fully static:
-  // no animation at all (not merely paused mid-pose), no transitions.
-  document.documentElement.dataset.inspectMode = INSPECT_REASON;
-  const style = document.createElement("style");
-  style.textContent =
-    "*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}";
-  document.head.appendChild(style);
-}
-
-function markInspectReady(detail = "") {
-  const w = window as unknown as {
-    __READY__?: boolean;
-    __INSPECT_MODE__?: boolean;
-    __READY_LOGGED__?: boolean;
-    __INSPECT_READY_AT__?: number;
-  };
-  w.__READY__ = true;
-  w.__INSPECT_MODE__ = true;
-  // Declare the stable first frame as early as it exists: a DOM marker
-  // and an event alongside the window flag, so capture tools can stop
-  // waiting the moment the static frame is on screen.
-  if (w.__INSPECT_READY_AT__ === undefined) {
-    w.__INSPECT_READY_AT__ = performance.now();
-  }
-  document.documentElement.dataset.ready = "true";
-  window.dispatchEvent(new CustomEvent("inspect-ready"));
-  if (!w.__READY_LOGGED__) {
-    w.__READY_LOGGED__ = true;
-    // One verifiable line for the capture tool's console log.
-    console.info(
-      `[inspect] ready reason=${INSPECT_REASON}${detail ? ` ${detail}` : ""} frame=single __READY__=true`,
-    );
-  }
-}
+/* Capture mode lives in capture.ts: inspect detection (params, flags,
+   webdriver, headless UA, software WebGL), the runtime pause a capture
+   tool can trigger, and the audit-ready markers. Re-exported here so
+   the interface keeps importing them from the 3D view. */
+export { INSPECT_MODE, INSPECT_REASON } from "./capture";
 
 export type Focus3D = CameraFocus;
 export type VacuumMode = "docked" | "cleaning" | "paused" | "manual";
@@ -595,9 +524,10 @@ function openHomeView(
     publishedAt = nowMs;
     const readout = rig.readout(nowMs);
     (window as unknown as { __HOME_CAMERA__?: CameraReadout }).__HOME_CAMERA__ = readout;
-    document.documentElement.dataset.camera = JSON.stringify(readout);
-    host.dataset.cameraMode = readout.mode;
-    host.dataset.cameraFocus = readout.focus;
+    const cameraJson = JSON.stringify(readout);
+    if (document.documentElement.dataset.camera !== cameraJson) document.documentElement.dataset.camera = cameraJson;
+    if (host.dataset.cameraMode !== readout.mode) host.dataset.cameraMode = readout.mode;
+    if (host.dataset.cameraFocus !== readout.focus) host.dataset.cameraFocus = readout.focus;
     if (!host.dataset.driveViewBound) {
       host.dataset.driveViewBound = "1";
       window.addEventListener("drive-view", (e) => {
@@ -605,7 +535,7 @@ function openHomeView(
         rig.setDriveView(v === "inside");
       });
     }
-    host.dataset.cameraFollowTarget = readout.followTarget;
+    if (host.dataset.cameraFollowTarget !== readout.followTarget) host.dataset.cameraFollowTarget = readout.followTarget;
   };
 
   /* ---- names ---- */
@@ -992,7 +922,7 @@ function openHomeView(
   };
   const detach = attachGestures(canvas, rig, {
     tap: onTap,
-    change: () => { if (INSPECT_MODE) redraw(); },
+    change: () => { if (INSPECT_MODE || isAnimationPaused()) redraw(); },
     end: () => {
       // close in on part of the house and it becomes the free view: taps mean things again
       if (rig.mode === "whole" && rig.zoom > 2) rig.enterFree();
@@ -1204,7 +1134,11 @@ function openHomeView(
     () => {
       // shaders for everything, hidden things included, so the first use of a thing does not stall
       if (place && !place.prepare() && !INSPECT_MODE) return false;
-      warmUp(stage.renderer, world3, camera);
+      // Capture mode draws one static frame: compiling shaders for
+      // everything hidden only delays that frame (software WebGL in
+      // audit browsers made this the 180s timeout). The first draw
+      // compiles just what is visible.
+      if (!INSPECT_MODE) warmUp(stage.renderer, world3, camera);
       ready = true;
       markStage("decor-complete");
       return true;
@@ -1226,8 +1160,7 @@ function openHomeView(
       shell.extras.visible = false;
       void stage.renderer.compileAsync(shell.extras, camera, world3).then(() => { shell.extras.visible = true; }, () => { shell.extras.visible = true; });
       stage.ready();
-      (window as unknown as { __READY__?: boolean }).__READY__ = true;
-      document.documentElement.dataset.ready = "true";
+      markAuditReady("home-ready");
       logPerfSummary("home-ready");
       quietFrom = performance.now() + 5000;
       return true;
@@ -1254,8 +1187,9 @@ function openHomeView(
   let lastAt = 0;
   let restedAt = 0;
   let onScreen = true;
-  let held = false;
   let frames = 0;
+  /** The audit-ready signal went out with the first shown frame. */
+  let readySignalled = false;
   /** How long each loading step took, for the check tools. */
   const stepMs: number[] = [];
   const frame = (nowMs: number): void => {
@@ -1282,6 +1216,18 @@ function openHomeView(
     if (!ready) return; // no pictures behind the veil: all the time goes into building
     move(dt);
     draw(dt, nowMs);
+    if (shown && !readySignalled) {
+      readySignalled = true;
+      markAuditReady("first-frame");
+    }
+    if (isAnimationPaused() && shown) {
+      // A pause asked for while loading lands here: this frame is the
+      // still one, and the loop stops until a resume.
+      cancelAnimationFrame(raf);
+      raf = 0;
+      markAuditReady(`paused canvas=${canvas.width}x${canvas.height}`);
+      return;
+    }
     if (veiled !== "no" || steps.length > 2) return; // the last two steps are the clothes, which take their time
     const next = prepareAhead(inset > 0); // a place they will probably go to
     if (next) {
@@ -1291,7 +1237,9 @@ function openHomeView(
     }
   };
   const run = (): void => {
-    const want = onScreen && !document.hidden && !INSPECT_MODE && !held;
+    // Paused still builds while loading (!ready): the pause lands on
+    // the first shown frame instead of deadlocking the loader.
+    const want = onScreen && !document.hidden && !INSPECT_MODE && (!isAnimationPaused() || !ready);
     if (want && !raf) {
       const now = performance.now();
       // away for a while: everyone is simply where they belong by now
@@ -1321,7 +1269,7 @@ function openHomeView(
       showArea(wantedArea());
       snapCamera = true;
       draw(0.016, performance.now());
-      markInspectReady(`canvas=${canvas.width}x${canvas.height}`);
+      markAuditReady(`canvas=${canvas.width}x${canvas.height}`);
     });
   };
 
@@ -1335,7 +1283,7 @@ function openHomeView(
     rig.refreshViewport();
     limitZoom();
     if (rig.mode === "whole" || rig.mode === "preset") applyFocus(rig.focus, true);
-    if (INSPECT_MODE) redraw();
+    if (INSPECT_MODE || isAnimationPaused()) redraw();
   });
   sized.observe(host);
   const seen = new IntersectionObserver((entries) => {
@@ -1344,6 +1292,19 @@ function openHomeView(
   });
   seen.observe(host);
   document.addEventListener("visibilitychange", run);
+  /* Runtime capture pause (capture.ts owns the triggers): stop the
+     loop, draw one final frame exactly as it stands — nobody snaps
+     anywhere — then raise audit-ready. Resume restarts in place. */
+  const offPause = subscribeAnimationPaused((on) => {
+    restedAt = 0;
+    run();
+    restedAt = 0;
+    if (on && ready && shown) {
+      draw(0.016, performance.now());
+      readySignalled = true;
+      markAuditReady(`paused canvas=${canvas.width}x${canvas.height}`);
+    }
+  });
 
   /* ---- for tests ---- */
   const describe = (p: PersonActor) => ({
@@ -1394,7 +1355,7 @@ function openHomeView(
       forced = patch ? p.scene : null;
     },
     /** Stops the pictures, for a screenshot; people stay as they are. */
-    hold: (on: boolean) => { held = on; restedAt = 0; run(); restedAt = 0; },
+    hold: (on: boolean) => { setAnimationPaused(on, "debug-hold"); },
     /** The view as it opens on the person in focus. */
     open: (view: PlaceView | null = null) => { tried = view; openOn(); tried = null; },
     /** Everybody in the place on screen, at once. */
@@ -1458,17 +1419,17 @@ function openHomeView(
       }
       if (p.followNonce !== was.followNonce) applyFocus("follow");
       else if (p.focus !== was.focus && p.focus !== rig.focus) applyFocus(p.focus);
-      if (INSPECT_MODE) redraw();
+      if (INSPECT_MODE || isAnimationPaused()) redraw();
     },
     rotate: (deg) => {
       rig.turnBy(deg);
-      if (INSPECT_MODE) redraw();
+      if (INSPECT_MODE || isAnimationPaused()) redraw();
     },
     vacuum: () => robot?.pose ?? null,
     project: (t) => (veiled === "no" && ready ? taps.project(t) : null),
     zoom: (factor) => {
       rig.setZoom(rig.zoom * factor);
-      if (INSPECT_MODE) redraw();
+      if (INSPECT_MODE || isAnimationPaused()) redraw();
     },
     tapNear: () => { if (nearItem) useItem(nearItem.id); },
     dispose() {
@@ -1477,6 +1438,7 @@ function openHomeView(
       sized.disconnect();
       seen.disconnect();
       document.removeEventListener("visibilitychange", run);
+      offPause();
       actors?.dispose();
       labels.dispose();
       delete (window as unknown as { __HOME_CAMERA__?: unknown }).__HOME_CAMERA__;
@@ -1617,7 +1579,7 @@ export function House3D(props: House3DProps) {
     } catch (cause) {
       console.error(cause);
       setError("這個裝置暫時開不了 3D 畫面，下面的按鈕都還能用。");
-      if (INSPECT_MODE) markInspectReady("canvas=unavailable");
+      markAuditReady("canvas=unavailable");
       return;
     }
     return () => {
