@@ -420,7 +420,7 @@ function MissedCalls({ owner }: { owner: PhoneOwner }) {
     let live = true;
     const load = () => { void api.listMissedCalls({ owner }).then((r) => { if (live) setCalls(r.calls); }).catch(() => {}); };
     load();
-    const t = setInterval(load, 15000);
+    const t = document.documentElement.dataset.inspectMode ? 0 : setInterval(load, 15000);
     return () => { live = false; clearInterval(t); };
   }, [owner]);
   if (!calls.length) return null;

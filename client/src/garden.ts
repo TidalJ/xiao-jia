@@ -34,6 +34,29 @@ export interface Plot {
 }
 export const emptyPlot = (): Plot => ({ crop: null, plantedAt: 0, wateredAt: 0, fertilized: false });
 
+/** The garden as it opens: six beds already sown with different crops
+    at different ages, so every bed shows its own seedlings at its own
+    height — never six boxes of bare soil. */
+export function seededPlots(now = Date.now()): Plot[] {
+  const beds: [string, number][] = [
+    ["tomato", 30], ["greens", 10], ["carrot", 20],
+    ["strawberry", 44], ["sunflower", 14], ["lavender", 26],
+  ];
+  return beds.map(([crop, hours]) => ({
+    crop, plantedAt: now - hours * 3600000, wateredAt: now, fertilized: false,
+  }));
+}
+/** Three hens and two chicks already living in the coop. */
+export const seededChickens = (now = Date.now()): Chickens =>
+  ({ count: 5, fedAt: now, eggs: 3, eggAt: now });
+
+/* What the 3D garden should show right now, handed over directly by
+   the interface (localStorage alone misses capture mode, where state
+   is deliberately not persisted). */
+let visual: { plots: Plot[]; chickens: Chickens } | null = null;
+export const setGardenVisual = (plots: Plot[], chickens: Chickens): void => { visual = { plots, chickens }; };
+export const getGardenVisual = (): { plots: Plot[]; chickens: Chickens } | null => visual;
+
 /** Growth stage 0 empty, 1 sown, 2 sprout, 3 growing, 4 flowering, 5 ready.
     Real time, sped up by watering and fertiliser. */
 export function plotStage(plot: Plot, now = Date.now()): number {

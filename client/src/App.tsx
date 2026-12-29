@@ -7,6 +7,7 @@ import {
   House3D, INSPECT_MODE, OUTFITS, TV_CHANNELS, weightOf,
   type DrinkKind, type Focus3D, type HomeViewControls, type OutfitId, type PcMode, type VacuumRoom, type VacuumState,
 } from "./House3D";
+import { isAnimationPaused } from "./capture";
 import { HOME_ROOMS, ROOM_LABEL, roomAt, roomBox, toOldPlan, type Point, type RoomId } from "./plan";
 import {
   COOK_STEPS, CUP_MARKS, CUP_PARTS, DISHES, GROOM_STEPS, GYM_STEPS, MARKET_HOME, MARKET_STEPS, NAME, OUTINGS, SHOWER_LABEL, SOLO,
@@ -58,7 +59,7 @@ import {
 } from "./vehicles";
 import {
   CROPS, CUSTOMERS, HAGGLE_LINES, SELL_LINES, STAGE_LABEL, cropById, eggsReady, emptyPlot,
-  freshness, plotStage, sellValue, stageHint,
+  freshness, plotStage, seededChickens, seededPlots, sellValue, setGardenVisual, stageHint,
   type BasketItem, type Chickens, type Plot,
 } from "./garden";
 import { YUESAO_CANDIDATES, YUESAO_QUESTIONS, interviewIntro, yuesaoById, type YuesaoCandidate } from "./yuesao";
@@ -424,7 +425,8 @@ export function App() {
         throw error;
       }
     },
-    refetchInterval: 60_000,
+    refetchInterval: INSPECT_MODE ? false : 60_000,
+    retry: INSPECT_MODE ? false : 3, // capture: a failed read must settle, not retry-storm
   });
   type HomeState = NonNullable<typeof state.data>;
   /* Show a change at once instead of after the round trip: the people
@@ -487,6 +489,7 @@ export function App() {
     queryKey: ["sync-data"],
     queryFn: () => api.getSyncData({}),
     enabled: panel === "phone" || panel === "deals" || panel === "dish" || syncWarm,
+    retry: INSPECT_MODE ? false : 3,
   });
   const invalidateSync = () => queryClient.invalidateQueries({ queryKey: ["sync-data"] });
   const refreshCalendar = useMutation({
@@ -562,7 +565,7 @@ export function App() {
   const [clock, setClock] = useState(localNow);
   useEffect(() => {
     if (INSPECT_MODE) return; // frozen frame: the clock label never ticks
-    const t = setInterval(() => setClock(localNow()), 20000);
+    const t = setInterval(() => { if (!isAnimationPaused()) setClock(localNow()); }, 20000); // capture pause: clock label stays still
     return () => clearInterval(t);
   }, []);
 
@@ -686,9 +689,20 @@ export function App() {
   const [souvenirs, setSouvenirs] = useKept<{ items: Souvenir[] }>("home-souvenirs", { items: [] });
   const [travelVisit, setTravelVisit] = useKept<{ visit: TravelVisit | null }>("home-travel-visit", { visit: null });
   const [gardenState, setGardenState] = useKept<{ plots: Plot[] }>("home-garden",
-    { plots: Array.from({ length: 6 }, () => emptyPlot()) });
+    { plots: seededPlots() });
   const [basket, setBasket] = useKept<{ items: BasketItem[] }>("home-basket", { items: [] });
-  const [chickens, setChickens] = useKept<Chickens>("home-chickens", { count: 0, fedAt: 0, eggs: 0, eggAt: 0 });
+  const [chickens, setChickens] = useKept<Chickens>("home-chickens", seededChickens());
+  /* One-time fill for gardens saved empty before v71: beds get their
+     seedlings and the coop its hens and chicks, visibly, once. After
+     that, harvesting everything empty stays empty until re-sown. */
+  useEffect(() => {
+    if (readStored("home-garden-seeded-v71")) return;
+    store("home-garden-seeded-v71", "1");
+    setGardenState((g) => (g.plots.some((p) => p.crop) ? g : { plots: seededPlots() }));
+    setChickens((c) => (c.count > 0 ? c : seededChickens()));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => { setGardenVisual(gardenState.plots, chickens); }, [gardenState, chickens]);
   /* 招月嫂: who is interviewing in the living room, who is hired and
      looking after 小鼠 and the baby, and when her wage was last paid. */
   const [yuesao, setYuesao] = useKept<{ hiredId: string; interviewId: string; hiredAt: number; lastPaidDay: string }>(
@@ -898,6 +912,7 @@ export function App() {
   });
 
   const knownActivity = useRef<ActivityId | null>(null);
+  const autoSaveAttempt = useRef("");
   const saveActivity = (id: ActivityId) => {
     knownActivity.current = id;
     storeChoice(id, choiceEnds(clock.time, id));
@@ -933,8 +948,15 @@ export function App() {
     setWalk({});
     // The shared backend activity itself becomes sleep at night, so
     // the other phone reads sleep too, not a stale manual activity.
-    // (In the inspect frame this writes only the sandbox copy.)
-    saveActivity(routine.activity === "sleep" ? "sleep" : "auto");
+    // Capture mode writes nothing, and a failed save is tried once
+    // per expired choice — never in a retry loop that keeps the
+    // page (and any screenshot of it) busy forever.
+    const target = routine.activity === "sleep" ? "sleep" : "auto";
+    const attempt = `${saved}->${target}`;
+    if (!INSPECT_MODE && autoSaveAttempt.current !== attempt) {
+      autoSaveAttempt.current = attempt;
+      saveActivity(target);
+    }
     if (!INSPECT_MODE) {
       say(routine.activity === "sleep"
         ? "深夜啦，兩人回大床同床睡覺，頭露被外，熄燈晚安"
@@ -947,7 +969,9 @@ export function App() {
     // Deep night and already following the routine: write sleep to the
     // shared backend so both phones agree they are asleep.
     if (!state.data) return;
-    if (routine.activity === "sleep" && resolved === "sleep" && saved === "auto") {
+    if (!INSPECT_MODE && routine.activity === "sleep" && resolved === "sleep" && saved === "auto"
+      && autoSaveAttempt.current !== "auto->sleep") {
+      autoSaveAttempt.current = "auto->sleep";
       saveActivity("sleep");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2461,6 +2485,16 @@ export function App() {
       `${crop.name}種子播下去啦，${crop.blurb}，等它長大`,
       `蹲下把${crop.name}種好，土蓋輕輕的，澆水完成`,
     ]));
+  };
+  const sowAllEmpty = () => {
+    const empty = gardenState.plots.map((p, i) => (p.crop ? -1 : i)).filter((i) => i >= 0);
+    if (!empty.length) return;
+    const seeds = seededPlots();
+    const cost = empty.reduce((sum, i) => sum + (cropById(seeds[i]?.crop ?? "")?.seedPrice ?? 0), 0);
+    if (!spend(cost, "六畦種子", "後花園", "小團小鼠")) return;
+    setGardenState((g) => ({ plots: g.plots.map((p, i) => (p.crop ? p : seeds[i]!)) }));
+    gardenStep("plant");
+    say("六畦都播種啦：番茄、青菜、胡蘿蔔、草莓、向日葵、薰衣草，菜苗立刻冒出來");
   };
   const tendPlot = (index: number, kind: "water" | "fertilize") => {
     if (kind === "fertilize" && !spend(9, "有機肥料", "後花園", "小團小鼠")) return;
@@ -4355,6 +4389,23 @@ export function App() {
           菜畦種菜種花，澆水施肥隨天數長大，成熟了親手摘進籃子：做菜吃、果子直接吃、花插瓶，或擺攤賣錢。
           libie 在花園玩，不嚇雞。錢包 {moneyText(money)}
         </p>
+        {(gardenState.plots.some((p) => !p.crop) || chickens.count === 0) && (
+          <div className="mb-2 flex flex-wrap gap-1.5 rounded-2xl bg-sage-soft px-3 py-2.5" role="group" aria-label="後花園快速開始">
+            <span className="w-full text-sm font-bold text-sage-deep">後花園還空著，點一下立刻有菜苗和雞：</span>
+            {gardenState.plots.some((p) => !p.crop) && (
+              <button type="button" aria-label="一鍵播種空菜畦，菜苗立刻出現" onClick={sowAllEmpty}
+                className="min-h-11 rounded-full bg-sage px-4 text-sm font-bold text-white">一鍵播種六畦</button>
+            )}
+            {chickens.count === 0 && (
+              <>
+                <button type="button" aria-label="買母雞，85 元，立刻進雞舍" onClick={() => buyChicken("hen")}
+                  className="min-h-11 rounded-full bg-[#e8a541] px-4 text-sm font-bold text-white">買母雞 $85</button>
+                <button type="button" aria-label="買小雞，45 元，立刻進雞舍" onClick={() => buyChicken("chick")}
+                  className="min-h-11 rounded-full bg-white px-4 text-sm font-bold text-sage-deep">買小雞 $45</button>
+              </>
+            )}
+          </div>
+        )}
         <div className="mb-2 flex flex-wrap gap-1.5" role="group" aria-label="選種子">
           {CROPS.map((crop) => (
             <button key={crop.id} type="button" aria-label={`選${crop.name}種子，${crop.seedPrice} 元`} aria-pressed={seedPick === crop.id}

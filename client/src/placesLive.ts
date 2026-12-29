@@ -13,7 +13,7 @@ import { getPregnancyVisual } from "./pregnancy";
 import type { buildPlace as buildTcm } from "./parts/tcm/place";
 import { visitors, type Extra, type RawPlace } from "./placesTypes";
 import { destinationById } from "./travel";
-import { emptyPlot, plotStage, type Chickens, type Plot } from "./garden";
+import { emptyPlot, getGardenVisual, plotStage, seededChickens, seededPlots, type Chickens, type Plot } from "./garden";
 import type { buildGarden } from "./parts/garden/place";
 import type { PlaceId } from "./sceneTypes";
 
@@ -180,8 +180,9 @@ function newPlaceExtras(id: PlaceId, raw: RawPlace, ox: number, oz: number): Ext
       pokes: p.pokes,
       tick(t) {
         p.tick(t);
-        const garden = read<{ plots: Plot[] }>("home-garden", { plots: [] });
-        const chickens = read<Chickens>("home-chickens", { count: 0, fedAt: 0, eggs: 0, eggAt: 0 });
+        const live = getGardenVisual();
+        const garden = live ? { plots: live.plots } : read<{ plots: Plot[] }>("home-garden", { plots: seededPlots() });
+        const chickens = live ? live.chickens : read<Chickens>("home-chickens", seededChickens());
         const plots = Array.from({ length: 6 }, (_, i) => {
           const plot = garden.plots[i] ?? emptyPlot();
           return { ...plot, stage: plotStage(plot) };
