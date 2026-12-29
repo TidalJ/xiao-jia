@@ -61,6 +61,7 @@ import {
   freshness, plotStage, sellValue, stageHint,
   type BasketItem, type Chickens, type Plot,
 } from "./garden";
+import { YUESAO_CANDIDATES, YUESAO_QUESTIONS, interviewIntro, yuesaoById, type YuesaoCandidate } from "./yuesao";
 
 /* Calendar / recipes / game-deals panels are not first screen: their
    code loads on first open, off the critical path, instead of being
@@ -688,6 +689,12 @@ export function App() {
     { plots: Array.from({ length: 6 }, () => emptyPlot()) });
   const [basket, setBasket] = useKept<{ items: BasketItem[] }>("home-basket", { items: [] });
   const [chickens, setChickens] = useKept<Chickens>("home-chickens", { count: 0, fedAt: 0, eggs: 0, eggAt: 0 });
+  /* 招月嫂: who is interviewing in the living room, who is hired and
+     looking after 小鼠 and the baby, and when her wage was last paid. */
+  const [yuesao, setYuesao] = useKept<{ hiredId: string; interviewId: string; hiredAt: number; lastPaidDay: string }>(
+    "home-yuesao", { hiredId: "", interviewId: "", hiredAt: 0, lastPaidDay: "" });
+  const [yuesaoAsked, setYuesaoAsked] = useState<Record<string, number[]>>({});
+  const [babyBond, setBabyBond] = useKept<{ bond: number; plays: number }>("home-baby-bond", { bond: 10, plays: 0 });
   const [arrival, setArrival] = useState<"walk" | "vehicle" | "bus">(
     () => (readStored("home-arrival") as "walk" | "vehicle" | "bus" | null) ?? "walk");
   const [pendingDest, setPendingDest] = useState<PlaceId | null>(null);
@@ -710,6 +717,7 @@ export function App() {
   const doctorSays = (text: string, emotion: "happy" | "calm" = "calm") =>
     showSpeech("醫生", text, 0.72, "#2c5f6e", emotion, 0.9);
   const teacherSays = (text: string) => showSpeech("老師", text, 1.45, "#b34f68", "happy", 0.92);
+  const nurseSays = (text: string) => showSpeech("護士", text, 1.05, "#33707f", "calm", 0.95);
   const shuSays = (text: string, emotion: "happy" | "cry" | "affection" = "happy") =>
     showSpeech("小鼠", text, 1.25, "#c9859b", emotion, 1.0);
   const tuanSays = (text: string, emotion: "happy" | "cry" | "affection" = "happy") =>
@@ -1387,9 +1395,133 @@ export function App() {
         `恭喜小團小鼠，${genderLabel(pregnancy.gender)}平安出生，先抱給媽媽看看。`,
       ]), "happy"), 1200);
       savePhoto("shu", "couple", `寶寶出生：${genderLabel(pregnancy.gender)}`, "醫院產房");
-      window.setTimeout(() => hospitalStep("nursery"), 7000);
+      /* 住院一晚: mother and baby stay in the postnatal ward, 小團
+         keeps her company, the nurse does rounds and brings meals;
+         tomorrow they hold the baby and go home. */
+      window.setTimeout(() => { if (hospitalSeq.current === seq) stayWardNight(); }, 8000);
     }, 9000);
   };
+  /** 住院一晚: the postnatal ward — 小鼠 rests in the ward bed, the
+      baby sleeps in the crib beside her, 小團 keeps her company and
+      sleeps on the companion sofa-bed, the nurse does rounds. */
+  const stayWardNight = () => {
+    unlockAudio();
+    if (pregnancy.stage !== "born") { say("寶寶還沒出生，先去醫院一步步來哦"); return; }
+    const seq = ++hospitalSeq.current;
+    hospitalStep("ward");
+    say(pickLine("ward", [
+      "生產後住院一晚：小鼠躺在病房病床上休息，寶寶在旁邊嬰兒床睡覺，小團陪床握著她的手",
+      "轉到產後病房啦，母嬰同室。小鼠好好休息，寶寶萌萌的臉睡得香香的，小團在旁邊陪著",
+      "住院一晚觀察：小鼠睡病床，寶寶睡嬰兒床，小團陪床，護士定時查房送月子餐",
+    ]));
+    window.setTimeout(() => { if (hospitalSeq.current === seq) nurseSays(pickLine("ward-nurse", [
+      "小鼠，我來查房啦。傷口恢復得很好，寶寶吃奶也正常。這是月子餐，趁熱吃。",
+      "量一下體溫……正常。寶寶睡得很香，你們也休息，夜裡有事按鈴叫我。",
+      "母子平安，今晚好好睡。明天醫生檢查完，就可以抱寶寶回家啦。",
+    ])); }, 3500);
+    window.setTimeout(() => { if (hospitalSeq.current === seq) shuSays(pickLine("ward-shu", [
+      "寶寶就在旁邊睡著，小臉粉粉的，我看著就安心。",
+      "小團，謝謝你陪我。寶寶的小手小腳好可愛。",
+      "有點累，但好幸福。明天我們就抱寶寶回家啦。",
+    ]), "affection"); }, 8000);
+    window.setTimeout(() => {
+      if (hospitalSeq.current !== seq) return;
+      hospitalStep("wardNight");
+      say("夜裡病房安安靜靜：小鼠和寶寶睡了，小團在陪床沙發上睡。半夜寶寶哼哼，小團起來看看，拍拍哄哄又睡著了");
+      playBabyCoo(0.35);
+    }, 14000);
+    window.setTimeout(() => {
+      if (hospitalSeq.current !== seq) return;
+      say("第二天早上啦，醫生檢查完說母子平安，可以出院。點「抱寶寶出院回家」，小鼠抱著寶寶回家");
+      nurseSays(pickLine("ward-morning", [
+        "早上好，檢查都正常，可以出院啦。回家好好坐月子，記得回來複查。",
+        "小鼠恢復得很好，寶寶也健康。出院手續辦好了，抱寶寶回家吧。",
+      ]));
+    }, 21000);
+  };
+  /** 第二天抱寶寶回家: 小鼠 holds the baby properly, 小團 carries the
+      bags, libie waits at the door, and they can hire a 月嫂. */
+  const dischargeHome = () => {
+    unlockAudio();
+    if (pregnancy.stage !== "born") { say("寶寶還沒出生，先去醫院一步步來哦"); return; }
+    const seq = ++hospitalSeq.current;
+    hospitalStep("discharge");
+    try { localStorage.setItem("home-held-baby", "1"); } catch { /* ignore */ }
+    say(pickLine("discharge", [
+      "出院啦：小鼠抱著寶寶，托住頭和屁股貼近胸口，寶寶萌萌的臉靠著媽媽；小團提著待產包，兩個人抱寶寶回家",
+      "第二天抱寶寶回家：小鼠抱姿正確，寶寶在懷裡揮揮小手；小團在旁邊護著，慢慢走回家",
+    ]));
+    shuSays(pickLine("discharge-shu", [
+      "寶寶，我們回家啦。libie 姐姐在家等你哦。",
+      "抱著你好安心，媽媽帶你回家，爸爸提東西。",
+    ]), "affection");
+    window.setTimeout(() => { if (hospitalSeq.current === seq) tuanSays(pickLine("discharge-tuan", [
+      "慢點走老婆，我護著你們。回家我給你燉湯。",
+      "寶寶到家啦，我們一家四口，libie 也在。",
+    ])); }, 4000);
+    window.setTimeout(() => {
+      if (hospitalSeq.current !== seq) return;
+      goHome();
+      say("抱寶寶到家啦！libie 在門口迎接，聞聞寶寶。坐月子可以招月嫂幫忙：在出門面板醫院區或狀態裡點月嫂面試，選人錄用");
+      savePhoto("shu", "couple", "抱寶寶出院回家", "家門口");
+    }, 7500);
+    // the baby stays in arms until put back in the crib (哄睡) — never just vanishes
+  };
+  /* ---- 招月嫂: interview candidates at home, hire, pay, let go ---- */
+  const yuesaoSays = (c: YuesaoCandidate, text: string) =>
+    showSpeech(c.name, text, 1.02 + (c.seed % 5) * 0.05, "#7a5a3a", "calm", 0.95);
+  const startInterview = (c: YuesaoCandidate) => {
+    unlockAudio();
+    setYuesao((y) => ({ ...y, interviewId: c.id }));
+    if (out) goHome();
+    say(interviewIntro(c));
+    window.setTimeout(() => yuesaoSays(c, pickLine(`ys-hello-${c.id}`, [
+      `小團小鼠你們好，我是${c.name}，做月嫂${c.years}年了，帶過${c.babies}個寶寶。`,
+      `你們好，我是${c.name}。${c.resume}`,
+    ])), 2500);
+  };
+  const askYuesao = (c: YuesaoCandidate, qi: number) => {
+    unlockAudio();
+    setYuesaoAsked((m) => ({ ...m, [c.id]: [...new Set([...(m[c.id] ?? []), qi])] }));
+    if (qi % 2 === 0) shuSays(YUESAO_QUESTIONS[qi]!); else tuanSays(YUESAO_QUESTIONS[qi]!);
+    window.setTimeout(() => yuesaoSays(c, c.answers[qi]!), 3200);
+  };
+  const hireYuesao = (c: YuesaoCandidate) => {
+    unlockAudio();
+    if (!spend(c.wage, `月嫂${c.name}工資（第一天）`, "家裡", "小團小鼠")) return;
+    setYuesao({ hiredId: c.id, interviewId: "", hiredAt: Date.now(), lastPaidDay: localNow().dateKey });
+    say(`${c.name}錄用啦！她來家裡照顧小鼠和寶寶：做月子餐、抱寶寶哄睡、換尿布、洗澡，工資 $${c.wage}/天從錢包扣。${c.personality}，小鼠好好坐月子`);
+    yuesaoSays(c, pickLine(`ys-hired-${c.id}`, [
+      "謝謝你們信任我，我一定把小鼠和寶寶照顧好。先給小鼠燉碗湯去。",
+      "放心交給我吧，寶寶我來抱，小鼠好好休息坐月子。",
+    ]));
+    bump({ mood: 12, energy: 6 });
+  };
+  const fireYuesao = () => {
+    const c = yuesaoById(yuesao.hiredId);
+    setYuesao((y) => ({ ...y, hiredId: "", interviewId: "" }));
+    if (c) {
+      say(`${c.name}的月嫂工作結束啦，謝謝她的照顧。可以再面試其他月嫂換人`);
+      yuesaoSays(c, "寶寶長得很好，小鼠也恢復了。我走啦，你們一家好好過日子。");
+    }
+  };
+  const endInterview = () => {
+    const c = yuesaoById(yuesao.interviewId);
+    setYuesao((y) => ({ ...y, interviewId: "" }));
+    if (c) say(`${c.name}面試結束先回去啦，想好了再錄用，或者看看其他候選人`);
+  };
+  /* The hired 月嫂's daily wage comes out of the wallet each new day,
+     and she talks while she works (lines rotate, never twice running). */
+  useEffect(() => {
+    const c = yuesaoById(yuesao.hiredId);
+    if (!c) return;
+    const today = localNow().dateKey;
+    if (yuesao.lastPaidDay && yuesao.lastPaidDay !== today) {
+      if (spend(c.wage, `月嫂${c.name}工資（今天）`, "家裡", "小團小鼠"))
+        setYuesao((y) => ({ ...y, lastPaidDay: today }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [yuesao.hiredId]);
   /** Care for the baby: how they care changes with age, and each care
       session the baby grows a month (real days grow the baby too).
       小鼠小團 themselves never change or grow older. */
@@ -3237,6 +3369,59 @@ export function App() {
     say(line);
     closePanel();
   };
+  const babySection = () => {
+    if (pregnancy.stage !== "born") return null;
+    const acts: [string, string][] = [["hug", "抱抱"], ["feed", "餵奶"], ["nappy", "換尿布"], ["sleep", "哄睡"], ["play", "逗笑"], ["bath", "洗澡"], ["song", "唱歌"], ["photo", "拍照"]];
+    return (
+      <section aria-label="和寶寶互動" className="mt-4">
+        <h3 className="text-base font-semibold">和寶寶互動</h3>
+        <p className="mt-1 text-sm text-dim">寶寶在家裡：白天在客廳嬰兒床，晚上在主臥。點寶寶也有圓按鈕。親密度 {babyBond.bond}，陪玩 {babyBond.plays} 次。</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {acts.map(([id, label]) => (
+            <button key={id} type="button" className="press rounded-full bg-tile px-4 py-2 text-sm font-medium" onClick={() => babyPlay(id)}>{label}</button>
+          ))}
+        </div>
+      </section>
+    );
+  };
+  const babyPlay = (kind: string) => {
+    if (pregnancy.stage !== "born") { say("寶寶還沒出生，先好好養胎"); return; }
+    if (place) { say("回家再陪寶寶玩"); return; }
+    closePanel();
+    const hour = localNow().hour;
+    const day = hour >= 7 && hour < 22;
+    const mood = (m: string) => window.dispatchEvent(new CustomEvent("baby-mood", { detail: m }));
+    const heldFlag = (on: boolean) => { try { on ? localStorage.setItem("home-held-baby", "1") : localStorage.removeItem("home-held-baby"); } catch { /* ignore */ } };
+    const spots = day ? { tuan: "sofa.tuan" as const, shu: "sofa.shu" as const } : { tuan: "bed.tuan" as const, shu: "bed.shu" as const };
+    const lines: Record<string, [string[], string[], string]> = {
+      hug: [["寶寶，媽媽抱抱，貼著胸口最安心", "來，抱緊緊，寶寶身上奶香奶香的"], ["爸爸也抱一下，小小一團好軟", "托著頭托著屁股，這樣抱最穩"], "awake"],
+      feed: [["慢慢喝，喝完拍拍嗝", "餓了吧？媽媽餵你"], ["爸爸在旁邊看著，喝得好香", "小嘴巴一動一動的，好可愛"], "awake"],
+      nappy: [["換乾淨尿布，清清爽爽", "小屁股擦乾淨，舒服了"], ["爸爸遞尿布，媽媽手好巧", "換好了，不哭不鬧真乖"], "awake"],
+      sleep: [["噓，睡吧，媽媽在旁邊", "搖一搖，眼睛閉上了"], ["爸爸輕輕拍，睡得好香", "放回嬰兒床，蓋好小被子"], "sleep"],
+      play: [["逗逗你，笑一個給媽媽看", "小手揮揮，是不是認得媽媽"], ["爸爸做鬼臉，寶寶笑了", "咯咯笑出聲了，真好聽"], "awake"],
+      bath: [["水溫剛剛好，慢慢洗", "小腳丫踢水，好開心"], ["爸爸扶著，媽媽洗頭髮", "洗香香了，擦乾包好"], "awake"],
+      song: [["小星星，一閃一閃亮晶晶", "媽媽唱歌，寶寶聽得入神"], ["爸爸也哼兩句，跑調了", "聽著歌，眼睛慢慢眯起來"], "sleep"],
+      photo: [["看鏡頭，寶寶第一張全家福", "笑一個，這張要洗出來"], ["爸爸抱著，媽媽拍", "拍好了，存進相冊"], "awake"],
+    };
+    const entry = lines[kind] ?? lines.hug!;
+    if (kind === "hug" || kind === "feed" || kind === "song" || kind === "photo") heldFlag(true);
+    if (kind === "sleep") heldFlag(false);
+    const shuAction = ({ hug: "holdBaby", feed: "holdBaby", nappy: "press", sleep: "holdBaby", play: "wave", bath: "washHands", song: "holdBaby", photo: "holdBaby" } as const)[kind as "hug"] ?? "holdBaby";
+    const tuanAction = ({ hug: "talk", feed: "talk", nappy: "carry", sleep: "talk", play: "cheer", bath: "carry", song: "talk", photo: "wave" } as const)[kind as "hug"] ?? "talk";
+    setOwn((all) => ({ ...all,
+      shu: { label: "陪寶寶", scene: { spot: spots.shu, pose: "stand" as const, action: shuAction }, seconds: 16 },
+      tuan: { label: "陪寶寶", scene: { spot: spots.tuan, pose: "stand" as const, action: tuanAction }, seconds: 16 },
+    }));
+    if (kind === "photo") window.setTimeout(() => { playShutter(); savePhoto("shu", "couple", "寶寶全家福", "家裡客廳"); }, 2600);
+    mood(entry[2]);
+    if (kind === "play" || kind === "hug") window.setTimeout(() => playBabyCoo(0.5), 2500);
+    if (kind === "song") showSpeech("小鼠", "小星星，一閃一閃亮晶晶，滿天都是小星星", 1.25, "#b34f68", "affection", 0.9);
+    else showSpeech("小鼠", pickLine(`baby-${kind}-shu`, entry[0]), 1.25, "#b34f68", "affection");
+    window.setTimeout(() => showSpeech("小團", pickLine(`baby-${kind}-tuan`, entry[1]), 0.85, "#2c5f6e", "affection"), 4200);
+    setBabyBond((b) => ({ bond: Math.min(100, b.bond + 2), plays: b.plays + 1 }));
+    bump({ mood: 3 });
+    say(`陪寶寶玩了一會，親密度 ${Math.min(100, babyBond.bond + 2)}`);
+  };
   const RUN: Record<DeedId, (t?: TapTarget) => void> = {
     sofaOne: () => goAlone(controlWho, "sofa"), sofa: () => choose("sofa"),
     tv: () => { closePanel(); watchTv(); }, remote: () => openPanel("tv"),
@@ -3279,6 +3464,8 @@ export function App() {
     calendar: () => openPhone("calendar"), recipes: () => openPhone("recipes"),
     hug: couple("hug"), holdHands: couple("holdHands"), talk: couple("talk"), highFive: couple("highFive"), photo: takePicture, call: callHome, goHome,
     pet: care("pet"), comb: care("brush"), wand: care("wand"), feed: care("feed"), scoop: care("scoop"), come: care("come"), tunnel: care("tunnel"), scratch: care("scratch"), knead: care("knead"),
+    babyHug: () => babyPlay("hug"), babyFeed: () => babyPlay("feed"), babyNappy: () => babyPlay("nappy"), babySleep: () => babyPlay("sleep"),
+    babyPlay: () => babyPlay("play"), babyBath: () => babyPlay("bath"), babySong: () => babyPlay("song"), babyPhoto: () => babyPlay("photo"),
     chat: (t) => { if (t?.kind === "visitor") { setNpcId(t.id); openPanel("npc"); } },
     treat: (t) => { if (t?.kind === "visitor") goTcm(0, Math.max(0, TCM_PATIENTS.findIndex((p) => patientId(p.name) === t.id))); closePanel(); },
     nurse: () => doThere("clinic", 0),
@@ -3692,9 +3879,87 @@ export function App() {
                 className="min-h-11 rounded-full bg-tile px-3 text-sm font-semibold">嬰兒房看寶寶</button>
             )}
           </div>
+          {pregnancy.stage === "born" && (
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <button type="button" aria-label="住院一晚，產後病房陪床，護士查房送餐" onClick={stayWardNight}
+                className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">住院一晚（陪床）</button>
+              <button type="button" aria-label="第二天抱寶寶出院回家" onClick={dischargeHome}
+                className="min-h-11 rounded-full bg-[#a03a4a] px-3 text-sm font-bold text-white">抱寶寶出院回家</button>
+            </div>
+          )}
         </Section>
       )}
     </>
+    );
+  };
+  /* 招月嫂: candidates interview at home — read the résumé, ask
+     questions, hire the one they like; she then looks after 小鼠 and
+     the baby at home for a daily wage, and can be let go. */
+  const yuesaoSection = () => {
+    if (pregnancy.stage !== "born" && pregnancy.stage !== "pregnant") return null;
+    const hired = yuesaoById(yuesao.hiredId);
+    const interviewing = yuesaoById(yuesao.interviewId);
+    return (
+      <Section title="招月嫂 · 面試選人">
+        {hired ? (
+          <>
+            <p className="mb-2 text-sm">
+              <span className="font-bold">{hired.name}</span> 正在家裡照顧小鼠和寶寶：做月子餐、抱寶寶哄睡、換尿布、洗澡。
+              {hired.age} 歲，{hired.years} 年經驗，{hired.personality}，工資 ${hired.wage}/天（每天從錢包扣）。
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" aria-label={`讓${hired.name}說說今天照顧得怎麼樣`}
+                onClick={() => yuesaoSays(hired, pickLine(`ys-work-${hired.id}`, hired.workLines))}
+                className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">聽{hired.name}匯報</button>
+              <button type="button" aria-label={`辭退月嫂${hired.name}，換人面試`} onClick={fireYuesao}
+                className="min-h-11 rounded-full bg-coral-soft px-3 text-sm font-semibold text-coral">辭退換人</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="mb-2 text-sm text-dim">
+              坐月子招個月嫂幫忙：點「請她來面試」，候選人來家裡客廳，小團小鼠看簡歷、提問，再選人錄用。工資按天從錢包扣，可以辭退換人。
+            </p>
+            <div className="grid gap-2">
+              {YUESAO_CANDIDATES.map((c) => {
+                const isInterviewing = interviewing?.id === c.id;
+                const asked = yuesaoAsked[c.id] ?? [];
+                return (
+                  <div key={c.id} className="rounded-2xl bg-tile px-3 py-2.5">
+                    <span className="block text-sm font-semibold">
+                      {c.name} · {c.age} 歲 · {c.years} 年經驗 · 帶過 {c.babies} 個寶寶 · ${c.wage}/天
+                    </span>
+                    <span className="block text-[13px] text-dim">{c.personality}。{c.resume}</span>
+                    <span className="mt-1 block text-[13px]">擅長：{c.skills.join("、")}</span>
+                    {!isInterviewing ? (
+                      <button type="button" aria-label={`請${c.name}來家裡面試`} onClick={() => startInterview(c)}
+                        className="mt-1.5 min-h-11 w-full rounded-full bg-sage px-2 text-sm font-semibold text-white">請她來面試</button>
+                    ) : (
+                      <>
+                        <p className="mt-1.5 text-[13px] font-semibold text-sage-deep">{c.name}在客廳面試中，小團小鼠提問：</p>
+                        <div className="mt-1 grid gap-1.5">
+                          {YUESAO_QUESTIONS.map((q, qi) => (
+                            <button key={q} type="button" aria-label={`問${c.name}：${q}`} onClick={() => askYuesao(c, qi)}
+                              className={`min-h-11 rounded-full px-3 text-left text-sm ${asked.includes(qi) ? "bg-sage-soft text-sage-deep" : "bg-white"}`}>
+                              {asked.includes(qi) ? "✓ " : ""}{q}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="mt-1.5 flex gap-1.5">
+                          <button type="button" aria-label={`錄用${c.name}做月嫂，工資每天 ${c.wage} 元`} onClick={() => hireYuesao(c)}
+                            className="min-h-11 flex-1 rounded-full bg-[#a03a4a] px-2 text-sm font-bold text-white">錄用{c.name}</button>
+                          <button type="button" aria-label={`結束${c.name}的面試，再看看其他人`} onClick={endInterview}
+                            className="min-h-11 flex-1 rounded-full bg-white px-2 text-sm font-semibold">再看看其他人</button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </Section>
     );
   };
   const babyshopSection = () => {
@@ -4379,6 +4644,7 @@ export function App() {
           {suppliesSection()}
           {estateSection()}
           {hospitalSection()}
+          {yuesaoSection()}{babySection()}
           {babyshopSection()}
           {out && doing?.kind === "outing" && doing.place === "tcm" && tcmSection()}
         </>

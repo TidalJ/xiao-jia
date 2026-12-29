@@ -1,5 +1,5 @@
-# xiao-jia v64 脫敏源碼包 — 文件清單
-# 生成: 2026-12-29 03:47 ACDT
+# xiao-jia v66 脫敏源碼包 — 文件清單
+# 生成: 2026-12-29 04:13 ACDT
 
        102  .gitignore
        996  BINARY-FILES.md
@@ -8,12 +8,12 @@
        497  bunfig.toml
        361  client/build.mjs
       4399  client/index.html
-    318057  client/src/App.tsx
+    336168  client/src/App.tsx
      87442  client/src/HomeUI.tsx
-     74545  client/src/House3D.tsx
+     74561  client/src/House3D.tsx
      31014  client/src/SyncPanels.tsx
      50948  client/src/WeChat.tsx
-    127806  client/src/actors.ts
+    133951  client/src/actors.ts
        935  client/src/api.ts
       7545  client/src/babyshop.ts
       6269  client/src/buttonIcons.ts
@@ -31,7 +31,7 @@
       6817  client/src/gestures.ts
        223  client/src/globals.d.ts
      50916  client/src/homeState.ts
-     17870  client/src/interact.ts
+     18627  client/src/interact.ts
       9465  client/src/labels.ts
       4314  client/src/lamps.ts
       5978  client/src/live.ts
@@ -54,7 +54,8 @@
      39225  client/src/parts/beach/stall.ts
      12763  client/src/parts/car/carModel.ts
       5749  client/src/parts/carshop/place.ts
-     22344  client/src/parts/characters/acts.ts
+     22980  client/src/parts/characters/acts.ts
+     10893  client/src/parts/characters/baby.ts
       5090  client/src/parts/characters/body.ts
      61433  client/src/parts/characters/extras.ts
      23106  client/src/parts/characters/head.ts
@@ -69,7 +70,7 @@
      67582  client/src/parts/characters/props.ts
      19710  client/src/parts/characters/sdf.ts
       7270  client/src/parts/characters/skeleton.ts
-      9966  client/src/parts/characters/types.ts
+      9979  client/src/parts/characters/types.ts
      40307  client/src/parts/clinic/ambulance.ts
       8847  client/src/parts/clinic/bake.ts
      48959  client/src/parts/clinic/consult.ts
@@ -96,7 +97,7 @@
      55884  client/src/parts/estate/place.ts
      20055  client/src/parts/estate/styles.ts
      42105  client/src/parts/garden/ground.ts
-     13414  client/src/parts/garden/place.ts
+     13411  client/src/parts/garden/place.ts
      47464  client/src/parts/garden/plants.ts
      22098  client/src/parts/gym/dumbbells.ts
      34032  client/src/parts/gym/extras.ts
@@ -108,7 +109,7 @@
      20249  client/src/parts/gym/spinbike.ts
      17676  client/src/parts/gym/treadmill.ts
      20639  client/src/parts/gym/yoga.ts
-     23521  client/src/parts/hospital/place.ts
+     26906  client/src/parts/hospital/place.ts
      46260  client/src/parts/icons/icons.ts
      56567  client/src/parts/living-kitchen/appliances.ts
      13045  client/src/parts/living-kitchen/bake.ts
@@ -226,7 +227,7 @@
      13423  client/src/parts/travel/sceneKit.ts
       7277  client/src/perf.ts
      32550  client/src/photos.tsx
-     32775  client/src/placeActs.ts
+     34042  client/src/placeActs.ts
      29317  client/src/places.ts
       1898  client/src/placesBeach.ts
      47889  client/src/placesBeachActs.ts
@@ -235,7 +236,7 @@
      13713  client/src/placesGym.ts
      11653  client/src/placesJoin.ts
       2204  client/src/placesKit.ts
-     13285  client/src/placesLive.ts
+     13608  client/src/placesLive.ts
      33053  client/src/placesMarket.ts
       3066  client/src/placesNight.ts
       2744  client/src/placesOffice.ts
@@ -248,7 +249,7 @@
      13125  client/src/plan.ts
      10112  client/src/pregnancy.ts
       5735  client/src/robot.ts
-      7692  client/src/sceneTypes.ts
+      7713  client/src/sceneTypes.ts
      45470  client/src/scenes.ts
      17083  client/src/screens.ts
      39165  client/src/shell.ts
@@ -259,7 +260,7 @@
      27605  client/src/sound.ts
      13577  client/src/stage.ts
      12200  client/src/surfaces.ts
-     25305  client/src/taps.ts
+     25702  client/src/taps.ts
      20972  client/src/tcm.ts
       6400  client/src/theme.css
       1465  client/src/towelStand.ts
@@ -270,6 +271,7 @@
        990  client/src/wallet.ts
      19850  client/src/wardrobe.ts
      18380  client/src/xhs.ts
+      8241  client/src/yuesao.ts
        430  client/tsconfig.json
        265  drizzle/0001_initial.sql
        207  drizzle/0002_home_state.sql

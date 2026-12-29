@@ -37,7 +37,7 @@ export function bend(A: HandAsk, y: number, z: number, seated: boolean, k = 1) {
 /** a flat palm on a face in front, fingers up */
 const palmOn = (A: HandAsk, s: number, x: number, y: number, z: number, curl = 0.06) => A.hand(s, ROOT, s * x, y, z, -0.14, 0.96, 0.12, 0, 0, 1, 0.75, -0.75, -0.25, curl, 0.05, 0.02, -0.062, 0);
 
-export const LATER = new Set<PersonAction>(["pushDoor", "slideDoor", "openWindow", "pickUp", "putDown", "wipe", "waterPlant", "mirror", "writeNote", "callCat", "hug", "holdHands", "highFive", "giveCup", "cradleBelly", "tuckIn", "checkTemp", "stethoscope", "bandage", "takePulse"]);
+export const LATER = new Set<PersonAction>(["pushDoor", "slideDoor", "openWindow", "pickUp", "putDown", "wipe", "waterPlant", "mirror", "writeNote", "callCat", "hug", "holdHands", "highFive", "giveCup", "cradleBelly", "holdBaby", "tuckIn", "checkTemp", "stethoscope", "bandage", "takePulse"]);
 /** seconds of the grasp in pickUp and of letting go in putDown */
 export const GRASP = 0.5, RELEASE = 0.55;
 
@@ -54,6 +54,19 @@ export function laterAct(M: Doer, a: PersonAction, u: number, t: number, I: numb
         A.w[s > 0 ? 0 : 1] = min(1, r * 3);
         A.hand(s, ROOT, 0.085, 0.56 + sd + (s > 0 ? stroke : -stroke * 0.6), 0.26,
           -0.55, -0.25, 0.8, -0.75, 0.45, -0.3, 0.75, -0.55, -0.35, 0.28, 0.1);
+      }
+      break;
+    }
+    case "holdBaby": {
+      // holding the newborn properly: one forearm under the head, the
+      // other under the bottom, baby close to the chest, gentle sway,
+      // eyes down on the baby's face
+      const r = sm(0, 0.5, u), sway = sin(t * 1.6) * 0.012;
+      ad[6] = -0.1 * r; ad[9] = -0.05 * r; ad[12] = 0.22 * r; A.look = 0.55; A.ey = -0.55; A.smile = 1;
+      for (const s of [1, -1]) {
+        A.w[s > 0 ? 0 : 1] = min(1, r * 3);
+        A.hand(s, ROOT, s * 0.13, 0.86 + sd + sway * (s > 0 ? 1 : -1), 0.3,
+          -0.7, -0.35, 0.55, -0.65, 0.5, -0.4, 0.7, -0.6, -0.3, 0.32, 0.12);
       }
       break;
     }

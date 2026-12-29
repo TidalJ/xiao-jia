@@ -173,6 +173,7 @@ export interface Using { key: SpotId; action: PersonAction | null; carry: Held |
 export type TapTarget =
   | { kind: "person"; who: Who }
   | { kind: "cat" }
+  | { kind: "baby" }
   | { kind: "visitor"; id: string }
   | { kind: "vacuum" }
   | { kind: "item"; id: string; label: string; line: string }

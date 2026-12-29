@@ -98,8 +98,10 @@ function newPlaceExtras(id: PlaceId, raw: RawPlace, ox: number, oz: number): Ext
         { label: "產房", line: "產房：醫護人員都在，小團陪產握著小鼠的手", step: "delivery", box: [4.75, 0.9, -3.0, 4.2, 1.8, 3.8] },
         { label: "嬰兒房", line: "嬰兒房：寶寶睡在小床裡，護士照顧著", step: "nursery", box: [8.7, 0.9, -3.8, 3.2, 1.8, 2.6] },
         { label: "洗手間驗孕", line: "洗手間：驗孕棒等結果，隨機成功或沒成功，兩條線懷孕啦，一條線這次沒懷上", step: "test", box: [2.0, 0.9, 3.9, 2.8, 1.8, 2.0] },
+        { label: "產後病房", line: "產後病房：生產後住院一晚，小鼠睡病床，小團陪床，寶寶在旁邊嬰兒床，護士查房送餐，第二天抱寶寶回家", step: "ward", box: [5.25, 0.9, 2.7, 3.6, 1.8, 4.2] },
       ],
-      tick() {
+      tick(t) {
+        p.tick(t); // nursery / ward / classroom babies breathe, wave, kick, cry
         const v = getPregnancyVisual();
         const key = `${v.stage}:${v.gender}:${v.lastTest}:${Math.floor(v.babyMonths)}`;
         if (key !== shown) {
