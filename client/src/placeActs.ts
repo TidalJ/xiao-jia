@@ -274,6 +274,14 @@ export const ROWS: Record<PlaceId, readonly Row[]> = {
     row("rest", "樹下休息", "大樹下長椅坐坐，看 libie 和雞在園子裡玩", at(-3.85, 2.95, 0.4, 0.47), at(-3.0, 3.3, 0.4, 0.47), does("sit", "talk"), does("sit", "drink", { drink: "tea" })),
     row("entry", "花園門口", "到後花園啦，青草和花香", at(2.5, 5.6, 0.15), at(3.3, 5.6, -0.15), STAND, does("stand", "wave")),
   ],
+  upstairs: [
+    row("main", "巡視二樓", "上外樓梯到二樓出租層：五間房、兩間衛浴、客廳、廚房、洗衣區，獨立出入口不經過一樓", at(-5.4, 0.85, PI), at(-3.8, 0.85, PI), does("stand", "talk"), does("stand", "wave")),
+    row("living", "客廳坐坐", "二樓客廳沙發坐坐，看看電視，租客共用空間收拾得乾乾淨淨", at(-5.2, 0.85, PI), at(-4.0, 0.85, PI), does("stand", "talk"), does("stand", "cheer")),
+    row("kitchen", "看廚房", "二樓廚房：爐灶、水槽、冰箱、島台，租客自己做飯", at(8.55, 0.2, PI / 2), at(8.55, 1.3, PI / 2), does("stand", "stir"), does("stand", "talk")),
+    row("laundry", "洗衣區", "洗衣區：洗衣機、烘乾機、晾衣架，租客洗衣服不用下樓", at(-2.15, 5.05, 0), at(-1.25, 5.05, 0), does("stand", "press"), does("stand", "talk")),
+    row("rooms", "看房間", "五間房家具齊全：雙人床、書桌、衣櫃，拎包就能入住", at(-8.1, -3.2, PI), at(-7.1, -3.2, PI), does("stand", "talk"), does("stand", "wave")),
+    row("entry", "外樓梯門口", "外置樓梯獨立出入口，租客上下樓不經過一樓主人家", at(0.35, 5.3, 0.15), at(1.25, 5.3, -0.15), STAND, does("stand", "wave")),
+  ],
 };
 /** Everything there is to do outside, by place, in the order of the buttons. "entry" is where they arrive. */
 export const PLACE_ACTS = Object.fromEntries(

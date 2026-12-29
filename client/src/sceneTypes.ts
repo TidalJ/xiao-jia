@@ -63,7 +63,7 @@ export type CatPlace = (typeof HOME_CAT_SPOTS)[number];
 
 /** Going out. The names are the ones the focus and the outing buttons use. */
 export type PlaceId = "it" | "clinic" | "tcm" | "market" | "pool" | "gym" | "travel" | "play" | "clothing" | "jewelry" | "estate" | "hospital" | "babyshop"
-  | "mountain" | "onsen" | "oldtown" | "city" | "farm" | "island" | "carshop" | "garden";
+  | "upstairs" | "mountain" | "onsen" | "oldtown" | "city" | "farm" | "island" | "carshop" | "garden";
 
 /** Beside libie, wherever she happens to be; "here.cat": she stays where she is. In front of the other one, an arm's length away. */
 export type LiveSpot = `cat.${Who}` | "here.cat" | `mate.${Who}`;

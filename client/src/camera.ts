@@ -153,7 +153,7 @@ export class HouseCameraController {
      changes through a gesture or a mode entry. */
   /** Driving view: inside pulls close to the cabin, follow pulls back. */
   setDriveView(inside: boolean): void {
-    this.goal.dist = inside ? 2.4 : FOLLOW_DIST;
+    this.goal.dist = inside ? 3.2 : 13.5;
     this.goal.pitchDeg = inside ? 18 : FOLLOW_PITCH_DEG;
   }
   private goal: CameraState = {
