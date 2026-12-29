@@ -370,18 +370,19 @@ export interface ShopPlace {
   setCurtains?: (ks: readonly number[]) => void;
 }
 
-function buildShop(kind: "clothing" | "jewelry"): ShopPlace {
+/** In short steps, so that the picture goes on meanwhile. */
+export function* buildShop(kind: "clothing" | "jewelry"): Generator<void, ShopPlace> {
   const group = new THREE.Group(); group.name = kind;
   const obstacles: [number, number, number, number][] = [];
-  put(group, rbox(13, 0.08, 9.4, 0.02), mat(kind === "clothing" ? "linen" : "sand", "satin"), { at: [0, -0.04, 0] });
-  wall(group, 0, -4.6, 13, 0, 2.2);
-  wall(group, -6.5, 0, 9.4, PI / 2, 2.2);
-  wall(group, 6.5, 0, 9.4, PI / 2, 2.2);
-  wall(group, -4.4, 4.6, 4.2, 0, 1.05);
-  wall(group, 4.4, 4.6, 4.2, 0, 1.05);
+  put(group, rbox(13, 0.08, 9.4, 0.02), mat(kind === "clothing" ? "linen" : "sand", "satin"), { at: [0, -0.04, 0] }); yield;
+  wall(group, 0, -4.6, 13, 0, 2.2); yield;
+  wall(group, -6.5, 0, 9.4, PI / 2, 2.2); yield;
+  wall(group, 6.5, 0, 9.4, PI / 2, 2.2); yield;
+  wall(group, -4.4, 4.6, 4.2, 0, 1.05); yield;
+  wall(group, 4.4, 4.6, 4.2, 0, 1.05); yield;
   sign(group, kind === "clothing" ? "衣服店" : "首飾店", 3.2, [0, 2.0, -4.45],
-    0, kind === "clothing" ? "#fdf3e6" : "#2e2c34", kind === "clothing" ? "#8a5a3c" : "#f3d48a");
-  lamp(group, -3.4, -1.6); lamp(group, 0, -1.6); lamp(group, 3.4, -1.6); lamp(group, 0, 1.8);
+    0, kind === "clothing" ? "#fdf3e6" : "#2e2c34", kind === "clothing" ? "#8a5a3c" : "#f3d48a"); yield;
+  lamp(group, -3.4, -1.6); lamp(group, 0, -1.6); lamp(group, 3.4, -1.6); lamp(group, 0, 1.8); yield;
 
   const curtains: THREE.Group[] = [];
   if (kind === "clothing") {
@@ -482,22 +483,23 @@ function buildShop(kind: "clothing" | "jewelry"): ShopPlace {
       jewelPiece(group, s * 4.3 + 0.14, 0.75, 0.95, "戒指", "#d8ecf5");
       obstacles.push([s * 4.85, 1.7, 0.4, 1.0], [s * 4.3, 0.95, 0.6, 0.5]);
     }
-  }
+  } yield;
 
   // counter + till, shopkeeper behind it
-  put(group, rbox(2.6, 0.82, 0.7, 0.03), mat("walnut", "satin"), { at: [0, 0.41, 2.6] });
-  put(group, rbox(2.7, 0.06, 0.8, 0.02), mat("oak", "satin"), { at: [0, 0.85, 2.6] });
-  put(group, rbox(0.42, 0.3, 0.36, 0.03), mat("charcoal", "satin"), { at: [0.7, 1.03, 2.6] });
-  put(group, rbox(0.34, 0.22, 0.03, 0.01), mat("glowCool", "glow"), { at: [0.7, 1.12, 2.42], rot: [-0.3, 0, 0], shadow: false });
+  put(group, rbox(2.6, 0.82, 0.7, 0.03), mat("walnut", "satin"), { at: [0, 0.41, 2.6] }); yield;
+  put(group, rbox(2.7, 0.06, 0.8, 0.02), mat("oak", "satin"), { at: [0, 0.85, 2.6] }); yield;
+  put(group, rbox(0.42, 0.3, 0.36, 0.03), mat("charcoal", "satin"), { at: [0.7, 1.03, 2.6] }); yield;
+  put(group, rbox(0.34, 0.22, 0.03, 0.01), mat("glowCool", "glow"), { at: [0.7, 1.12, 2.42], rot: [-0.3, 0, 0], shadow: false }); yield;
   // shopping bags waiting on the counter
   for (const [bx, hex] of [[-0.75, "#f2c9d4"], [-0.35, "#bcd2e4"]] as const) {
     put(group, rbox(0.3, 0.38, 0.16, 0.02), cloth(hex), { at: [bx, 1.07, 2.62] });
     put(group, torus(0.07, 0.01, 6, 14, PI), cloth("#8a5a3c"), { at: [bx, 1.27, 2.62] });
+    yield;
   }
-  sign(group, "收銀台", 1.1, [0, 1.55, 2.95]);
+  sign(group, "收銀台", 1.1, [0, 1.55, 2.95]); yield;
   obstacles.push([0, 2.6, 2.7, 0.85]);
-  put(group, cyl(0.2, 0.15, 0.34, 14), mat("terracotta", "satin"), { at: [5.8, 0.17, 3.8] });
-  put(group, sph(0.34, 12, 9), mat("leaf"), { at: [5.8, 0.78, 3.8] });
+  put(group, cyl(0.2, 0.15, 0.34, 14), mat("terracotta", "satin"), { at: [5.8, 0.17, 3.8] }); yield;
+  put(group, sph(0.34, 12, 9), mat("leaf"), { at: [5.8, 0.78, 3.8] }); yield;
   obstacles.push([5.8, 3.8, 0.5, 0.5]);
 
   const keeper: Anchor = {
@@ -518,6 +520,3 @@ function buildShop(kind: "clothing" | "jewelry"): ShopPlace {
       : undefined,
   };
 }
-
-export const buildClothingShop = (): ShopPlace => buildShop("clothing");
-export const buildJewelryShop = (): ShopPlace => buildShop("jewelry");

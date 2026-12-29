@@ -47,8 +47,8 @@ export function momentOf(text) {
   return Date.UTC(2027, 0, 4 + d, +h, +m) - 10.5 * 3600e3;
 }
 
-/** Opens the page and waits until the home is there. Null when this computer has no browser to use. */
-export async function openPage(dir, { at = "sat 15:00", width = 411, height = 758, dpr = 1 } = {}) {
+/** Opens the page and waits until the home is there. `walk`: they need their time to get anywhere; otherwise they are there at once. Null when this computer has no browser to use. */
+export async function openPage(dir, { at = "sat 15:00", width = 411, height = 758, dpr = 1, walk = false } = {}) {
   const browser = await launch();
   if (!browser) return null;
   const server = await serve(dir, 0);
@@ -75,13 +75,13 @@ export async function openPage(dir, { at = "sat 15:00", width = 411, height = 75
   await page.goto(`http://127.0.0.1:${server.address().port}/?inspect=0`);
   await page.waitForFunction(() => window.__HOME_DEBUG__?.ready, null, { timeout: 150000 });
   const run = (f, a) => page.evaluate(f, a);
-  await run(() => __HOME_DEBUG__.hold(true)); // no pictures in between: time passes with skip()
+  await run((w) => __HOME_DEBUG__.hold(true, w), walk); // no pictures in between: time passes with skip()
   /** Going to another place needs the picture loop: let it run until the place is open. */
   const ready = async () => {
     await run(() => __HOME_DEBUG__.hold(false));
     await page.waitForTimeout(500);
     await page.waitForFunction(() => __HOME_DEBUG__.ready, null, { timeout: 60000 });
-    await run(() => __HOME_DEBUG__.hold(true));
+    await run((w) => __HOME_DEBUG__.hold(true, w), walk);
   };
   return {
     page, errors, run, ready,

@@ -2,7 +2,7 @@
 
 These rules hold for everybody who writes code here: Muse, Claude, any other AI, any person.
 
-A cut-away 3D house for a phone. Two people, 小團 (`tuan`) and 小鼠 (`shu`), and the cat libie live there, walk to things, use them, cook, go out to 22 places. React 19 for the interface, three.js for the picture. About 91,000 lines in `client/src`, most of them shapes in `parts/`; a wish touches two to five spots.
+A cut-away 3D house for a phone. Two people, 小團 (`tuan`) and 小鼠 (`shu`), and the cat libie live there, walk to things, use them, cook, go out to 22 places. React 19 and three.js. About 94,000 lines in `client/src`, most of them shapes in `parts/`.
 
 ## Spend little
 1. Read this page, one recipe, the files it names.
@@ -27,11 +27,12 @@ How it should feel: [docs/ai/style.md](docs/ai/style.md).
 |---|---|
 | `node tools/xj.mjs try` | the app at localhost with made-up data |
 | `node tools/xj.mjs act play/swing` | plays one act without pictures in 10 s: second by second who does what, and `FAULT` lines |
+| `node tools/xj.mjs walk clinic` | there and home on foot: who jumps, who never arrives (`all`, `minds`) |
 | `node tools/xj.mjs map play` | the floor of a place or room as text: what is solid, what is free, all named spots with numbers |
-| `node tools/xj.mjs look "出門>去玩@8" "做事>盪鞦韆@14" --out a.png` | presses buttons in the real page, takes a picture (30 s) |
-| `node tools/xj.mjs check` and `rules` | guide, types, build; copies, shapes written in code, new packages. GitHub runs both too: red is not merged |
+| `node tools/xj.mjs look "出門>去玩@8" "做事>盪鞦韆@14" --out a.png` | presses buttons, takes a picture (30 s) |
+| `node tools/xj.mjs check` and `rules` | guide, types, build; copies, shapes written in code, new packages. Red is not merged |
 
-`bun run build` only works at the host (private SDK); the tools use a stand-in.
+`bun run build` only works at the host.
 
 ## From a finger to the picture
 ```
@@ -42,18 +43,20 @@ do it             App.tsx RUN[deed], goTo(visit), doThere(place, step); all end 
 state             App.tsx: doing, solo, own, walk, catCare … -> `situation`
 who does what     scenes.ts sceneFor(situation)                -> Scene3D: a SpotId + pose + action per person, names only
 walk, sit, act    actors.ts: World.resolve(SpotId) -> numbers; PersonActor plans the way, then acts
+on the way        journey.ts knows the doors and pavements of town/plan.ts; actors.ts walks it
 outside           places.ts builds the place; placesRounds.ts plays the Script of "step.who" from places<Name>.ts
 the body          parts/characters: motion.ts, acts.ts (hands, back, face), outfits.ts (clothes)
 when it is over   once.ts -> app/useOnceFlow.ts: hands empty, then what follows or is offered
 the furniture     homeState.ts: opens, lights and runs what scene.things and the hands say
 ```
-Buttons (`HomeUI.tsx` BottomBar → the sheets in `pages` of App.tsx) join at "do it". Only names travel from App to the 3D home, never coordinates.
+Only names travel from App to the 3D home, never coordinates.
 
 ## Where things are (all under `client/src/`)
 | You want to change | Open |
 |---|---|
 | what one can do at a place: name, line, where they stand, pose | `placeActs.ts` `ROWS` |
 | what they do there one after the other, machines, staff | `placesGym.ts`, `placesPark.ts`, `placesPool.ts`, `placesMarket.ts`, `placesBeachActs.ts`, `placesClinicActs.ts`, `placesOfficeActs.ts`; the newer places in `placesLive.ts` |
+| where a place stands, its door; streets | `town/plan.ts`; its closed outside: `town/outside/<name>.ts` |
 | the building of a place | `parts/<name>/place.ts` (`play` = park, `travel` = beach, `it` = office, `clothing` and `jewelry` = shops) |
 | what happens at home: who is where, what is fetched first | `scenes.ts` (`activityLane`, `doingLane`, `soloLane`, `catLane`) |
 | what a tap offers; the 做事 sheet | `interact.ts` `DEEDS`, `PIECES`, `WISHES` + `RUN` in `App.tsx` |
@@ -86,6 +89,6 @@ Shared blocks: `parts/shared/kit.ts` for small shapes, `placesKit.ts` for script
 ## Working on it
 - Who does what: Muse generates the models and looks after server and data; Claude (Duet) makes models small, binds and places them, does interaction, logic and this guide.
 - Branches: `main` is what is live, `muse` is the host's, `duet` is Duet's; nobody changes the other's. Take the newest `main` before you start and again before you hand over. Hand over small parts, by pull request.
-- Change the general rule, not every single act, and only files the wish needs.
-- Before you hand over: `check` and `rules` clean, `act` without `FAULT`, one picture looked at.
+- Change the general rule, not every single act.
+- Before you hand over: `check` and `rules` clean, `act` without `FAULT`, one picture.
 - **The guide grows with the code.** Add what would have saved you time, take out what is out of date.

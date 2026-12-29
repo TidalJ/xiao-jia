@@ -132,7 +132,67 @@ export interface Part { pos: number[]; nor: number[]; col: number[]; si: number[
 const tmpColor = new THREE.Color();
 const SHADOW = new THREE.Color("#8a4a3a"); // soft shading leans warm, never grey
 
-export function mesh(o: MeshOpts): Part {
+/* ---- the same sewing in short turns ----
+   A turn stops after the first shape that ends late; the next turn goes through the recipe again and finds the shapes made so far.
+   For recipes that always do the same: no chance, no notes kept on the way. */
+const PAUSE = Symbol("pause"), TURN_MS = 6;
+let turns: { made: Map<number, { part: Part; next: number }>; at: number; since: number } | null = null;
+const copyOf = (p: Part): Part => ({ pos: p.pos.slice(), nor: p.nor.slice(), col: p.col.slice(), si: p.si.slice(), sw: p.sw.slice(), idx: p.idx.slice() });
+/** A piece of work that a turn may end after. */
+export function shape(make: () => Part): Part {
+  const t = turns;
+  if (!t) return make();
+  const no = t.at++;
+  const was = t.made.get(no);
+  if (was) {
+    t.at = was.next;
+    return copyOf(was.part); // the recipe may change what it gets
+  }
+  const part = make();
+  t.made.set(no, { part: copyOf(part), next: t.at });
+  if (performance.now() - t.since > TURN_MS) throw PAUSE;
+  return part;
+}
+export function* inTurns<T>(recipe: () => T): Generator<void, T> {
+  const made = new Map<number, { part: Part; next: number }>();
+  for (;;) {
+    turns = { made, at: 0, since: performance.now() };
+    try {
+      return recipe();
+    } catch (cause) {
+      if (cause !== PAUSE) throw cause;
+    } finally {
+      turns = null;
+    }
+    yield;
+  }
+}
+
+export const mesh = (o: MeshOpts): Part => shape(() => meshNow(o));
+/** Copies the triangles that are left, each corner once, with colour and shade. */
+function keepTriangles(tri: number[], map: Int32Array, out: Part, P: V3[], N: V3[], shade: number, occ: Sdf, o: MeshOpts): void {
+  for (const i of tri) {
+    if (map[i]! < 0) {
+      map[i] = out.pos.length / 3;
+      const p = P[i]!, n = N[i]!;
+      out.pos.push(...p); out.nor.push(...n);
+      let ao = 0;
+      if (shade > 0) for (const [h, w] of [[0.015, 0.3], [0.04, 0.4], [0.085, 0.3]] as const) {
+        ao += w * Math.max(0, 1 - Math.max(0, occ(p[0] + n[0] * h, p[1] + n[1] * h, p[2] + n[2] * h)) / h);
+      }
+      const c = typeof o.paint === "string" ? o.paint : o.paint(p[0], p[1], p[2], n);
+      tmpColor.set(c as THREE.ColorRepresentation);
+      const s = Math.min(0.85, ao * shade);
+      out.col.push(tmpColor.r * (1 - s + s * SHADOW.r), tmpColor.g * (1 - s + s * SHADOW.g), tmpColor.b * (1 - s + s * SHADOW.b));
+      const w = (o.skin ? o.skin(p[0], p[1], p[2]) : [[0, 1]] as [number, number][]).filter((q) => q[1] > 0.004).sort((a, b) => b[1] - a[1]).slice(0, 4);
+      const sum = w.reduce((a, b) => a + b[1], 0) || 1;
+      for (let q = 0; q < 4; q++) { out.si.push(w[q]?.[0] ?? 0); out.sw.push((w[q]?.[1] ?? 0) / sum); }
+    }
+    out.idx.push(map[i]!);
+  }
+}
+
+function meshNow(o: MeshOpts): Part {
   const { sdf, from, to, cell } = o;
   const nx = Math.max(2, Math.ceil((to[0] - from[0]) / cell) + 1), ny = Math.max(2, Math.ceil((to[1] - from[1]) / cell) + 1), nz = Math.max(2, Math.ceil((to[2] - from[2]) / cell) + 1);
   const g = new Float32Array(nx * ny * nz);
@@ -194,25 +254,7 @@ export function mesh(o: MeshOpts): Part {
   const map = new Int32Array(P.length).fill(-1);
   const out: Part = { pos: [], nor: [], col: [], si: [], sw: [], idx: [] };
   const occ = o.occluder ?? sdf, shade = o.shade ?? 0.55;
-  for (const i of tri) {
-    if (map[i]! < 0) {
-      map[i] = out.pos.length / 3;
-      const p = P[i]!, n = N[i]!;
-      out.pos.push(...p); out.nor.push(...n);
-      let ao = 0;
-      if (shade > 0) for (const [h, w] of [[0.015, 0.3], [0.04, 0.4], [0.085, 0.3]] as const) {
-        ao += w * Math.max(0, 1 - Math.max(0, occ(p[0] + n[0] * h, p[1] + n[1] * h, p[2] + n[2] * h)) / h);
-      }
-      const c = typeof o.paint === "string" ? o.paint : o.paint(p[0], p[1], p[2], n);
-      tmpColor.set(c as THREE.ColorRepresentation);
-      const s = Math.min(0.85, ao * shade);
-      out.col.push(tmpColor.r * (1 - s + s * SHADOW.r), tmpColor.g * (1 - s + s * SHADOW.g), tmpColor.b * (1 - s + s * SHADOW.b));
-      const w = (o.skin ? o.skin(p[0], p[1], p[2]) : [[0, 1]] as [number, number][]).filter((q) => q[1] > 0.004).sort((a, b) => b[1] - a[1]).slice(0, 4);
-      const sum = w.reduce((a, b) => a + b[1], 0) || 1;
-      for (let q = 0; q < 4; q++) { out.si.push(w[q]?.[0] ?? 0); out.sw.push((w[q]?.[1] ?? 0) / sum); }
-    }
-    out.idx.push(map[i]!);
-  }
+  keepTriangles(tri, map, out, P, N, shade, occ, o);
   return out;
 }
 const EDGES: [number, number][] = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
@@ -239,7 +281,8 @@ export const triangles = (parts: Part[]) => parts.reduce((a, p) => a + p.idx.len
 /* ---------------- lighter meshes ---------------- */
 /** Removes corners where the surface is flat enough, down to about `keep` of the triangles. Kept corners stay exactly where they
     were, with their normals and joint weights; bends, colour borders and open edges keep their density. */
-export function slim(p: Part, keep: number): Part {
+export const slim = (p: Part, keep: number): Part => shape(() => slimNow(p, keep));
+function slimNow(p: Part, keep: number): Part {
   const n = p.pos.length / 3, F = p.idx.slice(), nf = F.length / 3, dead = new Uint8Array(nf), of: number[][] = Array.from({ length: n }, () => []), P = p.pos, N = p.nor;
   const Q = new Float64Array(n * 10), lock = new Uint8Array(n), ec = new Map<number, number>();
   const nrm = (a: number, b: number, c: number, out: number[]) => {

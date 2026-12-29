@@ -5,12 +5,12 @@ All under `client/src/`. The second half is written by `node tools/xj.mjs guide 
 ## The app
 | File | What it does |
 |---|---|
-| `main.tsx` | start; loads `perf.ts` first |
-| `App.tsx` | the state of the game, the timetable, all sheets and their pages, `RUN`, `goOut`, `doThere`, money, cooking steps. |
-| `HomeUI.tsx` | the parts of the interface: bars, sheets, buttons, bubble, rows; `HOME_VERSION` |
-| `theme.css` | colours, letters and spacing of the interface |
+| `main.tsx` | start |
+| `App.tsx` | the state of the game, timetable, sheets, `RUN`, `goOut`, `doThere`, money |
+| `HomeUI.tsx` | bars, sheets, buttons, bubble, rows; `HOME_VERSION` |
+| `theme.css` | colours, letters, spacing |
 | `buttonIcons.ts` | which icon belongs to which label |
-| `interact.ts` | what a tap on a thing offers; deeds, visits, the 做事 sheet |
+| `interact.ts` | what a tap offers; deeds, visits, the 做事 sheet |
 | `api.ts` | calls to the server. Don't edit |
 | `globals.d.ts` | types of what is imported as a file |
 | `perf.ts` | times of the first loading |
@@ -36,6 +36,7 @@ All under `client/src/`. The second half is written by `node tools/xj.mjs guide 
 | `yuesao.ts` | the 月嫂: who applies, the questions, what she does |
 | `tcm.ts` | patients of 中醫院 and how their treatment goes on |
 | `pregnancy.ts` | the pregnancy story |
+| `romance.ts` | loves of the grown child |
 | `tv.ts` | channels and their pictures |
 | `screens.ts` | what computers, scales, menus and labels show |
 
@@ -79,13 +80,15 @@ All under `client/src/`. The second half is written by `node tools/xj.mjs guide 
 | `furnishMerge.ts` | joins a room into few meshes |
 | `furnishMoves.ts` | made by a program: what moves in each piece. Not by hand |
 | `homeState.ts` | opens, lights, runs, fills and empties the things in the home |
-| `towelStand.ts` | a small piece, a good example |
+| `towelStand.ts` | example |
 
 ## The places outside
 | File | What it does |
 |---|---|
+| `journey.ts` | the way out and home: doors, pavement, whose floor |
+| `town/` | streets, closed houses, doors; `plan.ts` |
 | `placeActs.ts` | what there is to do, for all places |
-| `places.ts` | builds a place, where it lies, first view, its people; keeps a few in memory |
+| `places.ts` | builds a place, first view, its people; keeps a few in memory |
 | `placesTypes.ts` | the types: place, script, stop, deed |
 | `placesRounds.ts` | plays a script |
 | `placesLive.ts` | which file gives life to which place; the newer places |

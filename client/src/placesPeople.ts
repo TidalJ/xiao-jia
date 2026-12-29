@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { stays } from "./clearing";
-import { buildExtra, type ExtraKind } from "./parts/characters/extras";
+import { buildExtra, sewExtra, type ExtraKind } from "./parts/characters/extras";
 import { visitors, type CastNow } from "./placesTypes";
 import type { ActionOptions, DrinkVariant, Expression, LimbTargets, PersonAction, PersonCharacter, PersonPose } from "./parts/characters/types";
 
@@ -39,14 +39,17 @@ export class Crowd {
   private readonly people: { p: PersonCharacter; m: CastMember; owed: number; saw: number }[] = [];
   private next = 0;
   private wait = 0;
+  private coming: Generator<void, void> | null = null;
   constructor(private readonly group: THREE.Group, private readonly cast: CastMember[], private readonly dress: (root: THREE.Object3D) => void,
     private readonly ox: number, private readonly oz: number, private readonly now?: (i: number, t: number) => CastNow | null, private readonly perFrame = 3) {}
 
   get ready(): boolean {
     return this.people.length === this.cast.length;
   }
-  private add(m: CastMember): void {
-    const p = buildExtra(m.look.kind, { seed: m.look.seed, build: m.look.build, pregnant: m.look.pregnant });
+  private *add(m: CastMember): Generator<void, void> {
+    yield* sewExtra(m.look.kind, { seed: m.look.seed, build: m.look.build });
+    yield;
+    const p = buildExtra(m.look.kind, { seed: m.look.seed, build: m.look.build });
     p.root.position.set(m.x, m.floor, m.z);
     p.setPose(m.pose, { surface: m.y - m.floor, blend: 0 });
     p.snap(m.x, m.z, m.facing);
@@ -57,9 +60,11 @@ export class Crowd {
     this.group.add(p.root);
     this.people.push({ p, m, owed: 0, saw: 0 });
   }
-  /** One more of them; true when nobody is missing. */
+  /** Works on the next one of them for a moment; true when nobody is missing. */
   addNext(): boolean {
-    if (!this.ready) this.add(this.cast[this.people.length]!);
+    if (this.ready) return true;
+    this.coming ??= this.add(this.cast[this.people.length]!);
+    if (this.coming.next().done) this.coming = null;
     return this.ready;
   }
   dispose(): void {
@@ -68,7 +73,7 @@ export class Crowd {
   update(dt: number, t = 0): void {
     if (!this.ready && --this.wait < 0) {
       this.addNext();
-      this.wait = 5;
+      this.wait = 1;
     }
     const n = this.people.length;
     for (let i = 0; i < n; i++) this.people[i]!.owed += dt;

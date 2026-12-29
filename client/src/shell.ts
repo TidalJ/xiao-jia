@@ -629,6 +629,8 @@ export function buildShell(): ShellBuild {
       const dist = Math.hypot(du, v);
       if (dist < near) { near = dist; from = v; }
     }
+    // the front door stands for everybody who goes out or comes in, or one would never see it open
+    if (op.kind === "front") used ||= near < PUSH + 0.5;
     const was = d.wantOpen;
     const w = op.to - op.from;
     const hinge = op.hinge === "to" ? op.to : op.from;

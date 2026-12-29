@@ -153,8 +153,8 @@ export function* steps(o: PlaceOptions = {}): Generator<number, Place, void> {
   /* ---- in front of the house ---- */
   const front = Z.front + 0.08; yield tick(); wall("facade-sign", R.buildClinicSign(), -3.0, 0.2, front + 0.01);
   yield tick(); set("planter-1", Wt.buildPlantLow(), -10.8, front + 0.27); yield tick(); set("planter-2", Wt.buildPlantLow(), 3.3, front + 0.27); yield tick(); set("planter-3", Wt.buildPlantLow(), 6.6, front + 0.27);
-  yield tick(); set("totem", St.buildClinicTotem(), -10.9, 4.72); yield tick(); set("tree-1", St.buildStreetTree(), 11.2, 5.2); yield tick(); set("street-bench", St.buildStreetBench(), 8.9, 4.75); yield tick(); set("bikes", St.buildBikeRack(), 4.95, 4.75);
-  yield tick(); yield tick(); const street1 = set("lamp-1", St.buildStreetLamp(), -11.45, 5.9), street2 = set("lamp-2", St.buildStreetLamp(), 7.3, 5.95); yield tick(); set("mailbox", St.buildMailbox(), 6.3, 5.75);
+  yield tick(); set("totem", St.buildClinicTotem(), -10.9, 4.42); yield tick(); set("tree-1", St.buildStreetTree(), 11.3, 4.5); yield tick(); set("street-bench", St.buildStreetBench(), 8.9, 4.42); yield tick(); set("bikes", St.buildBikeRack(), 4.95, 4.45);
+  yield tick(); yield tick(); const street1 = set("lamp-1", St.buildStreetLamp(), -11.45, 5.9), street2 = set("lamp-2", St.buildStreetLamp(), 7.3, 5.95); yield tick(); set("mailbox", St.buildMailbox(), 6.3, 5.95);
   for (const [i, x] of [-6.2, -5.4, 3.2, 4.0].entries()) set(`bollard-${i + 1}`, St.buildBollard(), x, 6.05);
 
   /* anchors that make no sense where the piece stands now */

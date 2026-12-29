@@ -17,7 +17,8 @@ import {
 import { LASTS } from "./once";
 import type { DrinkVariant, PersonAction } from "./parts/characters/types";
 import { PLACE_ACTS } from "./placeActs";
-import { PLACE_ORIGIN, expectPlaces } from "./places";
+import { expectPlaces } from "./places";
+import { parkingOf } from "./town/plan";
 import type { ActorScene, CatCare, PlaceId, Scene3D, ShowerStage, SpotId, TapTarget, Who } from "./sceneTypes";
 import {
   APP_LABEL, Beside, BottomBar, ChoiceBubble, Icon, ListRow, MOOD_LABEL, MainButton, MeterRow, NoticeLine, PhonePage, Pick, Picks, Progress,
@@ -2719,16 +2720,7 @@ export function App() {
       try { window.dispatchEvent(new CustomEvent("drive-view", { detail: "follow" })); } catch { /* ignore */ }
     }, switchMs + 7200);
   };
-  /* Parking is always outside: upstairs parks on the street below the
-     external staircase, never inside the rental floor. */
-  const carSpotFor = (place: string): [number, number] => {
-    const [ox, oz] = PLACE_ORIGIN[place as keyof typeof PLACE_ORIGIN] ?? [0, 0];
-    return place === "upstairs" ? [ox + 6.5, oz + 10.8] : [ox + 5.6, oz + 5.4];
-  };
-  const carSpotHere = (): [number, number] => {
-    if (out && doing?.kind === "outing") return carSpotFor(doing.place);
-    return [4.6, 14.6];
-  };
+  const carSpotHere = () => parkingOf(out && doing?.kind === "outing" ? doing.place : "home");
   const depart = (place: PlaceId, transport: "walk" | "vehicle" | "bus", dest?: Destination) => {
     setPendingDest(null);
     setTravelPicker(false);
@@ -2760,8 +2752,7 @@ export function App() {
       }));
       setArrival("vehicle");
       store("home-arrival", "vehicle");
-      const [ox, oz] = PLACE_ORIGIN[place];
-      driveTrip(model.shape, v.color, model.kind, carSpotHere(), carSpotFor(place),
+      driveTrip(model.shape, v.color, model.kind, carSpotHere(), parkingOf(place),
         () => goOut(place, dest), placeName);
       return;
     }
@@ -2769,8 +2760,7 @@ export function App() {
       if (!spend(6, `坐車去${placeName}車費`, "巴士站", "小團小鼠")) return;
       setArrival("bus");
       store("home-arrival", "bus");
-      const [ox, oz] = PLACE_ORIGIN[place];
-      driveTrip("bus", "#7fb3b0", "bus", carSpotHere(), carSpotFor(place),
+      driveTrip("bus", "#7fb3b0", "bus", carSpotHere(), parkingOf(place),
         () => goOut(place, dest), placeName);
       return;
     }
@@ -3224,19 +3214,21 @@ export function App() {
     const arriveHome = () => {
       if (workday) { goActivity("sofa", "今天先回家，窩在沙發休息"); }
       else begin(null);
+      setArrival("walk"); // the next way begins on foot again
+      store("home-arrival", "walk");
       if (babyLine) window.setTimeout(() => say(`回到家啦，libie 在門口迎接。${babyLine}`), 7600);
     };
     if (arrival === "vehicle" && activeVehicle && out) {
       const model = vehicleModel(activeVehicle.modelId)!;
-      driveTrip(model.shape, activeVehicle.color, model.kind, carSpotHere(), [4.6, 14.6], arriveHome, "家");
+      driveTrip(model.shape, activeVehicle.color, model.kind, carSpotHere(), parkingOf("home"), arriveHome, "家");
       return;
     }
     if (arrival === "bus" && out) {
-      driveTrip("bus", "#7fb3b0", "bus", carSpotHere(), [4.6, 14.6], arriveHome, "家");
+      driveTrip("bus", "#7fb3b0", "bus", carSpotHere(), parkingOf("home"), arriveHome, "家");
       return;
     }
     arriveHome();
-    say(babyLine ? `回到家啦。${babyLine}` : "回到家啦");
+    say(babyLine ? `回家囉。${babyLine}` : "回家囉");
   };
   const marketGo = (step: number) => {
     closePanel();
@@ -3704,18 +3696,25 @@ export function App() {
   const drink = useStable(making ? { kind: making.kind, phase: making.phase } : null);
 
   /* Arrived: the 3D home reports each of them; without a report 30 s are
-     enough for the longest way, errands included. Someone who went elsewhere is not waited for. */
+     enough for the longest way at home, errands included, and 150 s for one through the town.
+     Someone who went elsewhere is not waited for. */
   const [arrived, setArrived] = useState<Partial<Record<Who, SpotId>>>({});
   const places = `${scene.tuan.spot} ${scene.shu.spot}`;
   const [waitedFor, setWaitedFor] = useState("");
+  const areas = `${placeOf(scene.tuan.spot) ?? ""} ${placeOf(scene.shu.spot) ?? ""}`;
+  const cameFrom = useRef(areas);
   useEffect(() => {
     if (INSPECT_MODE) return;
-    const t = window.setTimeout(() => setWaitedFor(places), 30_000);
+    const t = window.setTimeout(() => setWaitedFor(places), areas === cameFrom.current ? 30_000 : 150_000);
     return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [places]);
   const there = waitedFor === places ||
     (["tuan", "shu"] as const).every((who) => (!moment && Boolean(solo[who] || going[who] || own[who])) || arrived[who] === scene[who].spot);
-  useEffect(() => setSettled(there), [there]);
+  useEffect(() => {
+    setSettled(there);
+    if (there) cameFrom.current = areas;
+  }, [there, areas]);
   const ownThere = (["tuan", "shu"] as const).filter((who) => own[who]?.seconds && arrived[who] === own[who]!.scene.spot).join();
   useEffect(() => {
     if (!ownThere) return;

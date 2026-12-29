@@ -5,7 +5,8 @@ import { bellyGeometry, handParts } from "./body";
 import { headSdf, onFace, skull, type Face } from "./head";
 import { cuffs, shoeSkin, armSkin, bare, band, calfSkin, collar, cord, ctx, drape, front, lift, neckRing, onTop, reach, sewn, shirt, tone, trousers, twin, type Ctx, type Dressed, type Top, type Wear } from "./outfits";
 import { buildPerson, type Person } from "./people";
-import { ball, blend, both, cut, egg, grow, half, limb, mesh, mirror, move, ramp, ring, slim, strand, type Part, type Sdf, type Skin, type V3 } from "./sdf";
+import { ball, blend, both, cut, egg, grow, half, inTurns, limb, mesh, mirror, move, ramp, ring, slim, strand, type Part, type Sdf, type Skin,
+  type V3 } from "./sdf";
 import { rigid } from "./skeleton";
 import type { PersonCharacter, PoseOptions, PersonPose, WorldAnchor } from "./types";
 
@@ -63,9 +64,12 @@ export const HAIR: Record<Style, () => Sdf> = {
       strand([over(0.2, 1.3, 0.014), over(-0.3, 0.9, 0.02), over(-0.78, 0.5, 0.016), [-0.176, -0.0, 0.112], [-0.182, -0.1, 0.1]], [0.03, 0.04, 0.036, 0.026, 0.012], 9), strand([over(0.2, 1.3, 0.014), over(0.55, 0.9, 0.018), over(0.95, 0.45, 0.014), [0.19, -0.02, 0.09], [0.186, -0.11, 0.092]], [0.03, 0.036, 0.034, 0.024, 0.012], 9));
   },
   tail: () => blend(0.014, combed(tight, 15, 0.004), burns, lock([[0.15, 1.25], [-0.4, 0.85, 0.014], [-0.95, 0.42, 0.01], [-1.3, 0.12, 0.002]], 0.034), lock([[0.15, 1.25], [0.62, 0.85, 0.012], [1.05, 0.42, 0.008], [1.35, 0.12, 0.002]], 0.032),
-    strand([[0, 0.17, -0.15], [0, 0.225, -0.235], [0, 0.15, -0.325], [0.0, -0.02, -0.315], [0.0, -0.13, -0.265]], [0.034, 0.05, 0.062, 0.048, 0.01], 9)),
+    strand([[0, 0.09, -0.175], [0, 0.12, -0.255], [0, 0.05, -0.33], [0.0, -0.08, -0.315], [0.0, -0.17, -0.265]], [0.034, 0.05, 0.062, 0.048, 0.01],
+      9)), // tied below the crown, not to be seen over the forehead
   bun: () => blend(0.012, combed(tight, 15, 0.004), lock([[0, 1.3], [-0.55, 0.85, 0.012], [-1.05, 0.4, 0.008], [-1.35, 0.12, 0.002]], 0.03), lock([[0, 1.3], [0.55, 0.85, 0.012], [1.05, 0.4, 0.008], [1.35, 0.12, 0.002]], 0.03), lock([[-0.1, 1.35], [-0.05, 0.95, 0.01], [0.3, 0.62, 0.006]], 0.026),
-    cut(0.012, egg([0, 0.232, -0.15], [0.082, 0.07, 0.075], [-0.6, 0, 0]), ring([0, 0.235, -0.155], 0.09, 0.086, 0.01, [-0.2, 0, 0.45])), mirror(strand([[0.183, 0.04, 0.08], [0.197, -0.04, 0.085], [0.186, -0.12, 0.09]], [0.014, 0.013, 0.004], 5))),
+    cut(0.012, egg([0, -0.07, -0.212], [0.08, 0.07, 0.058]), ring([0, -0.07, -0.212], 0.088, 0.066, 0.01, [0.2, 0, 0.45])),
+      // low at the nape: the knot on top is 小團's
+    mirror(strand([[0.183, 0.04, 0.08], [0.197, -0.04, 0.085], [0.186, -0.12, 0.09]], [0.014, 0.013, 0.004], 5))),
   curly: () => { const b = blend(0.03, cut(0.03, both(0.03, grow(egg([0, 0.025, -0.02], [0.2, 0.2, 0.195]), 0.05), half([0, -0.09, -0.02], [0, -0.8, 0.5])), egg([0, -0.07, 0.23], [0.17, 0.175, 0.19])));
     return (x, y, z) => b(x, y, z) - 0.015 * Math.sin(x * 44 + 1) * Math.sin(y * 44) * Math.sin(z * 44 + 0.6) - 0.004; },
   long: () => {
@@ -334,7 +338,10 @@ export function lookOf(kind: ExtraKind, s: number, build: "tuan" | "shu", o: Ext
 /** hair, beard and glasses, from the styles that go with the clothes */
 export function styleOf(look: Look, kind: ExtraKind, build: "tuan" | "shu", styles: Style[] | undefined, o: ExtraOptions): void {
   const n = EXTRA_KINDS.indexOf(kind), s = look.seed, all: Style[] = ["crop", "bob", "part", "long", "curly", "tail", "beard", "bun", "wave"], list = (styles ?? all).filter((q) => q !== "beard" || build === "tuan");
-  look.style = pick(list, s); if (!o.hair && kind !== "child" && (s + n) % 7 === 5) look.hair = GREY; look.beard = look.style === "beard" || (build === "tuan" && kind !== "child" && (s * 5 + n) % 6 === 1); look.glasses = kind !== "swimmer" && kind !== "child" && (s * 3 + n) % 4 === 1;
+  look.style = pick(list, s); if (!o.hair && kind !== "child" && (s + n) % 7 === 5) look.hair = GREY;
+  if (look.style === "bob" && !o.hair && look.hair !== GREY) look.hair = HAIRS[4]!; // the brown bob is 小鼠's
+  look.beard = look.style === "beard" || (build === "tuan" && kind !== "child" && (s * 5 + n) % 6 === 1);
+  look.glasses = kind !== "swimmer" && kind !== "child" && (s * 3 + n) % 4 === 1;
 }
 export const sizeOf = (kind: ExtraKind, seed: number) => (kind === "child" ? 0.7 + (seed % 3) * 0.03 : [1, 0.965, 1.03, 0.985, 1.015][seed % 5]!);
 const store = new Map<string, { clothes: Part[]; head: Part[]; look: Look }>();
@@ -351,10 +358,14 @@ function person(kind: ExtraKind, seed: number, o: ExtraOptions) {
   if (kind === "patient" && s % 2 === 0) head.push(sewn(skull, [[-0.02, 0.055], [0.055, 0.075], [0.05, 0.1], [-0.025, 0.08]], 0.005, "#f3d9bd", K, { inset: 0.004 }));
   e = { clothes: [...d.parts, ...hands(look)], head, look }; store.set(key, e); return { key, ...e, build };
 }
-const ringTie = (c: string): Part => solid(ring([0, 0.196, -0.192], 0.037, 0.037, 0.015, [-0.95, 0, 0]), [-0.066, 0.12, -0.25], [0.066, 0.27, -0.13], 0.022, c, headSkin, 0.8);
+const ringTie = (c: string): Part => solid(ring([0, 0.106, -0.217], 0.037, 0.037, 0.015, [-1.2, 0, 0]), [-0.066, 0.03, -0.275], [0.066, 0.18, -0.155],
+  0.022, c, headSkin, 0.8);
 const copy = (p: Part): Part => ({ ...p, pos: p.pos.slice() });
 let count = 0;
 
+/** Sews the clothes of a background person in short steps; buildExtra() with the same numbers is quick afterwards. */
+export function* sewExtra(name: ExtraKind | (string & {}), o: ExtraOptions & { seed: number }): Generator<void, void> {
+  yield* inTurns(() => person(extraKind(name), o.seed, o)); }
 /** A background person. Unknown kinds dress like a shopper. Add `.root` to the scene, then setPose / setAction / update as for 小團. */
 export function buildExtra(name: ExtraKind | (string & {}), o: ExtraOptions = {}): PersonCharacter {
   const kind = extraKind(name), seed = o.seed ?? count++, p = person(kind, seed, o), face = lightFace(p.look); if (kind === "child") { face.group.scale.setScalar(1.12); face.group.position.y = 0.018; }

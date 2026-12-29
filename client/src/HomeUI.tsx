@@ -228,7 +228,7 @@ export function TopBar({ time, date, mood, onMood, who, following, onWho, house,
    collaborator entry — no public share link. The two of them can check
    at a glance that they opened the same version (small, under the clock;
    with the date in the phone's settings); bump it on every publish. */
-export const HOME_VERSION = "v81";
+export const HOME_VERSION = "v82";
 export const HOME_UPDATED = "2026-12-29 更新";
 
 export function VersionBadge() {

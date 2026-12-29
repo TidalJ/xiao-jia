@@ -6,14 +6,14 @@ import { marketLife } from "./placesMarket";
 import { officeLife } from "./placesOffice";
 import { parkLife } from "./placesPark";
 import { poolLife } from "./placesPool";
-import type { buildClothingShop, buildJewelryShop } from "./parts/shops/place";
+import type { buildShop } from "./parts/shops/place";
 import type { buildEstate } from "./parts/estate/place";
 import { LISTINGS, getSelectedListing } from "./estate";
 import type { buildHospital } from "./parts/hospital/place";
 import { getPregnancyVisual } from "./pregnancy";
 import type { buildPlace as buildTcm } from "./parts/tcm/place";
 import { PLACE_ACTS } from "./placeActs";
-import { visitors, type Extra, type RawPlace, type RoundsView, type Script } from "./placesTypes";
+import { visitors, type Built, type Extra, type RawPlace, type RoundsView, type Script } from "./placesTypes";
 import { destinationById } from "./travel";
 import { emptyPlot, getGardenVisual, plotStage, seededChickens, seededPlots, type Chickens, type Plot } from "./garden";
 import type { buildGarden } from "./parts/garden/place";
@@ -28,9 +28,9 @@ const LIFE: Partial<Record<PlaceId, (raw: RawPlace, ox: number, oz: number) => E
 };
 
 function newPlaceExtras(id: PlaceId, raw: RawPlace, ox: number, oz: number): Extra {
-  if (id === "tcm") return (raw as ReturnType<typeof buildTcm>).life;
+  if (id === "tcm") return (raw as Built<typeof buildTcm>).life;
   if (id === "clothing") {
-    const p = raw as ReturnType<typeof buildClothingShop>;
+    const p = raw as Built<typeof buildShop>;
     /* Curtains follow the people, per booth: bunched open while they walk
        through the opening, drawn only once they are well inside changing,
        and opened again as they head back out — nobody walks through a
@@ -68,7 +68,7 @@ function newPlaceExtras(id: PlaceId, raw: RawPlace, ox: number, oz: number): Ext
     };
   }
   if (id === "estate") {
-    const p = raw as ReturnType<typeof buildEstate>;
+    const p = raw as Built<typeof buildEstate>;
     let shown = "";
     return {
       taps: [
@@ -89,7 +89,7 @@ function newPlaceExtras(id: PlaceId, raw: RawPlace, ox: number, oz: number): Ext
     };
   }
   if (id === "hospital") {
-    const p = raw as ReturnType<typeof buildHospital>;
+    const p = raw as Built<typeof buildHospital>;
     let shown = "";
     return {
       taps: [
@@ -132,7 +132,7 @@ function newPlaceExtras(id: PlaceId, raw: RawPlace, ox: number, oz: number): Ext
     };
   }
   if (id === "jewelry") {
-    void (raw as ReturnType<typeof buildJewelryShop>);
+    void (raw as Built<typeof buildShop>);
     return {
       taps: [
         { label: "首飾櫃", line: "玻璃櫃裡項鏈、耳環、戒指、手錶，慢慢挑", step: "main", box: [0, 0.9, -3.45, 11.5, 1.8, 0.9] },
@@ -165,7 +165,7 @@ function newPlaceExtras(id: PlaceId, raw: RawPlace, ox: number, oz: number): Ext
     };
   }
   if (id === "garden") {
-    const p = raw as ReturnType<typeof buildGarden>;
+    const p = raw as Built<typeof buildGarden>;
     const read = <T,>(key: string, fallback: T): T => {
       try { return { ...fallback, ...(JSON.parse(localStorage.getItem(key) ?? "{}") as object) } as T; }
       catch { return fallback; }

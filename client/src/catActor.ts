@@ -45,6 +45,9 @@ const STROLL: readonly (readonly [SpotId, CatAction | null])[] = [
 /** She only does these under somebody's hand. */
 const UNDER_HAND = new Set<CatAction>(["pet", "brush", "knead"]);
 const NOBODY: readonly Body[] = [];
+/** Beside the way in, and the door she looks at from there. */
+const HALL: Point = [4.8, 10.1];
+const DOOR = { x: 5.85, z: 11.5 };
 const at3 = new THREE.Vector3();
 
 export class CatActor {
@@ -68,6 +71,11 @@ export class CatActor {
   private calledFrom: { x: number; z: number } | null = null;
   private readonly land = new THREE.Vector3();
   private readonly shiftTo = new THREE.Vector3();
+
+  /** Somebody goes out or comes home: that is where she sits. */
+  private hall: CatGoal | null = null;
+  /** She has waited there for somebody who came back. */
+  metAtDoor = false;
 
   constructor(private readonly world: World) {
     this.char = buildLibie();
@@ -115,6 +123,28 @@ export class CatActor {
     else this.goal = { ...this.at!, pose: this.char.pose, action: null };
   }
 
+  /** Watches the front door, or goes round the legs of whoever has just come in; null: as before. */
+  door(kind: "watch" | "rub" | null, who: PersonActor | null, waiting: boolean): void {
+    // what somebody does with her goes first
+    if (!kind || !this.scene || this.scene.action !== null || this.scene.key === "here.cat" || this.phase === "new") {
+      if (!this.hall) return;
+      this.hall = null;
+      this.metAtDoor = false;
+      this.goal = this.scene;
+      this.outing = this.calm = 0;
+      return;
+    }
+    if (waiting) this.metAtDoor = true;
+    const key = `hall.${kind}`;
+    if (this.hall?.key === key) return;
+    if (kind === "rub") {
+      const at = this.inFront(who);
+      if (at) this.hall = { key, spot: at.spot, pose: "stand", action: "rub" };
+      return;
+    }
+    const at = this.world.catNav.nearestOpen(HALL) ?? HALL;
+    this.hall = { key, spot: { x: at[0], y: 0, z: at[1], facing: turnTo({ x: at[0], z: at[1] }, DOOR), pose: "stand", approach: at }, pose: "sit", action: "watch" };
+  }
   /** Right where she is: a jump is finished first, a walk ends at once. */
   private stayHere(next: CatGoal): void {
     this.goal = next;
@@ -252,8 +282,13 @@ export class CatActor {
       this.linger -= dt;
       if (this.linger <= 0) this.goal = this.scene;
     }
-    this.await(c);
-    this.stroll(dt, c);
+    if (this.hall) {
+      this.goal = this.hall;
+      this.linger = 0;
+    } else {
+      this.await(c);
+      this.stroll(dt, c);
+    }
     const g = this.goal!;
     switch (this.phase) {
       case "there":
@@ -320,7 +355,7 @@ export class CatActor {
     if (this.phase === "walking") this.turn = mover.heading;
     // the feather is the only thing that counts
     else if (this.phase === "there" && char.action === "wand" && c.wand) this.turn = turnTo(this.pos, c.wand.pos);
-    else if (this.phase === "there" && this.at!.key === "catWait") this.turn = this.at!.spot.facing;
+    else if (this.phase === "there" && (this.at!.key === "catWait" || this.at!.key === "hall.watch")) this.turn = this.at!.spot.facing;
     if (!char.busy && this.phase !== "there" && this.phase !== "shift") this.pos.y += (0 - this.pos.y) * Math.min(1, dt * 12);
     mover.onFloor = this.pos.y < JUMP_FROM;
     this.watch(c);

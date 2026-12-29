@@ -13,6 +13,9 @@ node tools/xj.mjs act <what> [sec]    plays one thing without pictures (10 s): w
 node tools/xj.mjs map <place|room>    the floor as text: solid, free, every named spot with its numbers     map play     map kitchen
 node tools/xj.mjs look [step ...]     presses buttons in the real page and takes a picture (30 s)
                                         look "出門>去玩@8" "做事>盪鞦韆@14" --at "sat 20:00" --out a.png     (@ = seconds that pass)
+                                        they are there at once; with --walk yes they need their time
+node tools/xj.mjs walk [place ...]    sends them there and home again, says who jumps or never arrives (15 s a place)
+                                        walk clinic market     walk all     walk minds (changes of mind, one alone)
 node tools/xj.mjs model <in.glb> <out.glb> [--triangles 20000] [--texture 1024]
                                         a generated model: says what is wrong with it and makes it small enough for a phone
 node tools/xj.mjs types               TypeScript over client/
@@ -54,6 +57,12 @@ const RUN = {
   rules: async () => list("rules", (await import("./lib/rules.mjs")).rules(rest[0])),
   guide, types,
   check: async () => (await guide()) + (await types()) + (await build()),
+  walk: async () => {
+    const { walk, TOWN } = await import("./lib/walk.mjs");
+    const r = await walk((await buildPage()).dir, rest[0] === "all" ? [...TOWN, "minds"] : rest.length ? rest : ["clinic"]);
+    if (r.skipped) { console.log("no Chrome or Edge found: set XJ_BROWSER to the program"); return 2; }
+    return list("walk", r.faults);
+  },
   look: async () => {
     const { dir } = await buildPage();
     const r = await (await import("./lib/look.mjs")).look(dir, rest, flags);

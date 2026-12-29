@@ -1,9 +1,8 @@
 import * as THREE from "three";
 import { measurePieces } from "./clearing";
 import { NavGrid } from "./nav";
-import { isOver } from "./once";
 import { ROWS, type Ref } from "./placeActs";
-import { buildClinicPlace } from "./placesClinic";
+import { clinicSteps } from "./placesClinic";
 import { cutWide, joinStill } from "./placesJoin";
 import { grips, nearest, nodes, WHO } from "./placesKit";
 import { extras } from "./placesLive";
@@ -11,28 +10,31 @@ import { placeLamps } from "./placesNight";
 import { Crowd, type CastMember, type Look } from "./placesPeople";
 import { Rounds } from "./placesRounds";
 import { visitors, type Drive, type Now, type RawPlace, type SpotLive } from "./placesTypes";
-import { buildPlace as buildBeach } from "./parts/beach/place";
-import { buildPlace as buildGym } from "./parts/gym/place";
-import { buildPlace as buildMarket } from "./parts/market/place";
-import { buildPlace as buildOffice } from "./parts/office/place";
+import { steps as beachSteps } from "./parts/beach/place";
+import { steps as gymSteps } from "./parts/gym/place";
+import { steps as marketSteps } from "./parts/market/place";
+import { steps as officeSteps } from "./parts/office/place";
 import { buildBigTree, buildBush, buildFlowerBed, buildHedge, buildTree } from "./parts/park/nature";
-import { buildPlace as buildPark } from "./parts/park/place";
-import { buildPlace as buildPool } from "./parts/pool/place";
+import { steps as parkSteps } from "./parts/park/place";
+import { steps as poolSteps } from "./parts/pool/place";
 import { buildPlace as buildTcm } from "./parts/tcm/place";
-import { buildClothingShop, buildJewelryShop } from "./parts/shops/place";
+import { buildShop } from "./parts/shops/place";
 import { buildEstate } from "./parts/estate/place";
 import { buildHospital } from "./parts/hospital/place";
 import { buildBabyShop } from "./parts/babyshop/place";
-import { DESTINATION_BUILDERS } from "./parts/travel/destinations";
+import { DESTINATION_STEPS } from "./parts/travel/destinations";
 import { buildCarshop } from "./parts/carshop/place";
 import { buildGarden } from "./parts/garden/place";
 import { buildUpstairs } from "./parts/upstairs/place";
 import type { Anchor, Piece } from "./parts/shared/kit";
 import type { Point, Rect } from "./plan";
+import { isOver } from "./once";
 import type { PlaceId, WorldSpot } from "./sceneTypes";
 import { SKY } from "./stage";
+import { isInPlace, PLACE_ORIGIN } from "./town/plan";
 
 export { PLACE_ACTS } from "./placeActs";
+export { PLACE_ORIGIN } from "./town/plan";
 export { visitors, type Drive, type Now, type SpotLive } from "./placesTypes";
 
 /* ------------------------------------------------------------------ */
@@ -72,8 +74,8 @@ export interface PlaceBuild {
   update(dt: number, t: number, night: boolean): void;
   /** Extras by the same keys as `spots`. */
   live: Record<string, SpotLive>;
-  /** Builds one of the other people; true when nobody is missing. Call it a few times behind a cover to avoid hitches later. */
-  prepare(): boolean;
+  /** Works on the other people until that moment; true when nobody is missing. */
+  prepare(until?: number): boolean;
   /** What the couple does here now (a step of PLACE_ACTS, null = nothing): starts their machines, the swing, the shopping
       round. `now` skips the way there. Call it when they arrive; at the supermarket when they set out. */
   begin(step: string | null, now?: boolean): void;
@@ -96,32 +98,22 @@ export interface PlaceBuild {
   early: boolean;
   dispose(): void;
 }
-/** Where a place stands in the world; the home is at the origin. */
-export const PLACE_ORIGIN: Record<PlaceId, readonly [number, number]> = {
-  it: [200, 0], clinic: [300, 0], market: [400, 0], pool: [500, 0], gym: [600, 0], travel: [700, 0], play: [800, 0], tcm: [900, 0], clothing: [1000, 0], jewelry: [1100, 0], estate: [1200, 0], hospital: [1300, 0], babyshop: [1400, 0],
-  mountain: [1500, 0], onsen: [1600, 0], oldtown: [1700, 0], city: [1800, 0], farm: [1900, 0], island: [2000, 0], carshop: [2100, 0], garden: [2200, 0], upstairs: [2300, 0],
-};
-
-const SOURCE: Record<PlaceId, () => RawPlace> = {
-  it: buildOffice,
-  clinic: buildClinicPlace,
-  tcm: buildTcm as () => RawPlace,
-  market: buildMarket,
-  pool: buildPool,
-  gym: buildGym,
-  travel: buildBeach,
-  play: buildPark,
-  clothing: buildClothingShop,
-  jewelry: buildJewelryShop,
+/** The rooms and their furniture, put together in short steps. */
+const SOURCE: Record<PlaceId, () => Generator<unknown, RawPlace>> = {
+  it: officeSteps,
+  clinic: clinicSteps,
+  tcm: buildTcm as () => Generator<unknown, RawPlace>,
+  market: marketSteps,
+  pool: poolSteps,
+  gym: gymSteps,
+  travel: beachSteps,
+  play: parkSteps,
+  clothing: () => buildShop("clothing"),
+  jewelry: () => buildShop("jewelry"),
   estate: buildEstate,
   hospital: buildHospital,
   babyshop: buildBabyShop,
-  mountain: DESTINATION_BUILDERS.mountain!,
-  onsen: DESTINATION_BUILDERS.onsen!,
-  oldtown: DESTINATION_BUILDERS.oldtown!,
-  city: DESTINATION_BUILDERS.city!,
-  farm: DESTINATION_BUILDERS.farm!,
-  island: DESTINATION_BUILDERS.island!,
+  ...DESTINATION_STEPS,
   carshop: buildCarshop,
   garden: buildGarden,
   upstairs: buildUpstairs,
@@ -309,14 +301,13 @@ const FIRST: Partial<Record<PlaceId, readonly (() => unknown)[]>> = {
     ...([undefined, "blush", undefined, "butter", "lilac", undefined, "butter", "blush"] as const).flatMap((f, i) => (i ? [() => buildBush(i, f)] : [])),
   ],
 };
-/** Puts a place together. One step (the part's own building) is long, "long" comes before it; all others are short. */
-function* construct(id: PlaceId): Generator<"long" | void, PlaceBuild> {
+/** Puts a place together, in short steps. */
+function* construct(id: PlaceId): Generator<unknown, PlaceBuild> {
   for (const make of FIRST[id] ?? []) {
     make();
     yield;
   }
-  yield "long";
-  const raw = SOURCE[id]();
+  const raw = yield* SOURCE[id]();
   yield;
   const [ox, oz] = PLACE_ORIGIN[id];
   const extra = extras(id, raw, ox, oz);
@@ -438,8 +429,8 @@ function* construct(id: PlaceId): Generator<"long" | void, PlaceBuild> {
     framing: { target: new THREE.Vector3(ox + v.x, 0.6, oz + v.z), dist: v.dist, yawDeg: 15, pitchDeg: 42 },
     view: (key) => views[key] ?? null,
     floorAt: extra.floorAt,
-    prepare: () => {
-      for (const until = performance.now() + 14; ;) {
+    prepare: (until = performance.now() + 14) => {
+      for (;;) {
         if (more() && crowd.addNext()) return true;
         if (performance.now() >= until) return false;
       }
@@ -507,14 +498,12 @@ function roomFor(nav: NavGrid, s: WorldSpot, other: Point | undefined): Point {
 /** So many are kept; the one that was left the longest ago goes first. */
 const KEEP = 4;
 const built = new Map<PlaceId, PlaceBuild>();
-const started = new Map<PlaceId, Generator<"long" | void, PlaceBuild>>();
-/** The one whose next step is a long one. */
-let heavy: PlaceId | null = null;
+const started = new Map<PlaceId, Generator<unknown, PlaceBuild>>();
 const usedAt = new Map<PlaceId, number>();
 let uses = 0;
 
 /** Nobody of the two is there. */
-const empty = (id: PlaceId): boolean => visitors.every((v) => Math.abs(v.x - PLACE_ORIGIN[id][0]) > 50);
+const empty = (id: PlaceId): boolean => visitors.every((v) => !isInPlace(id, v.x, v.z, 3));
 function finish(id: PlaceId, p: PlaceBuild): PlaceBuild {
   started.delete(id);
   built.set(id, p);
@@ -535,7 +524,6 @@ export function getPlace(id: PlaceId): PlaceBuild {
     return p;
   }
   const job = started.get(id) ?? construct(id);
-  if (heavy === id) heavy = null;
   for (;;) {
     const r = job.next();
     if (r.done) return finish(id, r.value);
@@ -546,42 +534,37 @@ export const placeIfBuilt = (id: PlaceId): PlaceBuild | null => built.get(id) ??
 
 let wanted: readonly PlaceId[] = [];
 let notBefore = 0;
+/** Somebody is on the way there, or looks at it already: this one comes before all guesses. */
+let needed: PlaceId | null = null;
+export const needPlace = (id: PlaceId | null): void => { needed = id; };
 /** A hint: these places are probably wanted soon, the likeliest first. */
 export function expectPlaces(ids: readonly PlaceId[]): void {
   wanted = ids.slice(0, KEEP - 1);
   notBefore = Math.max(notBefore, performance.now() + 380); // the sheet that gave the hint slides in first
 }
-/** A helping of preparation, once per frame. Short steps always fit in; the long ones (the building itself, each person)
-    only run when `calm`: something covers most of the view. Returns a place when it has just become ready. */
+/** A helping of preparation, once per frame; a bigger one when `calm`: nothing moves that anyone looks at, or there is no
+    time left. The buildings first, then their people. Returns a place when it has just become ready. */
 export function prepareAhead(calm: boolean): PlaceBuild | null {
   const now = performance.now();
   if (now < notBefore) return null;
-  // the buildings first, then their people
-  const next = wanted.find((id) => !built.has(id));
-  if (!next) {
-    const p = calm && wanted.map((id) => built.get(id)!).find((q) => !peopled.has(q));
-    if (!p) return null;
-    if (p.prepare()) peopled.add(p);
-    notBefore = performance.now() + 180;
+  const until = now + (calm ? 12 : 4);
+  const alone = needed && built.get(needed);
+  if (alone && !peopled.has(alone)) {
+    if (alone.prepare(until)) peopled.add(alone);
     return null;
   }
-  if (heavy === next && !calm) return null;
+  const next = needed && !alone ? needed : wanted.find((id) => !built.has(id));
+  if (!next) {
+    const p = wanted.map((id) => built.get(id)!).find((q) => !peopled.has(q));
+    if (p?.prepare(until)) peopled.add(p);
+    return null;
+  }
   const job = started.get(next) ?? construct(next);
   started.set(next, job);
   do {
-    const long = heavy === next;
-    heavy = null;
     const r = job.next();
     if (r.done) return finish(next, r.value);
-    if (r.value === "long") {
-      heavy = next;
-      return null;
-    }
-    if (long) {
-      notBefore = performance.now() + 250;
-      return null;
-    }
-  } while (performance.now() - now < 6);
+  } while (performance.now() < until);
   return null;
 }
 /** Those whose people are all there. */

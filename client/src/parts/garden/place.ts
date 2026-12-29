@@ -108,15 +108,16 @@ function chickenMesh(i: number): THREE.Group {
   return g;
 }
 
-export function buildGarden(): GardenPlace {
+/** In short steps, so that the picture goes on meanwhile. */
+export function* buildGarden(): Generator<void, GardenPlace> {
   const g = new THREE.Group(); g.name = "garden";
   const obstacles: Rect[] = [];
   const solid = (x: number, z: number, w: number, d: number) => { obstacles.push([x, z, w, d]); };
-  ground(g, 19, 13.5, "grass");
-  ground(g, 3.2, 12.5, "stone", [2.9, 0.012, 0]); // garden path
-  sign(g, "小團小鼠後花園", 2.6, [2.9, 1.7, 6.1], 0, "#41603b", "#fdf6ec");
+  ground(g, 19, 13.5, "grass"); yield;
+  ground(g, 3.2, 12.5, "stone", [2.9, 0.012, 0]); yield; // garden path
+  sign(g, "小團小鼠後花園", 2.6, [2.9, 1.7, 6.1], 0, "#41603b", "#fdf6ec"); yield;
   for (const sd of [-1, 1])
-    put(g, cyl(0.045, 0.055, 1.7, 8), woodMat("#7a5a3a"), { at: [2.9 + sd * 1.15, 0.85, 6.16] });
+    { put(g, cyl(0.045, 0.055, 1.7, 8), woodMat("#7a5a3a"), { at: [2.9 + sd * 1.15, 0.85, 6.16] }); yield; }
   // raised beds
   const bedGroups: THREE.Group[] = [];
   PLOT_AT.forEach(([x, z], i) => {
@@ -132,37 +133,38 @@ export function buildGarden(): GardenPlace {
     const plants = new THREE.Group(); plants.name = "plants"; bed.add(plants);
     bedGroups.push(plants);
     solid(x, z, 2.85, 1.5);
-  });
+  }); yield;
   // flower border along the path
-  for (let i = 0; i < 9; i++) bush(g, 1.55, -5.4 + i * 1.35, 0.62, ["#e8a0a8", "#f3d48a", "#c9a0d9"][i % 3]);
+  for (let i = 0; i < 9; i++) { bush(g, 1.55, -5.4 + i * 1.35, 0.62, ["#e8a0a8", "#f3d48a", "#c9a0d9"][i % 3]); yield; }
   // tool shed + watering can + tools
-  const shed = new THREE.Group(); shed.position.set(-7.9, 0, -5.3); shed.rotation.y = 0.3; g.add(shed);
-  put(shed, rbox(2.3, 1.8, 1.7, 0.04), woodMat("#9a6c44"), { at: [0, 0.9, 0] });
+  const shed = new THREE.Group(); shed.position.set(-7.9, 0, -5.3); shed.rotation.y = 0.3; g.add(shed); yield;
+  put(shed, rbox(2.3, 1.8, 1.7, 0.04), woodMat("#9a6c44"), { at: [0, 0.9, 0] }); yield;
   for (const sd of [-1, 1])
-    put(shed, rbox(1.5, 0.08, 2.05, 0.03), paint("#5f4a38", 0.9), { at: [sd * 0.58, 2.12, 0], rot: [0, 0, -sd * 0.55] });
-  put(shed, rbox(0.8, 1.35, 0.06, 0.02), woodMat("#6e4a2b"), { at: [-0.35, 0.68, 0.87] });
-  put(shed, rbox(0.62, 0.62, 0.05, 0.02), paint("#ffe9a8", 0.35), { at: [0.58, 1.15, 0.87] });
-  sign(shed, "工具房", 1.0, [0, 1.72, 0.9], 0, "#5f452c", "#f6ead6");
+    { put(shed, rbox(1.5, 0.08, 2.05, 0.03), paint("#5f4a38", 0.9), { at: [sd * 0.58, 2.12, 0], rot: [0, 0, -sd * 0.55] }); yield; }
+  put(shed, rbox(0.8, 1.35, 0.06, 0.02), woodMat("#6e4a2b"), { at: [-0.35, 0.68, 0.87] }); yield;
+  put(shed, rbox(0.62, 0.62, 0.05, 0.02), paint("#ffe9a8", 0.35), { at: [0.58, 1.15, 0.87] }); yield;
+  sign(shed, "工具房", 1.0, [0, 1.72, 0.9], 0, "#5f452c", "#f6ead6"); yield;
   solid(-7.9, -5.3, 2.7, 2.1);
-  const can = new THREE.Group(); can.position.set(-6.2, 0, -4.2); can.rotation.y = 0.7; g.add(can);
-  put(can, cyl(0.17, 0.2, 0.34, 14), paint("#7fb3b0", 0.5), { at: [0, 0.17, 0] });
-  put(can, cyl(0.02, 0.045, 0.42, 9), paint("#7fb3b0", 0.5), { at: [0.26, 0.22, 0], rot: [0, 0, -1.05] });
-  put(can, sph(0.07, 10, 8), paint("#5f8a8a", 0.5), { at: [0.44, 0.32, 0], scale: [1, 0.6, 1] });
-  put(can, torus(0.15, 0.022, 7, 18, PI), paint("#5f8a8a", 0.5), { at: [-0.05, 0.36, 0], rot: [0, PI / 2, 0] });
+  const can = new THREE.Group(); can.position.set(-6.2, 0, -4.2); can.rotation.y = 0.7; g.add(can); yield;
+  put(can, cyl(0.17, 0.2, 0.34, 14), paint("#7fb3b0", 0.5), { at: [0, 0.17, 0] }); yield;
+  put(can, cyl(0.02, 0.045, 0.42, 9), paint("#7fb3b0", 0.5), { at: [0.26, 0.22, 0], rot: [0, 0, -1.05] }); yield;
+  put(can, sph(0.07, 10, 8), paint("#5f8a8a", 0.5), { at: [0.44, 0.32, 0], scale: [1, 0.6, 1] }); yield;
+  put(can, torus(0.15, 0.022, 7, 18, PI), paint("#5f8a8a", 0.5), { at: [-0.05, 0.36, 0], rot: [0, PI / 2, 0] }); yield;
   for (const [x, z, ry] of [[-6.75, -4.5, 0.4], [-6.5, -4.65, 0.15]] as const) {
     put(g, cyl(0.02, 0.025, 0.95, 7), woodMat("#a97f4e"), { at: [x, 0.48, z], rot: [0.32, 0, ry] });
     put(g, rbox(0.16, 0.26, 0.03, 0.01), paint("#8a8f96", 0.4), { at: [x + Math.sin(ry) * 0.42, 0.06, z + 0.16], rot: [0.5, ry, 0] });
+    yield;
   }
   // chicken coop + run
-  const coop = new THREE.Group(); coop.position.set(6.6, 0, -4.1); coop.rotation.y = -0.25; g.add(coop);
-  put(coop, rbox(2.5, 1.25, 1.8, 0.04), woodMat("#b98a5a"), { at: [0, 0.85, 0] });
+  const coop = new THREE.Group(); coop.position.set(6.6, 0, -4.1); coop.rotation.y = -0.25; g.add(coop); yield;
+  put(coop, rbox(2.5, 1.25, 1.8, 0.04), woodMat("#b98a5a"), { at: [0, 0.85, 0] }); yield;
   for (const sd of [-1, 1])
-    put(coop, rbox(1.6, 0.08, 2.15, 0.03), paint("#b34f38", 0.85), { at: [sd * 0.62, 1.78, 0], rot: [0, 0, -sd * 0.52] });
-  put(coop, rbox(0.62, 0.72, 0.06, 0.02), woodMat("#6e4a2b"), { at: [-0.55, 0.72, 0.92] });
-  put(coop, rbox(0.72, 0.5, 0.05, 0.02), paint("#ffe9a8", 0.4), { at: [0.62, 1.05, 0.92] });
-  for (const sd of [-1, 1]) for (const fz of [-1, 1])
-    put(coop, cyl(0.05, 0.06, 0.5, 8), woodMat("#7a5a3a"), { at: [sd * 1.05, 0.25, fz * 0.7] });
-  const ramp = put(coop, rbox(0.55, 0.05, 1.25, 0.02), woodMat("#c9a06a"), { at: [-0.55, 0.28, 1.45], rot: [0.5, 0, 0] });
+    { put(coop, rbox(1.6, 0.08, 2.15, 0.03), paint("#b34f38", 0.85), { at: [sd * 0.62, 1.78, 0], rot: [0, 0, -sd * 0.52] }); yield; }
+  put(coop, rbox(0.62, 0.72, 0.06, 0.02), woodMat("#6e4a2b"), { at: [-0.55, 0.72, 0.92] }); yield;
+  put(coop, rbox(0.72, 0.5, 0.05, 0.02), paint("#ffe9a8", 0.4), { at: [0.62, 1.05, 0.92] }); yield;
+  for (const sd of [-1, 1]) { for (const fz of [-1, 1])
+    put(coop, cyl(0.05, 0.06, 0.5, 8), woodMat("#7a5a3a"), { at: [sd * 1.05, 0.25, fz * 0.7] }); yield; }
+  const ramp = put(coop, rbox(0.55, 0.05, 1.25, 0.02), woodMat("#c9a06a"), { at: [-0.55, 0.28, 1.45], rot: [0.5, 0, 0] }); yield;
   void ramp;
   // plank siding, shingled roof, framed window, perch, nest boxes, run
   for (let i = 0; i < 9; i++)
@@ -195,44 +197,45 @@ export function buildGarden(): GardenPlace {
   sign(coop, "雞舍", 0.95, [0, 1.62, 0.95], 0, "#b34f38", "#fdf6ec");
   solid(6.6, -4.1, 2.9, 2.2);
   // nest box with eggs, feed trough, water bowl
-  const nest = new THREE.Group(); nest.position.set(5.1, 0, -2.2); g.add(nest);
-  put(nest, rbox(0.95, 0.42, 0.75, 0.04), woodMat("#a97f4e"), { at: [0, 0.21, 0] });
-  put(nest, cyl(0.34, 0.28, 0.16, 14), paint("#e8cf8a", 0.98), { at: [0, 0.46, 0] });
-  const eggGroup = new THREE.Group(); eggGroup.name = "eggs"; nest.add(eggGroup);
-  sign(nest, "雞窩撿蛋", 1.0, [0, 0.95, 0.42], 0, "#fff8ec", "#8a4a3a");
+  const nest = new THREE.Group(); nest.position.set(5.1, 0, -2.2); g.add(nest); yield;
+  put(nest, rbox(0.95, 0.42, 0.75, 0.04), woodMat("#a97f4e"), { at: [0, 0.21, 0] }); yield;
+  put(nest, cyl(0.34, 0.28, 0.16, 14), paint("#e8cf8a", 0.98), { at: [0, 0.46, 0] }); yield;
+  const eggGroup = new THREE.Group(); eggGroup.name = "eggs"; nest.add(eggGroup); yield;
+  sign(nest, "雞窩撿蛋", 1.0, [0, 0.95, 0.42], 0, "#fff8ec", "#8a4a3a"); yield;
   solid(5.1, -2.2, 1.15, 0.95);
-  put(g, rbox(1.25, 0.18, 0.4, 0.04), woodMat("#8a5a3c"), { at: [7.6, 0.12, -1.7] });
-  put(g, rbox(1.1, 0.08, 0.28, 0.02), paint("#e8cf8a", 0.95), { at: [7.6, 0.24, -1.7] });
-  put(g, cyl(0.3, 0.22, 0.16, 14), paint("#7fb3b0", 0.5), { at: [6.6, 0.08, -1.5] });
-  put(g, cyl(0.26, 0.26, 0.04, 14), paint("#a8d8e2", 0.25), { at: [6.6, 0.15, -1.5], shadow: false });
+  put(g, rbox(1.25, 0.18, 0.4, 0.04), woodMat("#8a5a3c"), { at: [7.6, 0.12, -1.7] }); yield;
+  put(g, rbox(1.1, 0.08, 0.28, 0.02), paint("#e8cf8a", 0.95), { at: [7.6, 0.24, -1.7] }); yield;
+  put(g, cyl(0.3, 0.22, 0.16, 14), paint("#7fb3b0", 0.5), { at: [6.6, 0.08, -1.5] }); yield;
+  put(g, cyl(0.26, 0.26, 0.04, 14), paint("#a8d8e2", 0.25), { at: [6.6, 0.15, -1.5], shadow: false }); yield;
   // harvest basket + stall table for selling
-  const basket = new THREE.Group(); basket.position.set(2.9, 0, 2.6); g.add(basket);
-  put(basket, cyl(0.34, 0.26, 0.42, 14, true), woodMat("#b98a5a"), { at: [0, 0.21, 0] });
-  put(basket, torus(0.3, 0.028, 7, 20, PI), woodMat("#8a5a3c"), { at: [0, 0.42, 0] });
-  put(basket, sph(0.13, 11, 8), paint("#c94f4f", 0.7), { at: [-0.12, 0.44, 0.05] });
-  put(basket, sph(0.12, 11, 8), paint("#7ab87f", 0.8), { at: [0.13, 0.45, -0.04] });
-  put(basket, sph(0.11, 11, 8), paint("#f2c14e", 0.8), { at: [0.02, 0.5, 0.14] });
-  const stallTable = new THREE.Group(); stallTable.position.set(6.3, 0, 3.4); stallTable.rotation.y = -0.35; g.add(stallTable);
-  put(stallTable, rbox(2.3, 0.72, 0.85, 0.03), woodMat("#8a5a3c"), { at: [0, 0.36, 0] });
-  put(stallTable, rbox(2.44, 0.07, 0.98, 0.02), woodMat("#c9a06a"), { at: [0, 0.76, 0] });
+  const basket = new THREE.Group(); basket.position.set(2.9, 0, 2.6); g.add(basket); yield;
+  put(basket, cyl(0.34, 0.26, 0.42, 14, true), woodMat("#b98a5a"), { at: [0, 0.21, 0] }); yield;
+  put(basket, torus(0.3, 0.028, 7, 20, PI), woodMat("#8a5a3c"), { at: [0, 0.42, 0] }); yield;
+  put(basket, sph(0.13, 11, 8), paint("#c94f4f", 0.7), { at: [-0.12, 0.44, 0.05] }); yield;
+  put(basket, sph(0.12, 11, 8), paint("#7ab87f", 0.8), { at: [0.13, 0.45, -0.04] }); yield;
+  put(basket, sph(0.11, 11, 8), paint("#f2c14e", 0.8), { at: [0.02, 0.5, 0.14] }); yield;
+  const stallTable = new THREE.Group(); stallTable.position.set(6.3, 0, 3.4); stallTable.rotation.y = -0.35; g.add(stallTable); yield;
+  put(stallTable, rbox(2.3, 0.72, 0.85, 0.03), woodMat("#8a5a3c"), { at: [0, 0.36, 0] }); yield;
+  put(stallTable, rbox(2.44, 0.07, 0.98, 0.02), woodMat("#c9a06a"), { at: [0, 0.76, 0] }); yield;
   for (const sd of [-1, 1]) {
     put(stallTable, cyl(0.035, 0.035, 1.8, 8), woodMat("#7a5a3a"), { at: [sd * 1.12, 0.9, 0.42] });
     put(stallTable, cyl(0.035, 0.035, 1.6, 8), woodMat("#7a5a3a"), { at: [sd * 1.12, 0.8, -0.42] });
+    yield;
   }
   for (let i = 0; i < 6; i++)
-    put(stallTable, rbox(0.44, 0.045, 1.25, 0.015), paint(i % 2 ? "#fdf6ec" : "#7a9a5a", 0.9),
-      { at: [-1.1 + i * 0.44, 1.86, 0.02], rot: [0.24, 0, 0] });
-  sign(stallTable, "自家種的 · 新鮮賣", 1.9, [0, 1.48, 0.5], 0, "#fff8ec", "#41603b");
+    { put(stallTable, rbox(0.44, 0.045, 1.25, 0.015), paint(i % 2 ? "#fdf6ec" : "#7a9a5a", 0.9),
+      { at: [-1.1 + i * 0.44, 1.86, 0.02], rot: [0.24, 0, 0] }); yield; }
+  sign(stallTable, "自家種的 · 新鮮賣", 1.9, [0, 1.48, 0.5], 0, "#fff8ec", "#41603b"); yield;
   solid(6.3, 3.4, 2.7, 1.5);
   // fence, tree, bench, lamps
-  fence(g, -2.5, -6.45, 13.5, 0); fence(g, -9.15, 0, 13, PI / 2); fence(g, 9.15, 0, 13, PI / 2);
-  fence(g, -5.9, 6.45, 6.4, 0); fence(g, 6.6, 6.45, 5.2, 0);
-  tree(g, -8.2, 3.6, 1.3); tree(g, 8.5, 0.9, 1.0, "#72906e");
-  bench(g, -3.4, 3.1, 0.4);
+  fence(g, -2.5, -6.45, 13.5, 0); fence(g, -9.15, 0, 13, PI / 2); fence(g, 9.15, 0, 13, PI / 2); yield;
+  fence(g, -5.9, 6.45, 6.4, 0); fence(g, 6.6, 6.45, 5.2, 0); yield;
+  tree(g, -8.2, 3.6, 1.3); tree(g, 8.5, 0.9, 1.0, "#72906e"); yield;
+  bench(g, -3.4, 3.1, 0.4); yield;
   solid(-3.4, 3.1, 1.9, 0.8);
-  lampPost(g, 1.6, 5.9); lampPost(g, -7.6, 0.9);
-  stringLights(g, [-8.2, 2.6, 3.6], [2.9, 2.1, 6.1], 9);
-  bush(g, -8.6, -2.4, 0.95, "#e8a0a8"); bush(g, 4.6, 5.8, 0.9, "#f3d48a");
+  lampPost(g, 1.6, 5.9); lampPost(g, -7.6, 0.9); yield;
+  stringLights(g, [-8.2, 2.6, 3.6], [2.9, 2.1, 6.1], 9); yield;
+  bush(g, -8.6, -2.4, 0.95, "#e8a0a8"); bush(g, 4.6, 5.8, 0.9, "#f3d48a"); yield;
   // hens + libie playing
   const hens: THREE.Group[] = [];
   for (let i = 0; i < 6; i++) {
@@ -240,10 +243,11 @@ export function buildGarden(): GardenPlace {
     hen.visible = false;
     g.add(hen);
     hens.push(hen);
+    yield;
   }
-  const libie = buildLibie({ lite: true });
-  libie.root.position.set(-1.2, 0, 4.6);
-  g.add(libie.root);
+  const libie = buildLibie({ lite: true }); yield;
+  libie.root.position.set(-1.2, 0, 4.6); yield;
+  g.add(libie.root); yield;
   let plotKey = "";
   let henCount = 0;
   const setPlots = (plots: readonly (Plot & { stage: number })[]) => {

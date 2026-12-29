@@ -211,7 +211,8 @@ type RoomKind = "bedroom" | "study" | "dressing" | "gym";
 const FLEX: RoomKind[] = ["study", "dressing", "gym"];
 const ROOM_LABEL: Record<RoomKind, string> = { bedroom: "睡房", study: "書房", dressing: "衣帽間", gym: "健身房" };
 
-export function buildEstate(): EstatePlace {
+/** In short steps, so that the picture goes on meanwhile. */
+export function* buildEstate(): Generator<void, EstatePlace> {
   const group = new THREE.Group(); group.name = "estate";
   const obstacles: [number, number, number, number][] = [];
   const wall = (x: number, z: number, len: number, ry: number, h = 2.2) => {
@@ -238,64 +239,65 @@ export function buildEstate(): EstatePlace {
   };
 
   /* floors: office carpet, show-home marble with gold inlay */
-  put(group, rbox(21.2, 0.08, 10.6, 0.02), paint("#e9dfc9"), { at: [0, -0.04, 0] });
-  put(group, rbox(13.2, 0.03, 10.0, 0.01), paint("#f6f1e7"), { at: [3.85, 0.012, 0], shadow: false });
+  put(group, rbox(21.2, 0.08, 10.6, 0.02), paint("#e9dfc9"), { at: [0, -0.04, 0] }); yield;
+  put(group, rbox(13.2, 0.03, 10.0, 0.01), paint("#f6f1e7"), { at: [3.85, 0.012, 0], shadow: false }); yield;
   const plankFloor = new THREE.Mesh(
     new THREE.BoxGeometry(13.2, 0.012, 10.0),
     new THREE.MeshStandardMaterial({ map: plankTexture("#e8d5b5"), roughness: 0.75 }),
-  );
-  plankFloor.position.set(3.85, 0.032, 0);
+  ); yield;
+  plankFloor.position.set(3.85, 0.032, 0); yield;
   plankFloor.receiveShadow = true;
-  group.add(plankFloor);
+  group.add(plankFloor); yield;
   for (let i = 0; i < 7; i++)
-    put(group, rbox(0.035, 0.012, 10.0, 0.004), gold(), { at: [-2.2 + i * 2.05, 0.03, 0], shadow: false });
+    { put(group, rbox(0.035, 0.012, 10.0, 0.004), gold(), { at: [-2.2 + i * 2.05, 0.03, 0], shadow: false }); yield; }
   for (let i = 0; i < 5; i++)
-    put(group, rbox(13.2, 0.012, 0.035, 0.004), gold(), { at: [3.85, 0.03, -4 + i * 2], shadow: false });
+    { put(group, rbox(13.2, 0.012, 0.035, 0.004), gold(), { at: [3.85, 0.03, -4 + i * 2], shadow: false }); yield; }
 
   /* outer walls; south side low with the entrance gap into the living room */
-  wall(-6.95, -4.9, 7.0, 0);
-  wall(3.55, -4.9, 13.7, 0);
-  wall(-10.4, 0, 10.6, PI / 2);
-  wall(10.4, 0, 10.6, PI / 2);
-  wall(-6.45, 4.9, 7.9, 0, 1.05);
-  wall(-1.75, 4.9, 1.5, 0, 1.05);
-  wall(1.75, 4.9, 1.5, 0, 1.05);
-  wall(6.45, 4.9, 7.9, 0, 1.05);
-  sign(group, "地產商", 2.6, [-6.9, 2.62, -4.72], 0, "#fdf3e6", "#8a5a3c");
-  lamp(-6.9, -1.2); lamp(-6.9, 2.2);
+  wall(-6.95, -4.9, 7.0, 0); yield;
+  wall(3.55, -4.9, 13.7, 0); yield;
+  wall(-10.4, 0, 10.6, PI / 2); yield;
+  wall(10.4, 0, 10.6, PI / 2); yield;
+  wall(-6.45, 4.9, 7.9, 0, 1.05); yield;
+  wall(-1.75, 4.9, 1.5, 0, 1.05); yield;
+  wall(1.75, 4.9, 1.5, 0, 1.05); yield;
+  wall(6.45, 4.9, 7.9, 0, 1.05); yield;
+  sign(group, "地產商", 2.6, [-6.9, 2.62, -4.72], 0, "#fdf3e6", "#8a5a3c"); yield;
+  lamp(-6.9, -1.2); lamp(-6.9, 2.2); yield;
 
   /* partitions (collision = the wall segments; door gaps stay open) */
-  wall(-3.5, -0.8, 8.2, PI / 2);                    // office | hall, gap south z>3.3
-  wall(-2.5, -2.75, 4.3, PI / 2, 1.95);             // hall | kitchen, door z-0.6..0.4
-  wall(-2.5, 2.15, 2.9, PI / 2, 1.95);              // hall | living, door z3.6..4.6
-  wall(-0.95, 0.7, 3.1, 0, 1.95);                   // kitchen | living, door x0.6..1.6
-  wall(1.45, -4.15, 1.5, PI / 2, 1.95);              // kitchen | corridor
-  wall(1.45, 0, 4.4, PI / 2, 1.95);
-  wall(1.45, 4.15, 1.5, PI / 2, 1.95);               // living | corridor, doors z-3.4..-2.2 / 2.2..3.4
-  wall(2.55, -3.25, 3.3, PI / 2, 1.95);              // corridor | dining, door z-1.6..-0.6
-  wall(2.55, 0, 1.2, PI / 2, 1.95);
-  wall(2.55, 2.4, 1.6, PI / 2, 1.95);                // corridor | dining door z0.6..1.6
-  wall(2.55, 4.55, 0.7, PI / 2, 1.95);               // corridor | bath door z3.2..4.2
-  wall(3.8, -0.4, 2.8, 0, 1.95);                    // dressing | dining
-  wall(3.8, 2.4, 2.8, 0, 1.95);                     // dining | bath
-  wall(5.05, -2.15, 5.5, PI / 2, 1.95);              // middle | bedroom corridor, door z0.6..1.6
-  wall(5.05, 3.25, 3.3, PI / 2, 1.95);
+  wall(-3.5, -0.8, 8.2, PI / 2); yield;                    // office | hall, gap south z>3.3
+  wall(-2.5, -2.75, 4.3, PI / 2, 1.95); yield;             // hall | kitchen, door z-0.6..0.4
+  wall(-2.5, 2.15, 2.9, PI / 2, 1.95); yield;              // hall | living, door z3.6..4.6
+  wall(-0.95, 0.7, 3.1, 0, 1.95); yield;                   // kitchen | living, door x0.6..1.6
+  wall(1.45, -4.15, 1.5, PI / 2, 1.95); yield;              // kitchen | corridor
+  wall(1.45, 0, 4.4, PI / 2, 1.95); yield;
+  wall(1.45, 4.15, 1.5, PI / 2, 1.95); yield;               // living | corridor, doors z-3.4..-2.2 / 2.2..3.4
+  wall(2.55, -3.25, 3.3, PI / 2, 1.95); yield;              // corridor | dining, door z-1.6..-0.6
+  wall(2.55, 0, 1.2, PI / 2, 1.95); yield;
+  wall(2.55, 2.4, 1.6, PI / 2, 1.95); yield;                // corridor | dining door z0.6..1.6
+  wall(2.55, 4.55, 0.7, PI / 2, 1.95); yield;               // corridor | bath door z3.2..4.2
+  wall(3.8, -0.4, 2.8, 0, 1.95); yield;                    // dressing | dining
+  wall(3.8, 2.4, 2.8, 0, 1.95); yield;                     // dining | bath
+  wall(5.05, -2.15, 5.5, PI / 2, 1.95); yield;              // middle | bedroom corridor, door z0.6..1.6
+  wall(5.05, 3.25, 3.3, PI / 2, 1.95); yield;
   for (const [zc, len] of [[-4.54, 0.72], [-2.45, 1.45], [0, 1.45], [2.45, 1.45], [4.54, 0.72]] as const)
-    wall(6.05, zc, len, PI / 2, 1.95);               // corridor | rooms, door gap at each room centre
-  for (const z of [-2.45, 0, 2.45]) wall(8.22, z, 4.35, 0, 1.95); // between the four rooms
+    { wall(6.05, zc, len, PI / 2, 1.95); yield; }               // corridor | rooms, door gap at each room centre
+  for (const z of [-2.45, 0, 2.45]) { wall(8.22, z, 4.35, 0, 1.95); yield; } // between the four rooms
 
-  sign(group, "客廳", 0.8, [-0.95, 1.72, 0.82]);
-  sign(group, "廚房", 0.8, [-0.95, 1.72, 0.58], PI);
-  sign(group, "餐廳", 0.8, [3.8, 1.72, -0.52], PI);
-  sign(group, "浴室", 0.8, [3.8, 1.72, 2.28]);
-  sign(group, "衣帽間", 0.9, [3.8, 1.72, 2.52], PI);
+  sign(group, "客廳", 0.8, [-0.95, 1.72, 0.82]); yield;
+  sign(group, "廚房", 0.8, [-0.95, 1.72, 0.58], PI); yield;
+  sign(group, "餐廳", 0.8, [3.8, 1.72, -0.52], PI); yield;
+  sign(group, "浴室", 0.8, [3.8, 1.72, 2.28]); yield;
+  sign(group, "衣帽間", 0.9, [3.8, 1.72, 2.52], PI); yield;
 
   /* which listing is on show: a board over the living-room TV wall */
-  const listingSigns = new Map<string, THREE.Group>();
+  const listingSigns = new Map<string, THREE.Group>(); yield;
   for (const l of LISTINGS) {
     const s = sign(group, `${l.development} ${l.style} ${l.layout}`, 2.9, [-0.45, 2.05, 0.8], 0, "#2e4a3a", "#f3d48a");
     s.visible = false;
     listingSigns.set(l.id, s);
+    yield;
   }
 
   /* ---- office (left) ---- */
@@ -307,25 +309,25 @@ export function buildEstate(): EstatePlace {
     modelHouse(card, -0.58, -0.28, 0.1, 0.44, listing.color, listing.roof);
     sign(card, `${listing.type} ${listing.layout}`, 0.95, [0.5, 0.16, 0.045], 0, "#e5ede0", "#41603b");
     sign(card, `$${listing.price.toLocaleString("en-AU")}`, 0.95, [0.5, -0.14, 0.045], 0, "#fdf3e6", "#b34f38");
-  });
+  }); yield;
   obstacles.push([-6.9, -4.65, 7.2, 0.4]);
 
-  const table = new THREE.Group(); table.position.set(-6.9, 0, -2.0); group.add(table);
-  put(table, rbox(3.6, 0.07, 1.15, 0.02), marble(), { at: [0, 0.62, 0] });
+  const table = new THREE.Group(); table.position.set(-6.9, 0, -2.0); group.add(table); yield;
+  put(table, rbox(3.6, 0.07, 1.15, 0.02), marble(), { at: [0, 0.62, 0] }); yield;
   for (const [lx, lz] of [[-1.65, -0.45], [1.65, -0.45], [-1.65, 0.45], [1.65, 0.45]] as const)
-    put(table, cyl(0.035, 0.035, 0.62, 8), gold(), { at: [lx, 0.31, lz] });
+    { put(table, cyl(0.035, 0.035, 0.62, 8), gold(), { at: [lx, 0.31, lz] }); yield; }
   LISTINGS.slice(0, 3).forEach((listing, i) =>
-    modelHouse(table, -1.15 + i * 1.15, 0.66, 0, 0.62, listing.color, listing.roof, (i - 1) * 0.18));
-  sign(group, "房源模型", 1.1, [-6.9, 1.45, -2.0]);
+    modelHouse(table, -1.15 + i * 1.15, 0.66, 0, 0.62, listing.color, listing.roof, (i - 1) * 0.18)); yield;
+  sign(group, "房源模型", 1.1, [-6.9, 1.45, -2.0]); yield;
   obstacles.push([-6.9, -2.0, 3.75, 1.3]);
 
-  const desk = new THREE.Group(); desk.position.set(-6.9, 0, 0.75); group.add(desk);
-  put(desk, rbox(2.7, 0.08, 0.95, 0.02), mat("walnut", "satin"), { at: [0, 0.72, 0] });
-  put(desk, rbox(2.5, 0.6, 0.8, 0.03), paint("#5a4632"), { at: [0, 0.36, 0] });
-  put(desk, rbox(0.62, 0.02, 0.44, 0.005), mat("porcelain"), { at: [-0.45, 0.77, 0.05], rot: [0, 0.14, 0] });
-  put(desk, rbox(0.62, 0.02, 0.44, 0.005), mat("porcelain"), { at: [0.35, 0.77, -0.08], rot: [0, -0.1, 0] });
-  put(desk, cyl(0.012, 0.012, 0.3, 6), gold(), { at: [-0.2, 0.79, 0.18], rot: [PI / 2, 0, 0.5] });
-  sign(desk, "已售", 0.55, [0.95, 0.95, 0.1], -0.25, "#b34f38", "#fff8ec");
+  const desk = new THREE.Group(); desk.position.set(-6.9, 0, 0.75); group.add(desk); yield;
+  put(desk, rbox(2.7, 0.08, 0.95, 0.02), mat("walnut", "satin"), { at: [0, 0.72, 0] }); yield;
+  put(desk, rbox(2.5, 0.6, 0.8, 0.03), paint("#5a4632"), { at: [0, 0.36, 0] }); yield;
+  put(desk, rbox(0.62, 0.02, 0.44, 0.005), mat("porcelain"), { at: [-0.45, 0.77, 0.05], rot: [0, 0.14, 0] }); yield;
+  put(desk, rbox(0.62, 0.02, 0.44, 0.005), mat("porcelain"), { at: [0.35, 0.77, -0.08], rot: [0, -0.1, 0] }); yield;
+  put(desk, cyl(0.012, 0.012, 0.3, 6), gold(), { at: [-0.2, 0.79, 0.18], rot: [PI / 2, 0, 0.5] }); yield;
+  sign(desk, "已售", 0.55, [0.95, 0.95, 0.1], -0.25, "#b34f38", "#fff8ec"); yield;
   obstacles.push([-6.9, 0.75, 2.85, 1.1]);
   for (const dx of [-0.6, 0.6]) {
     const chair = new THREE.Group(); chair.position.set(-6.9 + dx, 0, 1.85); group.add(chair);
@@ -334,52 +336,55 @@ export function buildEstate(): EstatePlace {
     for (const [lx, lz] of [[-0.21, -0.2], [0.21, -0.2], [-0.21, 0.2], [0.21, 0.2]] as const)
       put(chair, cyl(0.025, 0.025, 0.42, 8), gold(), { at: [lx, 0.21, lz] });
     obstacles.push([-6.9 + dx, 1.85, 0.58, 0.58]);
+    yield;
   }
-  const wait = new THREE.Group(); wait.position.set(-9.55, 0, 2.7); wait.rotation.y = PI / 2; group.add(wait);
-  put(wait, rbox(1.9, 0.42, 0.8, 0.09), velvet("#c9859b"), { at: [0, 0.32, 0] });
-  put(wait, rbox(1.9, 0.55, 0.22, 0.08), velvet("#c9859b"), { at: [0, 0.62, -0.32] });
-  for (const sd of [-1, 1]) put(wait, rbox(0.24, 0.3, 0.8, 0.08), velvet("#b06a82"), { at: [sd * 0.95, 0.58, 0] });
+  const wait = new THREE.Group(); wait.position.set(-9.55, 0, 2.7); wait.rotation.y = PI / 2; group.add(wait); yield;
+  put(wait, rbox(1.9, 0.42, 0.8, 0.09), velvet("#c9859b"), { at: [0, 0.32, 0] }); yield;
+  put(wait, rbox(1.9, 0.55, 0.22, 0.08), velvet("#c9859b"), { at: [0, 0.62, -0.32] }); yield;
+  for (const sd of [-1, 1]) { put(wait, rbox(0.24, 0.3, 0.8, 0.08), velvet("#b06a82"), { at: [sd * 0.95, 0.58, 0] }); yield; }
   obstacles.push([-9.55, 2.7, 1.05, 2.15]);
-  plant(-4.4, 4.45, 1.0);
+  plant(-4.4, 4.45, 1.0); yield;
 
   /* ---- living room: sofa, rug, coffee table, TV wall, fireplace ---- */
-  lampFixture(group, -0.45, 2.55, 1.15);
-  put(group, rbox(3.1, 0.035, 2.5, 0.03), paint("#7a2e3a"), { at: [-0.45, 0.045, 2.55], shadow: false });
-  put(group, rbox(2.8, 0.04, 2.2, 0.03), paint("#8a2432"), { at: [-0.45, 0.05, 2.55], shadow: false });
-  const sofa = new THREE.Group(); sofa.position.set(-0.45, 0, 3.6); sofa.rotation.y = PI; group.add(sofa);
-  put(sofa, rbox(2.5, 0.45, 0.95, 0.1), velvet("#1f5c4d"), { at: [0, 0.34, 0] });
-  put(sofa, rbox(2.5, 0.62, 0.24, 0.09), velvet("#1f5c4d"), { at: [0, 0.68, -0.38] });
+  lampFixture(group, -0.45, 2.55, 1.15); yield;
+  put(group, rbox(3.1, 0.035, 2.5, 0.03), paint("#7a2e3a"), { at: [-0.45, 0.045, 2.55], shadow: false }); yield;
+  put(group, rbox(2.8, 0.04, 2.2, 0.03), paint("#8a2432"), { at: [-0.45, 0.05, 2.55], shadow: false }); yield;
+  const sofa = new THREE.Group(); sofa.position.set(-0.45, 0, 3.6); sofa.rotation.y = PI; group.add(sofa); yield;
+  put(sofa, rbox(2.5, 0.45, 0.95, 0.1), velvet("#1f5c4d"), { at: [0, 0.34, 0] }); yield;
+  put(sofa, rbox(2.5, 0.62, 0.24, 0.09), velvet("#1f5c4d"), { at: [0, 0.68, -0.38] }); yield;
   for (const cx of [-0.76, 0, 0.76]) {
     put(sofa, rbox(0.72, 0.18, 0.78, 0.07), velvet("#1f5c4d"), { at: [cx, 0.62, 0.05] });
     put(sofa, rbox(0.72, 0.5, 0.16, 0.07), velvet("#17473b"), { at: [cx, 0.84, -0.27], rot: [-0.18, 0, 0] });
+    yield;
   }
   for (const sd of [-1, 1]) {
     put(sofa, rbox(0.28, 0.34, 0.95, 0.09), velvet("#17473b"), { at: [sd * 1.25, 0.62, 0] });
     put(sofa, rbox(0.46, 0.46, 0.15, 0.07), velvet(sd < 0 ? "#d6a757" : "#96384a"), { at: [sd * 0.68, 0.8, -0.12], rot: [-0.25, 0, sd * 0.1] });
     for (const fz of [-0.38, 0.38])
       put(sofa, cyl(0.03, 0.03, 0.14, 8), gold(), { at: [sd * 1.15, 0.07, fz] });
+    yield;
   }
   // throw blanket draped over one arm
-  put(sofa, rbox(0.52, 0.06, 0.92, 0.025), paint("#c9a0b4"), { at: [-1.25, 0.82, 0] });
-  put(sofa, rbox(0.06, 0.58, 0.92, 0.025), paint("#c9a0b4"), { at: [-1.43, 0.52, 0] });
-  put(sofa, rbox(0.06, 0.42, 0.92, 0.025), paint("#c9a0b4"), { at: [-1.07, 0.6, 0] });
+  put(sofa, rbox(0.52, 0.06, 0.92, 0.025), paint("#c9a0b4"), { at: [-1.25, 0.82, 0] }); yield;
+  put(sofa, rbox(0.06, 0.58, 0.92, 0.025), paint("#c9a0b4"), { at: [-1.43, 0.52, 0] }); yield;
+  put(sofa, rbox(0.06, 0.42, 0.92, 0.025), paint("#c9a0b4"), { at: [-1.07, 0.6, 0] }); yield;
   obstacles.push([-0.45, 3.6, 2.5, 1.15]);
-  const sideTable = new THREE.Group(); sideTable.position.set(1.18, 0, 3.62); group.add(sideTable);
-  put(sideTable, cyl(0.27, 0.27, 0.045, 20), marble(), { at: [0, 0.56, 0] });
-  put(sideTable, cyl(0.025, 0.025, 0.54, 8), gold(), { at: [0, 0.28, 0] });
-  put(sideTable, cyl(0.17, 0.19, 0.035, 16), gold(), { at: [0, 0.02, 0] });
-  put(sideTable, cyl(0.018, 0.018, 0.34, 8), gold(), { at: [-0.06, 0.76, -0.04] });
-  put(sideTable, cyl(0.11, 0.15, 0.17, 16, true), paint("#f3e6cf"), { at: [-0.06, 0.99, -0.04] });
-  put(sideTable, sph(0.05, 10, 8), mat("glowWarm", "glow"), { at: [-0.06, 0.94, -0.04], shadow: false });
-  put(sideTable, rbox(0.24, 0.045, 0.18, 0.01), paint("#8a2432"), { at: [0.12, 0.61, 0.1], rot: [0, 0.3, 0] });
-  put(sideTable, rbox(0.2, 0.04, 0.15, 0.01), paint("#2c4a6e"), { at: [0.12, 0.65, 0.1], rot: [0, -0.15, 0] });
+  const sideTable = new THREE.Group(); sideTable.position.set(1.18, 0, 3.62); group.add(sideTable); yield;
+  put(sideTable, cyl(0.27, 0.27, 0.045, 20), marble(), { at: [0, 0.56, 0] }); yield;
+  put(sideTable, cyl(0.025, 0.025, 0.54, 8), gold(), { at: [0, 0.28, 0] }); yield;
+  put(sideTable, cyl(0.17, 0.19, 0.035, 16), gold(), { at: [0, 0.02, 0] }); yield;
+  put(sideTable, cyl(0.018, 0.018, 0.34, 8), gold(), { at: [-0.06, 0.76, -0.04] }); yield;
+  put(sideTable, cyl(0.11, 0.15, 0.17, 16, true), paint("#f3e6cf"), { at: [-0.06, 0.99, -0.04] }); yield;
+  put(sideTable, sph(0.05, 10, 8), mat("glowWarm", "glow"), { at: [-0.06, 0.94, -0.04], shadow: false }); yield;
+  put(sideTable, rbox(0.24, 0.045, 0.18, 0.01), paint("#8a2432"), { at: [0.12, 0.61, 0.1], rot: [0, 0.3, 0] }); yield;
+  put(sideTable, rbox(0.2, 0.04, 0.15, 0.01), paint("#2c4a6e"), { at: [0.12, 0.65, 0.1], rot: [0, -0.15, 0] }); yield;
   obstacles.push([1.18, 3.62, 0.58, 0.58]);
-  const arcLamp = new THREE.Group(); arcLamp.position.set(-1.98, 0, 2.8); group.add(arcLamp);
-  put(arcLamp, cyl(0.19, 0.21, 0.05, 16), gold(), { at: [0, 0.025, 0] });
-  put(arcLamp, cyl(0.024, 0.024, 1.5, 8), gold(), { at: [0, 0.78, 0] });
-  put(arcLamp, torus(0.62, 0.022, 8, 24, PI / 2), gold(), { at: [0.62, 1.52, 0], rot: [0, 0, PI / 2] });
-  put(arcLamp, cyl(0.09, 0.17, 0.18, 16, true), paint("#f3e6cf"), { at: [1.24, 1.44, 0] });
-  put(arcLamp, sph(0.06, 10, 8), mat("glowWarm", "glow"), { at: [1.24, 1.38, 0], shadow: false });
+  const arcLamp = new THREE.Group(); arcLamp.position.set(-1.98, 0, 2.8); group.add(arcLamp); yield;
+  put(arcLamp, cyl(0.19, 0.21, 0.05, 16), gold(), { at: [0, 0.025, 0] }); yield;
+  put(arcLamp, cyl(0.024, 0.024, 1.5, 8), gold(), { at: [0, 0.78, 0] }); yield;
+  put(arcLamp, torus(0.62, 0.022, 8, 24, PI / 2), gold(), { at: [0.62, 1.52, 0], rot: [0, 0, PI / 2] }); yield;
+  put(arcLamp, cyl(0.09, 0.17, 0.18, 16, true), paint("#f3e6cf"), { at: [1.24, 1.44, 0] }); yield;
+  put(arcLamp, sph(0.06, 10, 8), mat("glowWarm", "glow"), { at: [1.24, 1.38, 0], shadow: false }); yield;
   obstacles.push([-1.98, 2.8, 0.44, 0.44]);
   // wall panelling beside the TV
   for (const [px, py, pw, ph] of [[-1.95, 1.28, 0.85, 1.55]] as const) {
@@ -387,40 +392,42 @@ export function buildEstate(): EstatePlace {
     put(group, rbox(pw, 0.045, 0.03, 0.01), paint("#e8dcc4"), { at: [px, py - ph / 2, 0.8] });
     put(group, rbox(0.045, ph, 0.03, 0.01), paint("#e8dcc4"), { at: [px - pw / 2, py, 0.8] });
     put(group, rbox(0.045, ph, 0.03, 0.01), paint("#e8dcc4"), { at: [px + pw / 2, py, 0.8] });
+    yield;
   }
   // marble coffee table with gold legs, tea set, flowers
-  const coffee = new THREE.Group(); coffee.position.set(-0.45, 0, 2.45); group.add(coffee);
-  put(coffee, rbox(1.5, 0.07, 0.8, 0.02), marble(), { at: [0, 0.42, 0] });
+  const coffee = new THREE.Group(); coffee.position.set(-0.45, 0, 2.45); group.add(coffee); yield;
+  put(coffee, rbox(1.5, 0.07, 0.8, 0.02), marble(), { at: [0, 0.42, 0] }); yield;
   for (const [lx, lz] of [[-0.65, -0.3], [0.65, -0.3], [-0.65, 0.3], [0.65, 0.3]] as const)
-    put(coffee, cyl(0.028, 0.028, 0.42, 8), gold(), { at: [lx, 0.21, lz] });
-  put(coffee, cyl(0.09, 0.12, 0.16, 12), gold(), { at: [-0.4, 0.54, 0] });
-  put(coffee, sph(0.15, 10, 8), paint("#d27f86"), { at: [-0.4, 0.74, 0] });
-  put(coffee, sph(0.1, 10, 8), paint("#eab6b4"), { at: [-0.28, 0.68, 0.1] });
-  put(coffee, rbox(0.4, 0.05, 0.3, 0.01), paint("#2e4a3a"), { at: [0.35, 0.48, 0.05], rot: [0, 0.2, 0] });
+    { put(coffee, cyl(0.028, 0.028, 0.42, 8), gold(), { at: [lx, 0.21, lz] }); yield; }
+  put(coffee, cyl(0.09, 0.12, 0.16, 12), gold(), { at: [-0.4, 0.54, 0] }); yield;
+  put(coffee, sph(0.15, 10, 8), paint("#d27f86"), { at: [-0.4, 0.74, 0] }); yield;
+  put(coffee, sph(0.1, 10, 8), paint("#eab6b4"), { at: [-0.28, 0.68, 0.1] }); yield;
+  put(coffee, rbox(0.4, 0.05, 0.3, 0.01), paint("#2e4a3a"), { at: [0.35, 0.48, 0.05], rot: [0, 0.2, 0] }); yield;
   obstacles.push([-0.45, 2.45, 1.65, 0.95]);
   // TV wall with gold frame + marble bench
-  put(group, rbox(2.0, 1.1, 0.07, 0.02), gold(), { at: [-0.45, 1.12, 0.8] });
-  put(group, rbox(1.9, 1.0, 0.05, 0.01), mat("screenOff", "gloss"), { at: [-0.45, 1.12, 0.83] });
-  put(group, rbox(1.74, 0.86, 0.02, 0.01), mat("glowCool", "glow"), { at: [-0.45, 1.12, 0.87], shadow: false });
-  put(group, rbox(2.2, 0.42, 0.45, 0.03), marble(), { at: [-0.45, 0.21, 1.05] });
+  put(group, rbox(2.0, 1.1, 0.07, 0.02), gold(), { at: [-0.45, 1.12, 0.8] }); yield;
+  put(group, rbox(1.9, 1.0, 0.05, 0.01), mat("screenOff", "gloss"), { at: [-0.45, 1.12, 0.83] }); yield;
+  put(group, rbox(1.74, 0.86, 0.02, 0.01), mat("glowCool", "glow"), { at: [-0.45, 1.12, 0.87], shadow: false }); yield;
+  put(group, rbox(2.2, 0.42, 0.45, 0.03), marble(), { at: [-0.45, 0.21, 1.05] }); yield;
   obstacles.push([-0.45, 1.05, 2.3, 0.55]);
   // window view + fireplace on the west wall, painting on the east wall
-  windowView(group, -2.42, 1.45, 1.95, PI / 2, 1.3, 1.2);
-  painting(group, 1.4, 1.55, 1.45, -PI / 2, 1.2, 0.9);
-  painting(group, -3.42, 1.5, 1.5, PI / 2, 0.85, 0.64);
+  windowView(group, -2.42, 1.45, 1.95, PI / 2, 1.3, 1.2); yield;
+  painting(group, 1.4, 1.55, 1.45, -PI / 2, 1.2, 0.9); yield;
+  painting(group, -3.42, 1.5, 1.5, PI / 2, 0.85, 0.64); yield;
   // entrance curtains either side of the south opening
-  put(group, cyl(0.02, 0.02, 3.3, 8), gold(), { at: [0, 2.18, 4.72], rot: [0, 0, PI / 2] });
+  put(group, cyl(0.02, 0.02, 3.3, 8), gold(), { at: [0, 2.18, 4.72], rot: [0, 0, PI / 2] }); yield;
   for (const sd of [-1, 1]) {
     put(group, sph(0.05, 10, 8), gold(), { at: [sd * 1.68, 2.18, 4.72] });
     curtainPanel(group, sd * 1.3, 1.12, 4.72, 0, 0.46, 2.08);
+    yield;
   }
-  const fire = new THREE.Group(); fire.position.set(-2.28, 0, 3.6); fire.rotation.y = PI / 2; group.add(fire);
-  put(fire, rbox(1.15, 1.15, 0.32, 0.03), marble(), { at: [0, 0.58, 0] });
-  put(fire, rbox(0.72, 0.62, 0.1, 0.02), paint("#2e2c34"), { at: [0, 0.42, 0.14] });
-  put(fire, sph(0.2, 10, 8), mat("glowWarm", "glow"), { at: [0, 0.34, 0.18], scale: [1.4, 0.8, 0.5], shadow: false });
-  put(fire, rbox(1.3, 0.07, 0.42, 0.02), marble(), { at: [0, 1.19, 0] });
+  const fire = new THREE.Group(); fire.position.set(-2.28, 0, 3.6); fire.rotation.y = PI / 2; group.add(fire); yield;
+  put(fire, rbox(1.15, 1.15, 0.32, 0.03), marble(), { at: [0, 0.58, 0] }); yield;
+  put(fire, rbox(0.72, 0.62, 0.1, 0.02), paint("#2e2c34"), { at: [0, 0.42, 0.14] }); yield;
+  put(fire, sph(0.2, 10, 8), mat("glowWarm", "glow"), { at: [0, 0.34, 0.18], scale: [1.4, 0.8, 0.5], shadow: false }); yield;
+  put(fire, rbox(1.3, 0.07, 0.42, 0.02), marble(), { at: [0, 1.19, 0] }); yield;
   obstacles.push([-2.28, 3.6, 0.5, 1.3]);
-  const livingPlant = plant(1.25, 4.45, 0.75);
+  const livingPlant = plant(1.25, 4.45, 0.75); yield;
   const plantVariants: Record<PlantKind, THREE.Group> = { leaf: livingPlant } as Record<PlantKind, THREE.Group>;
   {
     const pampas = new THREE.Group(); pampas.position.set(1.25, 0, 4.45); group.add(pampas);
@@ -447,85 +454,89 @@ export function buildEstate(): EstatePlace {
         { at: [Math.cos(a) * r, y, Math.sin(a) * r], scale: [1, 0.55, 1], rot: [0, a, 0.5] });
     }
     plantVariants.fiddle = fiddle;
-  }
+  } yield;
 
   /* type dressing, toggled by setListing */
-  const villaDecor = new THREE.Group(); group.add(villaDecor);       // 別墅： piano + wine cabinet
-  const piano = new THREE.Group(); piano.position.set(0.95, 0, 1.95); piano.rotation.y = -0.5; villaDecor.add(piano);
-  put(piano, rbox(1.35, 0.22, 0.95, 0.06), paint("#23262e"), { at: [0, 0.68, 0] });
-  put(piano, rbox(1.1, 0.05, 0.3, 0.01), mat("porcelain"), { at: [0, 0.72, 0.55] });
+  const villaDecor = new THREE.Group(); group.add(villaDecor); yield;       // 別墅： piano + wine cabinet
+  const piano = new THREE.Group(); piano.position.set(0.95, 0, 1.95); piano.rotation.y = -0.5; villaDecor.add(piano); yield;
+  put(piano, rbox(1.35, 0.22, 0.95, 0.06), paint("#23262e"), { at: [0, 0.68, 0] }); yield;
+  put(piano, rbox(1.1, 0.05, 0.3, 0.01), mat("porcelain"), { at: [0, 0.72, 0.55] }); yield;
   for (const [lx, lz] of [[-0.55, -0.35], [0.55, -0.35], [0, 0.42]] as const)
-    put(piano, cyl(0.035, 0.045, 0.58, 8), paint("#23262e"), { at: [lx, 0.29, lz] });
-  const wine = new THREE.Group(); wine.position.set(-2.15, 0, -1.6); wine.rotation.y = PI / 2; villaDecor.add(wine);
-  put(wine, rbox(1.5, 1.9, 0.4, 0.03), paint("#4a3220"), { at: [0, 0.95, 0] });
-  for (let r = 0; r < 4; r++) for (let i = 0; i < 5; i++)
-    put(wine, cyl(0.045, 0.045, 0.3, 8), paint(i % 2 ? "#5e1f2a" : "#2e4a3a"), { at: [-0.55 + i * 0.27, 0.42 + r * 0.42, 0.22] });
+    { put(piano, cyl(0.035, 0.045, 0.58, 8), paint("#23262e"), { at: [lx, 0.29, lz] }); yield; }
+  const wine = new THREE.Group(); wine.position.set(-2.15, 0, -1.6); wine.rotation.y = PI / 2; villaDecor.add(wine); yield;
+  put(wine, rbox(1.5, 1.9, 0.4, 0.03), paint("#4a3220"), { at: [0, 0.95, 0] }); yield;
+  for (let r = 0; r < 4; r++) { for (let i = 0; i < 5; i++)
+    put(wine, cyl(0.045, 0.045, 0.3, 8), paint(i % 2 ? "#5e1f2a" : "#2e4a3a"), { at: [-0.55 + i * 0.27, 0.42 + r * 0.42, 0.22] }); yield; }
 
-  const aptDecor = new THREE.Group(); group.add(aptDecor);           // 公寓單位： balcony city view
+  const aptDecor = new THREE.Group(); group.add(aptDecor); yield;           // 公寓單位： balcony city view
   for (let i = 0; i < 5; i++)
-    put(aptDecor, rbox(0.16, 0.5 + (i % 3) * 0.28, 0.05, 0.01), paint("#5b7fa6"), { at: [1.44, 0.55 + (i % 3) * 0.14, 3.62 + i * 0.24] });
+    { put(aptDecor, rbox(0.16, 0.5 + (i % 3) * 0.28, 0.05, 0.01), paint("#5b7fa6"), { at: [1.44, 0.55 + (i % 3) * 0.14, 3.62 + i * 0.24] }); yield; }
 
-  const flatDecor = new THREE.Group(); group.add(flatDecor);         // 平層： garden terrace
+  const flatDecor = new THREE.Group(); group.add(flatDecor); yield;         // 平層： garden terrace
   for (const [px, pz] of [[1.12, 3.95], [-2.1, 1.35]] as const) {
     put(flatDecor, rbox(0.7, 0.4, 0.5, 0.04), marble(), { at: [px, 0.2, pz] });
     put(flatDecor, sph(0.34, 12, 9), mat("leaf"), { at: [px, 0.72, pz] });
     put(flatDecor, sph(0.12, 8, 6), paint("#d27f86"), { at: [px + 0.2, 0.88, pz + 0.1] });
     put(flatDecor, sph(0.1, 8, 6), paint("#f3d48a"), { at: [px - 0.18, 0.85, pz - 0.08] });
+    yield;
   }
 
   /* ---- kitchen: counters, island with stools ---- */
-  lampFixture(group, -0.45, -2.3, 0.9);
-  const counter = new THREE.Group(); counter.position.set(-0.45, 0, -4.45); group.add(counter);
-  put(counter, rbox(3.9, 0.8, 0.7, 0.03), paint("#2e4a3a"), { at: [0, 0.4, 0] });
-  put(counter, rbox(4.0, 0.07, 0.78, 0.02), marble(), { at: [0, 0.84, 0] });
-  for (let i = 0; i < 4; i++) put(counter, cyl(0.12, 0.12, 0.02, 14), mat("charcoal"), { at: [-1.35 + (i % 2) * 0.34, 0.89, -0.16 + Math.floor(i / 2) * 0.34] });
-  put(counter, rbox(0.7, 0.05, 0.45, 0.02), mat("steel", "metal"), { at: [0.85, 0.88, 0] });
-  put(counter, torus(0.1, 0.018, 6, 14, PI), gold(), { at: [0.85, 0.98, -0.2] });
-  for (let i = 0; i < 5; i++) put(counter, sph(0.03, 8, 6), gold(), { at: [-1.6 + i * 0.8, 0.55, 0.37] });
-  put(counter, rbox(3.9, 0.75, 0.4, 0.03), paint("#2e4a3a"), { at: [0, 1.85, -0.18] }); // wall cabinets
+  lampFixture(group, -0.45, -2.3, 0.9); yield;
+  const counter = new THREE.Group(); counter.position.set(-0.45, 0, -4.45); group.add(counter); yield;
+  put(counter, rbox(3.9, 0.8, 0.7, 0.03), paint("#2e4a3a"), { at: [0, 0.4, 0] }); yield;
+  put(counter, rbox(4.0, 0.07, 0.78, 0.02), marble(), { at: [0, 0.84, 0] }); yield;
+  for (let i = 0; i < 4; i++) { put(counter, cyl(0.12, 0.12, 0.02, 14), mat("charcoal"), { at: [-1.35 + (i % 2) * 0.34, 0.89, -0.16 + Math.floor(i / 2) * 0.34] }); yield; }
+  put(counter, rbox(0.7, 0.05, 0.45, 0.02), mat("steel", "metal"), { at: [0.85, 0.88, 0] }); yield;
+  put(counter, torus(0.1, 0.018, 6, 14, PI), gold(), { at: [0.85, 0.98, -0.2] }); yield;
+  for (let i = 0; i < 5; i++) { put(counter, sph(0.03, 8, 6), gold(), { at: [-1.6 + i * 0.8, 0.55, 0.37] }); yield; }
+  put(counter, rbox(3.9, 0.75, 0.4, 0.03), paint("#2e4a3a"), { at: [0, 1.85, -0.18] }); yield; // wall cabinets
   // tiled backsplash with grout lines, under-cabinet light strip
-  put(counter, rbox(3.9, 0.56, 0.03, 0.01), paint("#dfe9e2"), { at: [0, 1.18, -0.36] });
+  put(counter, rbox(3.9, 0.56, 0.03, 0.01), paint("#dfe9e2"), { at: [0, 1.18, -0.36] }); yield;
   for (let i = 0; i < 9; i++)
-    put(counter, rbox(0.018, 0.56, 0.012, 0.004), paint("#e8dcc4"), { at: [-1.72 + i * 0.43, 1.18, -0.34], shadow: false });
-  put(counter, rbox(3.8, 0.025, 0.05, 0.008), mat("glowWarm", "glow"), { at: [0, 1.46, -0.02], shadow: false });
+    { put(counter, rbox(0.018, 0.56, 0.012, 0.004), paint("#e8dcc4"), { at: [-1.72 + i * 0.43, 1.18, -0.34], shadow: false }); yield; }
+  put(counter, rbox(3.8, 0.025, 0.05, 0.008), mat("glowWarm", "glow"), { at: [0, 1.46, -0.02], shadow: false }); yield;
   // cabinet door divisions, oven front with handle and knobs
   for (const dx of [-0.98, 0, 0.98])
-    put(counter, rbox(0.025, 0.68, 0.015, 0.005), paint("#4a3220"), { at: [dx, 0.42, 0.355], shadow: false });
-  put(counter, rbox(0.66, 0.52, 0.03, 0.015), mat("screenOff", "gloss"), { at: [-1.18, 0.4, 0.36] });
-  put(counter, cyl(0.018, 0.018, 0.6, 8), gold(), { at: [-1.18, 0.71, 0.4], rot: [0, 0, PI / 2] });
+    { put(counter, rbox(0.025, 0.68, 0.015, 0.005), paint("#4a3220"), { at: [dx, 0.42, 0.355], shadow: false }); yield; }
+  put(counter, rbox(0.66, 0.52, 0.03, 0.015), mat("screenOff", "gloss"), { at: [-1.18, 0.4, 0.36] }); yield;
+  put(counter, cyl(0.018, 0.018, 0.6, 8), gold(), { at: [-1.18, 0.71, 0.4], rot: [0, 0, PI / 2] }); yield;
   for (let i = 0; i < 4; i++)
-    put(counter, cyl(0.032, 0.032, 0.03, 10), gold(), { at: [-1.42 + i * 0.17, 0.79, 0.37], rot: [PI / 2, 0, 0] });
+    { put(counter, cyl(0.032, 0.032, 0.03, 10), gold(), { at: [-1.42 + i * 0.17, 0.79, 0.37], rot: [PI / 2, 0, 0] }); yield; }
   // kettle, chopping board, herb pots on the counter
-  put(counter, cyl(0.09, 0.12, 0.2, 14), mat("steel", "metal"), { at: [1.55, 0.98, -0.08] });
-  put(counter, torus(0.07, 0.014, 6, 14, PI), paint("#2e2c34"), { at: [1.55, 1.1, -0.08] });
-  put(counter, rbox(0.34, 0.46, 0.03, 0.015), paint("#c9a06a"), { at: [0.18, 1.1, -0.3], rot: [-0.16, 0, 0] });
+  put(counter, cyl(0.09, 0.12, 0.2, 14), mat("steel", "metal"), { at: [1.55, 0.98, -0.08] }); yield;
+  put(counter, torus(0.07, 0.014, 6, 14, PI), paint("#2e2c34"), { at: [1.55, 1.1, -0.08] }); yield;
+  put(counter, rbox(0.34, 0.46, 0.03, 0.015), paint("#c9a06a"), { at: [0.18, 1.1, -0.3], rot: [-0.16, 0, 0] }); yield;
   for (let i = 0; i < 3; i++) {
     put(counter, cyl(0.055, 0.045, 0.09, 10), paint("#c8694a"), { at: [-0.35 + i * 0.17, 0.93, -0.26] });
     put(counter, sph(0.065, 10, 8), mat("leaf"), { at: [-0.35 + i * 0.17, 1.03, -0.26] });
+    yield;
   }
   obstacles.push([-0.45, -4.45, 4.05, 0.9]);
-  put(group, rbox(0.95, 1.95, 0.8, 0.04), mat("steel", "satin"), { at: [-2.0, 0.98, -3.55] }); // fridge
-  put(group, rbox(0.04, 0.55, 0.05, 0.01), gold(), { at: [-1.5, 1.2, -3.25] });
+  put(group, rbox(0.95, 1.95, 0.8, 0.04), mat("steel", "satin"), { at: [-2.0, 0.98, -3.55] }); yield; // fridge
+  put(group, rbox(0.04, 0.55, 0.05, 0.01), gold(), { at: [-1.5, 1.2, -3.25] }); yield;
   obstacles.push([-2.0, -3.55, 1.05, 0.9]);
-  const island = new THREE.Group(); island.position.set(-0.45, 0, -2.55); group.add(island);
-  put(island, rbox(2.3, 0.09, 1.0, 0.02), marble(), { at: [0, 0.88, 0] });
-  put(island, rbox(2.05, 0.84, 0.8, 0.03), paint("#2e4a3a"), { at: [0, 0.42, 0] });
-  put(island, cyl(0.16, 0.2, 0.1, 14), gold(), { at: [0.55, 0.98, 0] });
-  for (let i = 0; i < 4; i++) put(island, sph(0.075, 8, 6), paint(["#c8694a", "#f3d48a", "#d27f86", "#9db59a"][i] ?? "#c8694a"), { at: [0.42 + (i % 2) * 0.24, 1.06, -0.12 + Math.floor(i / 2) * 0.24] });
+  const island = new THREE.Group(); island.position.set(-0.45, 0, -2.55); group.add(island); yield;
+  put(island, rbox(2.3, 0.09, 1.0, 0.02), marble(), { at: [0, 0.88, 0] }); yield;
+  put(island, rbox(2.05, 0.84, 0.8, 0.03), paint("#2e4a3a"), { at: [0, 0.42, 0] }); yield;
+  put(island, cyl(0.16, 0.2, 0.1, 14), gold(), { at: [0.55, 0.98, 0] }); yield;
+  for (let i = 0; i < 4; i++) { put(island, sph(0.075, 8, 6), paint(["#c8694a", "#f3d48a", "#d27f86", "#9db59a"][i] ?? "#c8694a"), { at: [0.42 + (i % 2) * 0.24, 1.06, -0.12 + Math.floor(i / 2) * 0.24] }); yield; }
   for (const dx of [-0.7, 0, 0.7]) {
     put(island, cyl(0.19, 0.19, 0.07, 14), velvet("#8a2432"), { at: [dx, 0.62, 0.85] });
     put(island, cyl(0.03, 0.06, 0.6, 8), gold(), { at: [dx, 0.3, 0.85] });
+    yield;
   }
   obstacles.push([-0.45, -2.55, 2.45, 1.95]);
 
   /* ---- dressing room (middle north): rails, mirror, drawers ---- */
-  sign(group, "餐廳", 0.8, [3.8, 1.72, -4.72]);
+  sign(group, "餐廳", 0.8, [3.8, 1.72, -4.72]); yield;
   for (const [rx, rz, ry] of [[3.8, -0.02, 0]] as const) {
     const rail = new THREE.Group(); rail.position.set(rx, 0, rz); rail.rotation.y = ry; group.add(rail);
     put(rail, rbox(2.2, 2.0, 0.5, 0.03), paint("#5a4632"), { at: [0, 1.0, 0] });
     put(rail, cyl(0.02, 0.02, 2.0, 8), gold(), { at: [0, 1.72, 0.3], rot: [0, 0, PI / 2] });
     const cols = ["#d27f86", "#a9cbd9", "#f3d48a", "#9db59a", "#b9a8d0", "#eab6b4"];
     cols.forEach((c, i) => put(rail, rbox(0.26, 0.95, 0.09, 0.03), paint(c), { at: [-0.85 + i * 0.34, 1.15, 0.3] }));
+    yield;
   }
   obstacles.push([3.8, -0.02, 2.2, 0.75]);
   // shoe shelves in the south corners, clear of both doors
@@ -534,39 +545,42 @@ export function buildEstate(): EstatePlace {
     for (let r = 0; r < 3; r++) for (let i = 0; i < 3; i++)
       put(group, rbox(0.2, 0.09, 0.28, 0.02), paint(["#8a2432", "#2e2c34", "#d6a757"][(r + i) % 3] ?? "#8a2432"), { at: [sx - 0.24 + i * 0.24, 0.28 + r * 0.34, 1.8] });
     obstacles.push([sx, 2.05, 0.95, 0.6]);
+    yield;
   }
-  put(group, rbox(1.1, 0.75, 0.6, 0.03), marble(), { at: [3.8, 0.38, 1.35] }); // island drawers
-  put(group, rbox(0.7, 1.5, 0.05, 0.02), gold(), { at: [3.8, 0.95, 2.12] });   // full mirror
-  put(group, rbox(0.6, 1.4, 0.03, 0.01), paint("#cfe6ec"), { at: [3.8, 0.95, 2.08] });
+  put(group, rbox(1.1, 0.75, 0.6, 0.03), marble(), { at: [3.8, 0.38, 1.35] }); yield; // island drawers
+  put(group, rbox(0.7, 1.5, 0.05, 0.02), gold(), { at: [3.8, 0.95, 2.12] }); yield;   // full mirror
+  put(group, rbox(0.6, 1.4, 0.03, 0.01), paint("#cfe6ec"), { at: [3.8, 0.95, 2.08] }); yield;
   obstacles.push([3.8, 1.35, 1.1, 0.75], [3.8, 2.12, 0.85, 0.3]);
-  put(group, cyl(0.34, 0.36, 0.42, 18), velvet("#96384a"), { at: [3.8, 0.21, 0.62] });
-  put(group, torus(0.34, 0.02, 6, 24), gold(), { at: [3.8, 0.42, 0.62], rot: [PI / 2, 0, 0] });
+  put(group, cyl(0.34, 0.36, 0.42, 18), velvet("#96384a"), { at: [3.8, 0.21, 0.62] }); yield;
+  put(group, torus(0.34, 0.02, 6, 24), gold(), { at: [3.8, 0.42, 0.62], rot: [PI / 2, 0, 0] }); yield;
   obstacles.push([3.8, 0.62, 0.78, 0.78]);
   for (let i = 0; i < 4; i++) {
     put(group, rbox(0.07, 0.13 + (i % 2) * 0.05, 0.07, 0.015),
       paint(["#e8a0a8", "#a9cbd9", "#f3d48a", "#b9a8d0"][i] ?? "#e8a0a8"),
       { at: [3.5 + i * 0.2, 0.82 + (i % 2) * 0.025, 1.28] });
     put(group, sph(0.028, 8, 6), gold(), { at: [3.5 + i * 0.2, 0.92 + (i % 2) * 0.05, 1.28] });
+    yield;
   }
 
   /* ---- dining room: table, chairs, pendant lamp ---- */
-  lampFixture(group, 3.8, -2.65, 0.95);
-  painting(group, 2.62, 1.5, -3.2, PI / 2, 1.1, 0.82);
-  const dining = new THREE.Group(); dining.position.set(3.8, 0, -2.65); group.add(dining);
-  put(dining, rbox(2.0, 0.08, 1.1, 0.02), marble(), { at: [0, 0.74, 0] });
+  lampFixture(group, 3.8, -2.65, 0.95); yield;
+  painting(group, 2.62, 1.5, -3.2, PI / 2, 1.1, 0.82); yield;
+  const dining = new THREE.Group(); dining.position.set(3.8, 0, -2.65); group.add(dining); yield;
+  put(dining, rbox(2.0, 0.08, 1.1, 0.02), marble(), { at: [0, 0.74, 0] }); yield;
   for (const [lx, lz] of [[-0.85, -0.42], [0.85, -0.42], [-0.85, 0.42], [0.85, 0.42]] as const)
-    put(dining, cyl(0.035, 0.035, 0.74, 8), gold(), { at: [lx, 0.37, lz] });
-  put(dining, rbox(1.72, 0.02, 0.44, 0.008), paint("#c9a0b4"), { at: [0, 0.79, 0], shadow: false });
-  put(dining, cyl(0.07, 0.1, 0.2, 12), gold(), { at: [0, 0.9, 0] });
-  put(dining, sph(0.16, 10, 8), paint("#d27f86"), { at: [0, 1.12, 0] });
-  put(dining, sph(0.11, 10, 8), paint("#eab6b4"), { at: [0.13, 1.04, 0.08] });
+    { put(dining, cyl(0.035, 0.035, 0.74, 8), gold(), { at: [lx, 0.37, lz] }); yield; }
+  put(dining, rbox(1.72, 0.02, 0.44, 0.008), paint("#c9a0b4"), { at: [0, 0.79, 0], shadow: false }); yield;
+  put(dining, cyl(0.07, 0.1, 0.2, 12), gold(), { at: [0, 0.9, 0] }); yield;
+  put(dining, sph(0.16, 10, 8), paint("#d27f86"), { at: [0, 1.12, 0] }); yield;
+  put(dining, sph(0.11, 10, 8), paint("#eab6b4"), { at: [0.13, 1.04, 0.08] }); yield;
   for (const sd of [-1, 1]) {
     put(dining, cyl(0.045, 0.06, 0.03, 12), gold(), { at: [sd * 0.58, 0.8, 0] });
     put(dining, cyl(0.016, 0.016, 0.16, 8), gold(), { at: [sd * 0.58, 0.89, 0] });
     put(dining, cyl(0.026, 0.026, 0.15, 8), paint("#fff8ec"), { at: [sd * 0.58, 1.04, 0] });
     put(dining, sph(0.03, 8, 6), mat("glowWarm", "glow"), { at: [sd * 0.58, 1.15, 0], scale: [0.7, 1.5, 0.7], shadow: false });
+    yield;
   }
-  for (const dx of [-0.65, 0, 0.65]) for (const sd of [-1, 1]) {
+  for (const dx of [-0.65, 0, 0.65]) { for (const sd of [-1, 1]) {
     put(dining, cyl(0.17, 0.17, 0.03, 14), mat("porcelain", "gloss"), { at: [dx, 0.8, sd * 0.34] });
     put(dining, cyl(0.038, 0.026, 0.1, 10), mat("glass", "glass"), { at: [dx + 0.24, 0.85, sd * 0.3], shadow: false });
     const ch = new THREE.Group(); ch.position.set(dx, 0, sd * 0.85); ch.rotation.y = sd < 0 ? 0 : PI; dining.add(ch);
@@ -574,46 +588,47 @@ export function buildEstate(): EstatePlace {
     put(ch, rbox(0.48, 0.6, 0.08, 0.04), velvet("#1f5c4d"), { at: [0, 0.78, -0.22] });
     for (const [lx, lz] of [[-0.19, -0.18], [0.19, -0.18], [-0.19, 0.18], [0.19, 0.18]] as const)
       put(ch, cyl(0.022, 0.022, 0.45, 8), gold(), { at: [lx, 0.23, lz] });
-  }
+  } yield; }
   obstacles.push([3.8, -2.65, 2.15, 1.7]);
 
   /* ---- bathroom: freestanding tub, marble vanity, shower ---- */
-  const tub = new THREE.Group(); tub.position.set(3.55, 0, 4.32); group.add(tub);
-  put(tub, rbox(1.85, 0.58, 0.88, 0.14), mat("porcelain", "gloss"), { at: [0, 0.32, 0] });
-  put(tub, rbox(1.65, 0.1, 0.68, 0.1), mat("water", "gloss"), { at: [0, 0.56, 0], shadow: false });
-  put(tub, torus(0.1, 0.018, 6, 14, PI), gold(), { at: [-0.88, 0.72, 0], rot: [0, PI / 2, 0] });
-  for (const sd of [-1, 1]) put(tub, cyl(0.035, 0.05, 0.14, 8), gold(), { at: [sd * 0.7, 0.07, 0.28] });
+  const tub = new THREE.Group(); tub.position.set(3.55, 0, 4.32); group.add(tub); yield;
+  put(tub, rbox(1.85, 0.58, 0.88, 0.14), mat("porcelain", "gloss"), { at: [0, 0.32, 0] }); yield;
+  put(tub, rbox(1.65, 0.1, 0.68, 0.1), mat("water", "gloss"), { at: [0, 0.56, 0], shadow: false }); yield;
+  put(tub, torus(0.1, 0.018, 6, 14, PI), gold(), { at: [-0.88, 0.72, 0], rot: [0, PI / 2, 0] }); yield;
+  for (const sd of [-1, 1]) { put(tub, cyl(0.035, 0.05, 0.14, 8), gold(), { at: [sd * 0.7, 0.07, 0.28] }); yield; }
   obstacles.push([3.55, 4.32, 2.0, 0.95]);
-  const vanity = new THREE.Group(); vanity.position.set(3.35, 0, 2.8); group.add(vanity);
-  put(vanity, rbox(1.7, 0.78, 0.6, 0.03), paint("#2e4a3a"), { at: [0, 0.39, 0] });
-  put(vanity, rbox(1.8, 0.06, 0.68, 0.02), marble(), { at: [0, 0.81, 0] });
-  const sink2 = new THREE.Group(); vanity.add(sink2);
+  const vanity = new THREE.Group(); vanity.position.set(3.35, 0, 2.8); group.add(vanity); yield;
+  put(vanity, rbox(1.7, 0.78, 0.6, 0.03), paint("#2e4a3a"), { at: [0, 0.39, 0] }); yield;
+  put(vanity, rbox(1.8, 0.06, 0.68, 0.02), marble(), { at: [0, 0.81, 0] }); yield;
+  const sink2 = new THREE.Group(); vanity.add(sink2); yield;
   for (const [dx, parent] of [[-0.42, vanity], [0.42, sink2]] as const) {
     put(parent, cyl(0.24, 0.18, 0.15, 16), mat("porcelain", "gloss"), { at: [dx, 0.9, 0] });
     put(parent, torus(0.08, 0.015, 6, 14, PI), gold(), { at: [dx, 1.0, -0.22] });
     put(parent, cyl(0.3, 0.3, 0.04, 20), gold(), { at: [dx, 1.5, -0.32], rot: [PI / 2, 0, 0] });
     put(parent, cyl(0.26, 0.26, 0.02, 20), paint("#cfe6ec"), { at: [dx, 1.5, -0.29], rot: [PI / 2, 0, 0] });
+    yield;
   }
   obstacles.push([3.35, 2.8, 1.9, 0.7]);
-  put(group, cyl(0.22, 0.17, 0.44, 14), mat("porcelain", "gloss"), { at: [4.75, 0.22, 3.0] });
-  put(group, rbox(0.48, 0.58, 0.18, 0.03), mat("porcelain", "gloss"), { at: [4.75, 0.58, 2.72] });
+  put(group, cyl(0.22, 0.17, 0.44, 14), mat("porcelain", "gloss"), { at: [4.75, 0.22, 3.0] }); yield;
+  put(group, rbox(0.48, 0.58, 0.18, 0.03), mat("porcelain", "gloss"), { at: [4.75, 0.58, 2.72] }); yield;
   obstacles.push([4.75, 3.0, 0.6, 0.8]);
   // glass shower, east side
-  put(group, rbox(0.04, 1.9, 1.1, 0.01), mat("glass", "glass"), { at: [4.55, 0.95, 4.15], shadow: false });
-  put(group, cyl(0.16, 0.16, 0.04, 16), gold(), { at: [4.95, 1.95, 4.15] });
-  put(group, cyl(0.02, 0.02, 0.5, 6), gold(), { at: [5.05, 1.7, 4.15] });
+  put(group, rbox(0.04, 1.9, 1.1, 0.01), mat("glass", "glass"), { at: [4.55, 0.95, 4.15], shadow: false }); yield;
+  put(group, cyl(0.16, 0.16, 0.04, 16), gold(), { at: [4.95, 1.95, 4.15] }); yield;
+  put(group, cyl(0.02, 0.02, 0.5, 6), gold(), { at: [5.05, 1.7, 4.15] }); yield;
   obstacles.push([4.85, 4.15, 0.75, 1.25]);
   // towel rail with two towels, bath tray, bath mat
-  put(group, cyl(0.018, 0.018, 0.78, 8), gold(), { at: [4.5, 1.28, 2.54], rot: [0, 0, PI / 2] });
-  put(group, rbox(0.3, 0.58, 0.045, 0.02), paint("#c9a0b4"), { at: [4.32, 0.97, 2.56] });
-  put(group, rbox(0.3, 0.5, 0.045, 0.02), paint("#fff8ec"), { at: [4.66, 1.01, 2.56] });
-  put(group, rbox(0.3, 0.035, 0.98, 0.015), paint("#5a4632"), { at: [3.92, 0.65, 4.32] });
-  put(group, rbox(0.2, 0.04, 0.15, 0.01), paint("#8a2432"), { at: [3.92, 0.69, 4.12], rot: [0, 0.25, 0] });
-  put(group, cyl(0.04, 0.04, 0.09, 10), paint("#fff8ec"), { at: [3.92, 0.71, 4.52] });
-  put(group, sph(0.028, 8, 6), mat("glowWarm", "glow"), { at: [3.92, 0.78, 4.52], scale: [0.7, 1.5, 0.7], shadow: false });
-  put(group, rbox(1.15, 0.025, 0.52, 0.02), paint("#c9a0b4"), { at: [3.55, 0.045, 3.68], shadow: false });
-  put(group, cyl(0.07, 0.055, 0.11, 12), paint("#e8dcc4"), { at: [4.08, 0.9, 2.72] });
-  put(group, sph(0.11, 10, 8), mat("leaf"), { at: [4.08, 1.04, 2.72] });
+  put(group, cyl(0.018, 0.018, 0.78, 8), gold(), { at: [4.5, 1.28, 2.54], rot: [0, 0, PI / 2] }); yield;
+  put(group, rbox(0.3, 0.58, 0.045, 0.02), paint("#c9a0b4"), { at: [4.32, 0.97, 2.56] }); yield;
+  put(group, rbox(0.3, 0.5, 0.045, 0.02), paint("#fff8ec"), { at: [4.66, 1.01, 2.56] }); yield;
+  put(group, rbox(0.3, 0.035, 0.98, 0.015), paint("#5a4632"), { at: [3.92, 0.65, 4.32] }); yield;
+  put(group, rbox(0.2, 0.04, 0.15, 0.01), paint("#8a2432"), { at: [3.92, 0.69, 4.12], rot: [0, 0.25, 0] }); yield;
+  put(group, cyl(0.04, 0.04, 0.09, 10), paint("#fff8ec"), { at: [3.92, 0.71, 4.52] }); yield;
+  put(group, sph(0.028, 8, 6), mat("glowWarm", "glow"), { at: [3.92, 0.78, 4.52], scale: [0.7, 1.5, 0.7], shadow: false }); yield;
+  put(group, rbox(1.15, 0.025, 0.52, 0.02), paint("#c9a0b4"), { at: [3.55, 0.045, 3.68], shadow: false }); yield;
+  put(group, cyl(0.07, 0.055, 0.11, 12), paint("#e8dcc4"), { at: [4.08, 0.9, 2.72] }); yield;
+  put(group, sph(0.11, 10, 8), mat("leaf"), { at: [4.08, 1.04, 2.72] }); yield;
 
   /* ---- the four rooms: bedroom / study / dressing / gym sets ---- */
   const cellSets: Record<RoomKind, THREE.Group>[] = [];
@@ -711,51 +726,53 @@ export function buildEstate(): EstatePlace {
     cellSigns.push(signs);
     /* static collision covering every variant's furniture zones */
     obstacles.push([9.35, zc, 2.35, 2.1], [7.15, zc - 1.02, 2.05, 0.75]);
-  });
+  }); yield;
 
 
   /* ---- two-storey villa: stairs up the corridor, upper floor over the
      north rooms with 主臥 + 睡房, railing overlooking the ground floor.
      Only shown for 別墅 listings; floorAt lifts people up the stairs. ---- */
-  const upper = new THREE.Group(); group.add(upper);
+  const upper = new THREE.Group(); group.add(upper); yield;
   const UP_Y = 2.35;
   // staircase: 12 marble steps with gold nosing, corridor x5.05..6.05
   for (let i = 0; i < 12; i++) {
     const top = ((i + 1) / 12) * UP_Y;
     put(upper, rbox(0.92, top, 0.42, 0.02), marble(), { at: [5.55, top / 2, 0.2 - i * 0.4] });
     put(upper, rbox(0.92, 0.03, 0.05, 0.01), gold(), { at: [5.55, top - 0.015, 0.39 - i * 0.4] });
+    yield;
   }
   // stair railing (west side) with posts following the slope
   for (let i = 0; i <= 6; i++) {
     const z = 0.4 - i * 0.8;
     const y = Math.max(0, (0.4 - z) / 4.8) * UP_Y;
     put(upper, cyl(0.025, 0.025, 0.62, 8), gold(), { at: [5.12, y + 0.31, z] });
+    yield;
   }
   put(upper, cyl(0.03, 0.03, 5.35, 10), mat("walnut", "satin"),
-    { at: [5.12, UP_Y / 2 + 0.66, -2.0], rot: [Math.atan2(UP_Y, 4.8), 0, 0] });
-  sign(upper, "樓梯上二樓", 1.15, [5.55, 1.75, 0.85], 0, "#2e4a3a", "#f3d48a");
+    { at: [5.12, UP_Y / 2 + 0.66, -2.0], rot: [Math.atan2(UP_Y, 4.8), 0, 0] }); yield;
+  sign(upper, "樓梯上二樓", 1.15, [5.55, 1.75, 0.85], 0, "#2e4a3a", "#f3d48a"); yield;
   // landing + slab over the north rooms (stairwell opening at the west strip)
-  put(upper, rbox(1.95, 0.14, 0.55, 0.02), marble(), { at: [6.02, UP_Y - 0.07, -4.65] });
-  put(upper, rbox(4.35, 0.14, 4.9, 0.02), marble(), { at: [8.22, UP_Y - 0.07, -2.45] });
-  put(upper, rbox(0.95, 0.14, 3.9, 0.02), marble(), { at: [6.52, UP_Y - 0.07, -1.95] });
-  put(upper, rbox(4.35, 0.05, 0.12, 0.01), gold(), { at: [8.22, UP_Y - 0.16, -0.02] }); // slab edge trim
+  put(upper, rbox(1.95, 0.14, 0.55, 0.02), marble(), { at: [6.02, UP_Y - 0.07, -4.65] }); yield;
+  put(upper, rbox(4.35, 0.14, 4.9, 0.02), marble(), { at: [8.22, UP_Y - 0.07, -2.45] }); yield;
+  put(upper, rbox(0.95, 0.14, 3.9, 0.02), marble(), { at: [6.52, UP_Y - 0.07, -1.95] }); yield;
+  put(upper, rbox(4.35, 0.05, 0.12, 0.01), gold(), { at: [8.22, UP_Y - 0.16, -0.02] }); yield; // slab edge trim
   // upper partitions (from the slab up), door gaps into both rooms
   const upperWall = (x: number, z: number, len: number, ry: number) => {
     const g = new THREE.Group(); g.position.set(x, UP_Y, z); g.rotation.y = ry; upper.add(g);
     put(g, rbox(len, 1.6, 0.14, 0.03), paint("#f7f0e2"), { at: [0, 0.8, 0] });
     put(g, rbox(len, 0.05, 0.2, 0.02), gold(), { at: [0, 1.62, 0] });
   };
-  upperWall(7.0, -4.4, 1.0, PI / 2);
-  upperWall(7.0, -2.4, 1.4, PI / 2);
-  upperWall(7.0, -0.45, 0.9, PI / 2);
-  upperWall(8.7, -2.45, 3.4, 0);
+  upperWall(7.0, -4.4, 1.0, PI / 2); yield;
+  upperWall(7.0, -2.4, 1.4, PI / 2); yield;
+  upperWall(7.0, -0.45, 0.9, PI / 2); yield;
+  upperWall(8.7, -2.45, 3.4, 0); yield;
   // railing along the slab south edge and the stairwell
   for (let i = 0; i <= 10; i++)
-    put(upper, cyl(0.022, 0.022, 0.58, 8), gold(), { at: [6.15 + i * 0.42, UP_Y + 0.29, -0.06] });
-  put(upper, cyl(0.03, 0.03, 4.3, 10), mat("walnut", "satin"), { at: [8.22, UP_Y + 0.6, -0.06], rot: [0, 0, PI / 2] });
+    { put(upper, cyl(0.022, 0.022, 0.58, 8), gold(), { at: [6.15 + i * 0.42, UP_Y + 0.29, -0.06] }); yield; }
+  put(upper, cyl(0.03, 0.03, 4.3, 10), mat("walnut", "satin"), { at: [8.22, UP_Y + 0.6, -0.06], rot: [0, 0, PI / 2] }); yield;
   for (let i = 0; i <= 8; i++)
-    put(upper, cyl(0.022, 0.022, 0.58, 8), gold(), { at: [6.12, UP_Y + 0.29, -3.85 + i * 0.47] });
-  put(upper, cyl(0.03, 0.03, 3.85, 10), mat("walnut", "satin"), { at: [6.12, UP_Y + 0.6, -1.95], rot: [PI / 2, 0, 0] });
+    { put(upper, cyl(0.022, 0.022, 0.58, 8), gold(), { at: [6.12, UP_Y + 0.29, -3.85 + i * 0.47] }); yield; }
+  put(upper, cyl(0.03, 0.03, 3.85, 10), mat("walnut", "satin"), { at: [6.12, UP_Y + 0.6, -1.95], rot: [PI / 2, 0, 0] }); yield;
   // upper bedrooms: velvet beds, wardrobes, chandeliers, signs
   const upRooms: [number, string, string][] = [
     [-3.675, "二樓主臥", "#8a2432"], [-1.225, "二樓睡房", "#1f5c4d"],
@@ -772,9 +789,10 @@ export function buildEstate(): EstatePlace {
     for (const dx of [-0.4, 0.4]) put(ward, sph(0.035, 8, 6), gold(), { at: [dx * 0.25, 0.8, 0.28] });
     put(upper, rbox(2.4, 0.03, 1.6, 0.03), paint(col), { at: [8.1, UP_Y + 0.02, zc], shadow: false });
     sign(upper, label, 1.05, [7.12, UP_Y + 1.35, zc + 0.85], PI / 2, "#fdf3e6", "#8a2432");
+    yield;
   }
-  chandelier(upper, 8.6, -3.675, 0.66);
-  upper.children.forEach((c) => { if (c.position.y === 0 && c.type === "Group") c.position.y = UP_Y; });
+  chandelier(upper, 8.6, -3.675, 0.66); yield;
+  upper.children.forEach((c) => { if (c.position.y === 0 && c.type === "Group") c.position.y = UP_Y; }); yield;
 
   const floorAt = (x: number, z: number): number => {
     if (floorsOf(getSelectedListing()) < 2) return 0;
@@ -804,8 +822,8 @@ export function buildEstate(): EstatePlace {
       else if (o.material === goldMat) themed.push({ mesh: o, role: "@metal" });
       else if (walnutMats.has(o.material)) themed.push({ mesh: o, role: "@woodDark" });
     });
-  }
-  const metalMats = new Map<string, THREE.MeshStandardMaterial>();
+  } yield;
+  const metalMats = new Map<string, THREE.MeshStandardMaterial>(); yield;
   const metalMat = (hex: string): THREE.MeshStandardMaterial => {
     let m = metalMats.get(hex);
     if (!m) {
@@ -859,7 +877,7 @@ export function buildEstate(): EstatePlace {
     sink2.visible = bathsOf(l) >= 2;
     listingSigns.forEach((s, id) => { s.visible = id === l.id; });
   };
-  setListing(getSelectedListing());
+  setListing(getSelectedListing()); yield;
 
   const agent: Anchor = {
     name: "agent", at: [-6.9, 0, -0.15], facing: 0, pose: "stand", approach: [-6.9, -0.85],

@@ -4,6 +4,7 @@ import type { HomeBuild, HomeItem } from "./furnish";
 import { besideCat, inFrontOf, meetHalfway, through, turnTo, wrap, type Floor, type Spot3 } from "./live";
 import { KEEP_APART, Mover, pathLength, type Body } from "./mover";
 import { NavGrid } from "./nav";
+import { parkingOf, TOWN_BOUNDS, townFloorAt, townObstacles, type TownId } from "./town/town";
 import { HOME, WALLS, roomAt, wallRects, type Point, type Rect } from "./plan";
 import { getPlace, placeIfBuilt, PLACE_ORIGIN, type SpotLive } from "./places";
 import { buildShu, buildTuan } from "./parts/characters";
@@ -17,6 +18,7 @@ import { yuesaoById } from "./yuesao";
 import { RENTAL_ROOMS, STAIR, TENANT_SPOTS, tenantById, type RentalState } from "./rental";
 import { isInfluencer } from "./xhs";
 import { babyStage, bellyScale, getPregnancyVisual, personalityById } from "./pregnancy";
+import { areaAt, BACK_HOME, gapsOf, insideOf, laneOf, LEAVING, inTheTown, STREET_PACE, wayInto, type AreaId, type Gate, type Way } from "./journey";
 import { effectsLayer, type Effect, type EffectPool } from "./parts/effects/effects";
 import {
   CONTACT, type ActionOptions, type Effects, type Expression, type Held, type Look,
@@ -34,7 +36,7 @@ import { isSoup, type ActorScene, type Errand, type PlaceId, type Scene3D, type 
 
 export { CatActor } from "./catActor";
 
-export type AreaId = "home" | PlaceId;
+export type { AreaId } from "./journey";
 export interface Area {
   id: AreaId;
   bounds: Rect;
@@ -123,8 +125,18 @@ export class World {
   get robotNav(): NavGrid {
     return (this.robotGrid ??= new NavGrid(this.area("home").bounds, this.solid, 0.21));
   }
+  /** They are being driven just now. */
+  onWheels = false;
+  /** The streets: what stands in the way there, once the town is built. */
+  setTown(solid: readonly Rect[]): void {
+    this.areas.set("town", { id: "town", bounds: TOWN_BOUNDS, nav: new NavGrid(TOWN_BOUNDS, solid) });
+  }
   area(id: AreaId): Area {
     let a = this.areas.get(id);
+    if (!a && id === "town") {
+      this.setTown(townObstacles());
+      a = this.areas.get(id)!;
+    }
     if (!a) {
       const p = placeIfBuilt(id as PlaceId);
       if (!p) return this.standIn(id as PlaceId);
@@ -145,17 +157,7 @@ export class World {
   }
   /** Height of the floor under someone: 0 at home, steps and slopes in some places. */
   floorY(id: AreaId, x: number, z: number): number {
-    return id === "home" ? 0 : (placeIfBuilt(id)?.floorAt?.(x, z) ?? 0);
-  }
-  /** Which area a floor point belongs to: the places stand far from the home, in a row. */
-  areaAt(x: number): AreaId {
-    let best: AreaId = "home";
-    let d = Math.abs(x);
-    for (const id of Object.keys(PLACE_ORIGIN) as PlaceId[]) {
-      const q = Math.abs(x - PLACE_ORIGIN[id][0]);
-      if (q < d) { d = q; best = id; }
-    }
-    return best;
+    return id === "home" ? 0 : id === "town" ? townFloorAt(x, z) : (placeIfBuilt(id)?.floorAt?.(x, z) ?? 0);
   }
 
   /** A named spot in world numbers; null when nothing carries that name. */
@@ -344,7 +346,23 @@ export interface Goal {
   wants: boolean;
   /** For telling whether anything changed. */
   sig: string;
+  /** Part of going out or coming home, not of what they do there: getting ready, waiting for the other one at the door, the way itself. */
+  own?: "ready" | "gather" | "trip";
 }
+/** On the way into another area. */
+interface Trip {
+  goal: Goal;
+  to: AreaId;
+  from: AreaId;
+  way: Way | null;
+  /** Doors still ahead. */
+  gates: Gate[];
+  /** The two go together. */
+  together: boolean;
+  /** Corner behind which they are there. */
+  end: number;
+}
+let trips = 0;
 type Phase = "new" | "there" | "leaving" | "walking" | "entering";
 
 /** Further than this from the middle of the body and nobody can reach it, whatever they lean. */
@@ -422,6 +440,14 @@ export class PersonActor {
   readonly claim: { x: number; z: number; on: boolean } = { x: 0, z: 0, on: false };
   /** Errands still to do, the present one first. */
   private queue: Goal[] = [];
+  /** Before that: shoes and bag, a word with the cabinet, waiting for the other one at the door. */
+  private ready: Goal[] = [];
+  /** Then the way into the other area. */
+  trip: Trip | null = null;
+  /** No way on foot leads there, or a car brings them: they wait until the picture has faded over. */
+  leaps = false;
+  /** Clothes that are changed at the cabinet by the door, not in the street. */
+  private change: (() => void) | null = null;
   private firstSig = "";
   /** The same with the place it is for. */
   private fetchSig = "";
@@ -469,25 +495,45 @@ export class PersonActor {
   }
   /** At the scene's spot, sat down or standing ready. */
   get arrived(): boolean {
-    return this.phase === "there" && this.goal !== null && !this.queue.length && this.at?.key === this.goal.key && !this.goal.walk;
+    return this.phase === "there" && this.goal !== null && !this.fetching && this.at?.key === this.goal.key && !this.goal.walk;
   }
   /** The place or piece they were sent to and have reached ("fridge.tuan", "item:bookshelf.use"). */
   get visiting(): string | null {
-    return this.phase === "there" && !this.queue.length && this.at !== null && this.at.walk && this.at.key === this.goal?.key && !this.at.key.startsWith("floor:") ? this.at.key : null;
+    return this.phase === "there" && !this.fetching && this.at !== null && this.at.walk && this.at.key === this.goal?.key && !this.at.key.startsWith("floor:") ? this.at.key : null;
   }
   private readonly nowUsing: Using = { key: "bed.tuan", action: null, carry: null };
   /** What the hands really do at this moment; null on the way. */
   get using(): Using | null {
-    if (this.phase !== "there" || !this.at || this.at.key.startsWith("floor:")) return null;
+    if (this.phase !== "there" || !this.at || this.at.key.startsWith("floor:") || this.at.own === "gather") return null;
     const u = this.nowUsing;
     u.key = this.at.key as SpotId;
     u.action = this.acting;
     u.carry = this.carried;
     return u;
   }
-  /** On an errand: fetching something first. */
+  /** On an errand: fetching something first, or still on the way from somewhere else. */
   get onErrand(): boolean {
-    return this.queue.length > 0;
+    return this.fetching;
+  }
+  private get fetching(): boolean {
+    return this.queue.length > 0 || this.ready.length > 0 || this.trip !== null;
+  }
+  /** Out in the street or in a doorway, on the way to another place. */
+  get underway(): boolean {
+    return this.trip?.way != null;
+  }
+  /** Where that way leads. */
+  get bound(): AreaId | null {
+    return this.trip?.to ?? null;
+  }
+  /** Side by side with the other one. */
+  get together(): boolean {
+    return this.underway && this.trip!.together;
+  }
+  /** The door they are at, or will be at next, and how far it still is (below 0: in the doorway). */
+  nextGate(): { gate: Gate; left: number } | null {
+    const gate = this.trip?.way ? this.trip.gates[0] : undefined;
+    return gate ? { gate, left: this.mover.leftTo(gate.near) } : null;
   }
   /** Will do this on the way. */
   plans(a: PersonAction): boolean {
@@ -506,7 +552,7 @@ export class PersonActor {
     return this.phase === "there" && !this.seated && this.acting === null;
   }
   get wantsArea(): AreaId {
-    return this.goal?.area ?? this.area;
+    return this.final?.area ?? this.area;
   }
   /** Where they sit or stand, or are going to. */
   private readonly where: Spot3 = { x: 0, y: 0, z: 0, facing: 0 };
@@ -538,13 +584,60 @@ export class PersonActor {
       final.pose = final.posed ?? was.spot.pose;
     }
     this.final = final;
+    if (was?.area !== final.area || final.area !== this.area) this.setOut(final.area);
     if (!same || firstSig !== this.firstSig) {
       this.fetchSig = `${final.key}<${firstSig}`;
       this.queue = errands.length && this.clock - (this.fetched.get(this.fetchSig) ?? -1e6) > FETCHED_FOR ? [...errands] : [];
       this.firstSig = firstSig;
-      if (!same) this.letGo = true;
+      // the bag goes with them
+      if (!same) this.letGo = !(this.carried === "bag" && this.trip);
     }
-    this.goal = this.queue[0] ?? final;
+    this.goal = this.pick();
+  }
+  private pick(): Goal | null {
+    return this.ready[0] ?? this.trip?.goal ?? this.queue[0] ?? this.final;
+  }
+  /** What they have to do is in another area: they get ready, meet at the door and walk there. A change of mind on the way
+      only changes the way; back where they are already, it ends. */
+  private setOut(to: AreaId): void {
+    if (this.phase === "new") return;
+    this.leaps = to !== this.area && (this.world.onWheels || !inTheTown(this.area) || !inTheTown(to));
+    if (this.leaps || to === this.area) {
+      if (this.trip) this.ready = [];
+      this.trip = null;
+      return;
+    }
+    if (this.trip?.to === to) return;
+    const was = this.trip;
+    const { pos } = this;
+    const [x, z] = to === "town" ? [pos.x, pos.z] : insideOf(to as TownId);
+    this.trip = {
+      to, from: this.area, way: null, gates: [], together: false, end: 0,
+      goal: this.ownGoal("trip", `trip:${to}#${++trips}`, to, { x, y: 0, z, facing: Math.PI, pose: "stand", approach: [x, z] }),
+    };
+    if (this.area === "town") this.ready = [];
+    else if (!was || was.way) {
+      const [gx, gz] = insideOf(this.area as TownId);
+      this.ready = [this.ownGoal("gather", `gather:${this.area}`, this.area, { x: gx, y: 0, z: gz, facing: 0, pose: "stand", approach: [gx, gz] })];
+      if (this.area === "home") this.ready.unshift(...this.byTheDoor(LEAVING[this.who]));
+    }
+  }
+  /** A stop at the shoes or the coats. */
+  private byTheDoor(e: { spot: SpotId; action: PersonAction; seconds: number; carry?: Held }): Goal[] {
+    const spot = this.world.resolve(e.spot)?.spot;
+    if (!spot) return [];
+    const g = this.ownGoal("ready", e.spot, "home", spot);
+    g.action = e.action;
+    g.seconds = e.seconds;
+    if (e.action === "putDown") g.carry = null;
+    else if (e.carry) g.carry = e.carry;
+    return [g];
+  }
+  private ownGoal(own: NonNullable<Goal["own"]>, key: string, area: AreaId, spot: WorldSpot): Goal {
+    return {
+      key, area, spot, posed: undefined, pose: "stand", action: null, intensity: 1, drink: undefined, soup: false, effects: null, live: undefined,
+      walk: false, sig: key, chase: null, from: null, rev: 0, needs: null, seconds: 0, carry: undefined, opening: null, wants: false, own,
+    };
   }
   /** Tapped once more: the same again, and a door the other way round. */
   again(doors: Doors | null): void {
@@ -555,9 +648,17 @@ export class PersonActor {
   }
   /** One errand done, on to the next. */
   private next(): void {
-    this.queue.shift();
-    if (!this.queue.length) this.fetched.set(this.fetchSig, this.clock);
-    this.goal = this.queue[0] ?? this.final;
+    if (this.ready.length) {
+      if (this.ready.shift()!.own === "ready") this.changeNow();
+    } else {
+      this.queue.shift();
+      if (!this.queue.length) this.fetched.set(this.fetchSig, this.clock);
+    }
+    this.goal = this.pick();
+  }
+  private changeNow(): void {
+    this.change?.();
+    this.change = null;
   }
   /** The one they are after is somewhere else now. */
   retarget(spot: WorldSpot, from: Spot3): void {
@@ -576,6 +677,12 @@ export class PersonActor {
 
   /** No time for errands: what they would have fetched is there already. */
   skipErrands(): void {
+    this.changeNow();
+    if (this.trip || this.ready.length) {
+      this.trip = null;
+      this.ready = [];
+      this.goal = this.pick();
+    }
     if (this.queue.length) {
       let held: Held | null = null;
       for (const e of this.queue) if (e.carry !== undefined && !(e.carry === null && e.action === "pickUp")) held = e.carry;
@@ -592,6 +699,7 @@ export class PersonActor {
   /** Put them at their goal at once: opening, going out, after a long pause. */
   snap(others: readonly PersonActor[], sofa: number): void {
     this.skipErrands();
+    this.leaps = false;
     const g = this.goal;
     if (!g) return;
     const { char } = this;
@@ -631,7 +739,7 @@ export class PersonActor {
     const g = this.goal;
     ctx.doors?.aim?.(this.pos, g?.opening && g.wants && this.before(g.spot) ? g.opening : null);
     const { char, mover } = this;
-    if (!g || this.phase === "new" || g.area !== this.area) {
+    if (!g || this.phase === "new" || this.leaps) {
       char.update(dt, 0, this.turn);
       return;
     }
@@ -656,8 +764,9 @@ export class PersonActor {
         } else {
           this.at = g;
           mover.faces = char.root.rotation.y;
-          mover.brake = this.area === "home" && this.world.doorAhead(this.pos, mover.heading, ctx.doors, false, g.opening) !== null ? 0.8 : Infinity;
-          if (this.setOff(dt) && mover.step(dt, bodies)) this.arrive(ctx.sofa);
+          mover.brake = this.world.doorAhead(this.pos, mover.heading, ctx.doors, false, g.opening) !== null ? 0.8 : Infinity;
+          if (g.own === "trip") this.travel(dt, bodies, others, ctx);
+          else if (this.setOff(dt) && mover.step(dt, bodies)) this.arrive(ctx.sofa);
           else if (g.chase && mover.held > 0.5) this.stopShort(g, others, ctx.cat);
         }
         break;
@@ -686,7 +795,7 @@ export class PersonActor {
     }
     this.lookAround(dt, others, ctx);
     // a place knows what comes after what: coffee, then the cup, then the talk
-    const place = this.phase === "there" && g.area !== "home" && !g.walk && !ctx.call && !char.busy ? (placeIfBuilt(g.area) as Leader | null) : null;
+    const place = this.phase === "there" && g.area !== "home" && g.area !== "town" && !g.own && !g.walk && !ctx.call && !char.busy ? (placeIfBuilt(g.area) as Leader | null) : null;
     const n = place?.now?.(this.who, stepOf(g.key)) ?? null;
     if (n) {
       this.busyWith(n);
@@ -706,7 +815,7 @@ export class PersonActor {
 
   /** Some places lead people themselves for a while: from bed to bed, along the shelves. */
   private isDriven(dt: number, g: Goal): boolean {
-    const d = g.area === "home" || g.walk || this.seated || this.char.busy ? null
+    const d = g.area === "home" || g.area === "town" || g.own || g.walk || this.seated || this.char.busy ? null
       : ((placeIfBuilt(g.area) as Leader | null)?.drive(this.who, stepOf(g.key), this.driven || this.arrived) ?? null);
     if (!d) {
       if (this.driven) {
@@ -826,6 +935,8 @@ export class PersonActor {
       this.letGo = false;
       this.hold(null);
     }
+    if (g.own === "trip") return this.startTrip(others);
+    if (g.own === "gather") this.gatherAt(g, others);
     const nav = this.world.area(g.area).nav;
     const from: Point = [this.pos.x, this.pos.z];
     const stand = g.pose === "stand";
@@ -879,6 +990,94 @@ export class PersonActor {
     this.mover.start(path, len > 12 ? Math.min(2.3, 1.3 + (len - 12) * 0.17) : 1.3, step, back.length, g.live?.way?.length);
     return true;
   }
+  /* ---- to another area ---- */
+
+  /** The other one, when they are going the same way from here. */
+  private partner(others: readonly PersonActor[]): PersonActor | null {
+    const o = others.find((q) => q !== this);
+    return o?.trip && o.trip.to === this.trip?.to && o.area === this.area && !o.underway ? o : null;
+  }
+  /** Beside each other in front of the door when both go. A house nobody has looked into yet is left at once: nobody sees that. */
+  private gatherAt(g: Goal, others: readonly PersonActor[]): void {
+    const [x, z] = insideOf(this.area as TownId, this.partner(others) ? laneOf(this.who) : 0);
+    g.spot = { ...g.spot, x, z, approach: [x, z] };
+    if (this.area !== "home" && !placeIfBuilt(this.area as PlaceId)) this.pos.set(x, 0, z);
+  }
+  /** At the door: is the other one there too? */
+  private mayLeave(others: readonly PersonActor[]): boolean {
+    const o = this.partner(others);
+    if (!o || this.t > 16) return true;
+    return o.at?.own === "gather" && o.phase === "there";
+  }
+  private startTrip(others: readonly PersonActor[]): boolean {
+    const trip = this.trip!;
+    const o = others.find((q) => q !== this);
+    trip.together = !!o?.trip && o.trip.to === trip.to && (o.area === this.area || o.pos.distanceToSquared(this.pos) < 16) && o.pos.distanceToSquared(this.pos) < 36;
+    const side = trip.together ? laneOf(this.who) : 0;
+    const area = this.area as TownId | "town";
+    const way = wayInto(area, [this.pos.x, this.pos.z], trip.to as TownId | "town", side, (a, b) => {
+      const { nav } = this.world.area(area);
+      return this.world.route(nav, a, b) ?? [];
+    });
+    trip.way = way;
+    trip.gates = [...way.gates];
+    trip.end = way.gates.length ? way.gates[way.gates.length - 1]!.far : way.path.length - 1;
+    this.at = this.goal!;
+    this.aside = false;
+    const end = way.path[way.path.length - 1]!;
+    this.take(end[0], end[1]);
+    this.mover.nav = this.world.area(area).nav;
+    this.mover.start(way.path, STREET_PACE, false, 0, 0, gapsOf(way));
+    this.phase = "walking";
+    this.worked = false;
+    this.off = false;
+    this.offT = 0;
+    return true;
+  }
+  /** One step on the way: through the doors, in step with the other one, and not into a place that is not there yet. */
+  private travel(dt: number, bodies: readonly Body[], others: readonly PersonActor[], ctx: ActorContext): void {
+    const { mover } = this;
+    const trip = this.trip!;
+    const gate = trip.gates[0];
+    if (gate) {
+      const left = mover.leftTo(gate.near);
+      // in front of a door that is still shut, or a room that is still being put together
+      if (gate.id !== "home" && left >= 0 && left < 1.4 && !ctx.mayPass(gate)) mover.brake = Math.min(mover.brake, Math.max(0, (left - 0.3) * 1.6));
+      else if (left < 0.9) mover.brake = Math.min(mover.brake, 1.35);
+    }
+    const o = trip.together ? others.find((q) => q !== this) : undefined;
+    if (o?.trip?.to === trip.to && o.underway) {
+      const ahead = o.mover.left - mover.left;
+      if (ahead > 0.12 && ahead < 8) mover.brake = Math.min(mover.brake, STREET_PACE * Math.max(0.3, 1 - (ahead - 0.12) * 0.8));
+    }
+    const done = this.setOff(dt) && mover.step(dt, bodies);
+    if (gate && mover.corner >= gate.far && (this.pos.z - gate.line) * gate.out > 0) {
+      // over the threshold
+      trip.gates.shift();
+      this.area = gate.to;
+      mover.nav = this.world.area(gate.to).nav;
+    }
+    if (!done && mover.corner <= trip.end) return;
+    // there: on with what they came for, without a stop
+    const { to, from } = trip;
+    if (this.area !== to) {
+      this.area = to;
+      mover.nav = this.world.area(to).nav;
+    }
+    this.trip = null;
+    if (to === "home") {
+      const shopping = this.carried === "bag" && from === "market";
+      if (shopping) this.queue = this.queue.filter((e) => e.carry !== "bag");
+      this.ready = shopping ? [] : this.byTheDoor(BACK_HOME[this.who]);
+      if (!this.ready.length) this.changeNow();
+    } else {
+      this.changeNow();
+      if (this.carried === "bag") this.hold(null);
+    }
+    this.goal = this.pick();
+    if (done) this.phase = "leaving";
+  }
+
   /** Somebody stands in the only way to the place beside libie or the other one: near enough is good enough, nobody walks through them. */
   private stopShort(g: Goal, others: readonly PersonActor[], cat: CatActor | null): void {
     const o = this.mate(others);
@@ -967,7 +1166,7 @@ export class PersonActor {
     if (this.phase !== "there") return null;
     const g = this.at!;
     // a phone call: 小鼠 dials with the phone to her ear (or up for video), 小團's phone rings in his hand, then he picks up
-    if (ctx.call && !this.queue.length) {
+    if (ctx.call && !this.fetching) {
       return ctx.call.phase === "photo" || ctx.call.video ? "callVideo" : this.who === "shu" || ctx.call.phase === "talking" ? "callEar" : "callRing";
     }
     if (!this.faced) return null;
@@ -1030,7 +1229,7 @@ export class PersonActor {
   }
   /** A hand towards the door they walk through. */
   private pushing(ctx: ActorContext): PersonAction | null {
-    if (this.area !== "home" || !this.off || (this.carried && BULKY.has(this.carried))) return null;
+    if ((this.area !== "home" && this.area !== "town") || !this.off || (this.carried && BULKY.has(this.carried))) return null;
     return this.world.doorAhead(this.pos, this.mover.heading, ctx.doors, this.acting !== null, this.at!.opening);
   }
 
@@ -1052,11 +1251,11 @@ export class PersonActor {
     o.drink = g?.drink;
     o.targets = g?.live?.targets ?? null;
     o.at = action && g && g.area === "home" && this.grip(action, g) ? this.hand : null;
-    if (this.carried && BULKY.has(this.carried) && action && !this.queue.length && this.phase === "there" && !KEEPS_BULKY.has(action)) this.hold(null);
+    if (this.carried && BULKY.has(this.carried) && action && !this.fetching && this.phase === "there" && !KEEPS_BULKY.has(action)) this.hold(null);
     this.acting = action;
     this.char.setAction(action, o);
     // the thing is in the hand when the hand has closed round it, and gone when it has let go
-    if (g && g === this.queue[0]) {
+    if (g && g === (this.ready[0] ?? this.queue[0])) {
       if (action === "pickUp" && g.carry) this.hold(g.carry);
       else if (action === "putDown" && g.carry === null) this.hold(null);
     }
@@ -1084,7 +1283,13 @@ export class PersonActor {
       the same cloth stretched, never a different-coloured ball. */
   bellyColor = "#e58aa5";
   /** Other clothes: with a little twinkle when somebody can see it. */
-  dress(outfit: OutfitId, look?: Look | null): boolean {
+  dress(outfit: OutfitId, look: Look | null | undefined, seen: () => void): void {
+    const wear = () => { if (this.wear(outfit, look)) seen(); };
+    // on the way out or home: at the door, not in the middle of the street
+    if (this.phase !== "new" && this.outfit !== null && (this.trip || this.ready.length)) this.change = wear;
+    else wear();
+  }
+  private wear(outfit: OutfitId, look: Look | null | undefined): boolean {
     const changed = this.outfit !== null && this.outfit !== outfit;
     this.outfit = outfit;
     const SHU_MAIN: Record<OutfitId, string> = {
@@ -1114,7 +1319,7 @@ export class PersonActor {
       else {
         if (this.seated) this.turn = g.spot.facing; // crouching: look at the thing, not where the way came from
         const o = this.mate(others);
-        if (o && this.chatT > 0 && !this.queue.length && o.pos.distanceToSquared(this.pos) < 9) this.turn = turnTo(this.pos, o.pos);
+        if (o && this.chatT > 0 && !this.fetching && o.pos.distanceToSquared(this.pos) < 9) this.turn = turnTo(this.pos, o.pos);
         else if (o && (g.chase === "mate" || (o.at?.chase === "mate" && o.phase !== "leaving" && (this.acting === null || COMPANY.has(this.acting) || JOINT.has(this.acting)) && !g.opening)) && o.pos.distanceToSquared(this.pos) < 2.6) {
           this.turn = turnTo(this.pos, o.pos);
         }
@@ -1127,7 +1332,7 @@ export class PersonActor {
     }
     if (!this.char.busy) this.t += dt;
     if (this.layT > 0 && (this.layT -= dt) <= 0) this.hold(null);
-    if (this.queue.length) this.errand();
+    if (this.queue.length || this.ready.length) this.errand(others);
     if (g.opening && !this.worked && this.acting === g.action && this.t > 0.1 && (this.char.touching || this.t > (CONTACT[g.action!] ?? 0.5) + 0.35)) {
       // the hand is on it: now it moves
       this.worked = true;
@@ -1161,9 +1366,13 @@ export class PersonActor {
     this.turn = wrap(g.spot.facing + ctx.sofa + rate / 5.5);
   }
   /** Fetching: done after its time; the thing is in the hands from then on. */
-  private errand(): void {
+  private errand(others: readonly PersonActor[]): void {
     const e = this.at!;
-    if (e !== this.queue[0] || (this.aside && this.asideT < 7)) return;
+    if (e.own === "gather") {
+      if (this.mayLeave(others)) this.next();
+      return;
+    }
+    if (e !== (this.ready[0] ?? this.queue[0]) || (this.aside && this.asideT < 7)) return;
     const takes = e.carry && e.action !== null && TAKES.has(e.action);
     if (this.t < e.seconds + (takes ? TAKE_TIME : 0)) return;
     if (e.carry !== undefined && !(e.carry === null && e.action === "pickUp")) this.hold(e.carry);
@@ -1180,7 +1389,7 @@ export class PersonActor {
   }
 
   private watching(ctx: ActorContext): boolean {
-    return ctx.tv !== null && ctx.tvMood !== null && this.area === "home" && this.phase === "there" && !this.queue.length
+    return ctx.tv !== null && ctx.tvMood !== null && this.area === "home" && this.phase === "there" && !this.fetching
       && this.at !== null && (this.at.key.startsWith("sofa.") || this.at.key.startsWith("footSoak."));
   }
   private reactSig = "";
@@ -1246,6 +1455,8 @@ export class PersonActor {
       // on the way to somebody they look at them
       if (g.chase === "cat" && cat && cat.pos.distanceToSquared(this.pos) < 12) char.setLookAt(look.copy(cat.pos).setY(cat.pos.y + 0.22));
       else if (g.chase === "mate" && mate && mate.pos.distanceToSquared(this.pos) < 12) char.setLookAt(this.face(mate));
+      // a look at each other now and then on the way
+      else if (this.together && mate && mate.pos.distanceToSquared(this.pos) < 3 && (this.clock + (this.who === "tuan" ? 0 : 2.6)) % 7 < 1.9) char.setLookAt(this.face(mate));
       else char.setLookAt(null);
       return;
     }
@@ -1390,6 +1601,8 @@ export interface ActorContext {
   doors: Doors | null;
   /** The eye of whoever plays. */
   viewer: THREE.Vector3 | null;
+  /** Is this door on the way open, and what is behind it there? */
+  mayPass(gate: Gate): boolean;
 }
 export interface Doors {
   setOpen(id: string, on: boolean): void;
@@ -1636,7 +1849,7 @@ class FanActor {
     for (const p of people) {
       if (p.area !== this.prevArea[p.who]) {
         this.prevArea[p.who] = p.area;
-        if (p.area !== "home") this.serial[p.who]++;
+        if (p.area !== "home" && p.area !== "town") this.serial[p.who]++;
         // arriving somewhere public: a fan may spot them within seconds
         if (FAN_PLACES.has(p.area)) this.nextFanAt = Math.min(this.nextFanAt, this.clock + 2 + Math.random() * 4);
       }
@@ -1844,7 +2057,7 @@ export class Actors {
     this.walkers = [...this.bodies, cat.body];
     const tv = home.items["tv-stand"];
     this.tvPoint = tv ? new THREE.Vector3(tv.x, 0.95, tv.z) : null;
-    this.ctx = { sofa: 0, cat: this.cat, catBusy: false, tv: null, tvMood: null, call: null, doors: null, viewer: null };
+    this.ctx = { sofa: 0, cat: this.cat, catBusy: false, tv: null, tvMood: null, call: null, doors: null, viewer: null, mayPass: () => true };
     this.moments = new Moments(home.group);
     this.fan = new FanActor(world);
     this.bellyMat = new THREE.MeshStandardMaterial({ color: "#e58aa5", roughness: 0.9 });
@@ -2170,9 +2383,10 @@ export class Actors {
   }
 
   /** The doors and windows of the house, and the eye of whoever plays. */
-  connect(doors: Doors, viewer: THREE.Vector3): void {
+  connect(doors: Doors, viewer: THREE.Vector3, mayPass: ActorContext["mayPass"]): void {
     this.ctx.doors = doors;
     this.ctx.viewer = viewer;
+    this.ctx.mayPass = mayPass;
   }
   /** Tapped: a look up and a smile. */
   greet(who: Who): void { this[who].greet(); }
@@ -2194,6 +2408,7 @@ export class Actors {
     this.apply();
   }
   private apply(): void {
+    this.world.onWheels = this.driveSeq !== null;
     const s = this.scene;
     if (!s) return;
     for (const p of this.people) {
@@ -2216,7 +2431,7 @@ export class Actors {
     let best: PersonActor | null = null;
     let least = Infinity;
     for (const p of this.people) {
-      if (p.final?.area !== "home") continue;
+      if (p.final?.area !== "home" || p.area !== "home") continue;
       const d = p.pos.distanceToSquared(this.cat.pos) - (p.final.action === "callCat" ? 1e6 : 0);
       if (d < least) { least = d; best = p; }
     }
@@ -2249,7 +2464,7 @@ export class Actors {
   }
   private goalFor(a: ActorScene, walk: Point | SpotId | undefined, p: PersonActor): Goal {
     if (walk !== undefined && typeof walk !== "string") {
-      const area = this.world.areaAt(walk[0]);
+      const area = areaAt(walk[0], walk[1]);
       const nav = this.world.area(area).nav;
       const [x, z] = nav.nearestOpen(walk) ?? walk;
       const key = `floor:${x.toFixed(2)},${z.toFixed(2)}`;
@@ -2284,7 +2499,7 @@ export class Actors {
     const needs = a.needs && !walk ? a.needs : (live ?? null);
     return {
       key: id, area: found.area, spot: found.spot, posed, pose, action, intensity, drink: walk ? undefined : a.drink, soup, effects, walk,
-      live: found.area === "home" || live ? undefined : placeIfBuilt(found.area)?.live[id.slice(id.indexOf("/") + 1)],
+      live: found.area === "home" || found.area === "town" || live ? undefined : placeIfBuilt(found.area)?.live[id.slice(id.indexOf("/") + 1)],
       standIn: found.standIn, chase: live ?? null, from: null, rev: 0, needs, seconds: 0, carry: undefined, opening,
       wants: opening !== null && !this.ctx.doors?.isOpen(opening),
       sig: `${id}|${found.standIn ? "nearby|" : ""}${pose}|${action}|${intensity}|${a.drink}|${soup}|${walk ? "walk" : ""}|${needs ?? ""}|${effects ? JSON.stringify(effects) : ""}`,
@@ -2307,6 +2522,7 @@ export class Actors {
   /** In front of one of the other people outside. */
   private visitorSpot(id: string, p: PersonActor): Found | null {
     if (!id.startsWith("visitor:") || p.area === "home") return null;
+    if (p.area === "town") return null;
     const box = placeIfBuilt(p.area)?.taps.find((q) => q.label === `npc:${id.slice(8)}`)?.box;
     if (!box) return null;
     const c = box.getCenter(new THREE.Vector3());
@@ -2403,17 +2619,17 @@ export class Actors {
     for (const p of this.people) this.track(p);
     for (const p of this.people) p.snap(this.people, sofa);
   }
-  /** Someone is going out or coming home. */
-  get travelling(): boolean {
-    return this.people.some((p) => p.goal !== null && p.goal.area !== p.area);
+  /** Somebody has to go where no way on foot leads. */
+  get leaping(): boolean {
+    return this.people.some((p) => p.leaps);
   }
-  travel(sofa = 0): void {
-    for (const p of this.people) if (p.goal && p.goal.area !== p.area) p.snap(this.people, sofa);
+  leap(sofa = 0): void {
+    for (const p of this.people) if (p.leaps) p.snap(this.people, sofa);
   }
 
   /** A place has just been put together: whoever was said to be there goes to their real spot. */
   placeBuilt(id: PlaceId, sofa = 0): void {
-    if (!this.people.some((p) => p.goal?.standIn && p.goal.area === id)) return;
+    if (!this.people.some((p) => p.final?.standIn && p.final.area === id)) return;
     this.apply();
     for (const p of this.people) if (p.area === id) p.claim.on = false;
     for (const p of this.people) if (p.at?.standIn && p.area === id && p.goal?.area === id) p.snap(this.people, sofa);
@@ -2422,7 +2638,7 @@ export class Actors {
   /** Tells the places what the two are doing there: the treadmill runs once someone is on it. */
   private readonly steps = new Map<PlaceId, string | null>();
   private tellPlaces(): void {
-    for (const p of this.people) if (p.goal && p.goal.area !== "home" && !this.steps.has(p.goal.area)) this.steps.set(p.goal.area, null);
+    for (const p of this.people) if (p.goal && !p.goal.own && p.goal.area !== "home" && p.goal.area !== "town" && !this.steps.has(p.goal.area)) this.steps.set(p.goal.area, null);
     for (const [id, was] of this.steps) {
       const place = placeIfBuilt(id);
       if (!place) continue;
@@ -2430,7 +2646,7 @@ export class Actors {
       let now = false;
       for (const p of this.people) {
         const g = p.goal;
-        if (g?.area !== id || p.area !== id || g.walk) continue;
+        if (g?.area !== id || p.area !== id || g.walk || g.own) continue;
         // through the supermarket the place leads the way, elsewhere they walk there first
         if (!place.early && !p.arrived) continue;
         step ??= g.key.slice(g.key.indexOf("/") + 1, g.key.lastIndexOf("."));
@@ -2466,6 +2682,7 @@ export class Actors {
       if (p.plans("feedCat")) c.hungry = true;
       if (p.final?.action === "callCat") c.caller = p;
     }
+    this.atTheDoor(dt);
     c.coming ??= this.scene?.cat.action === "come" ? (c.caller ??= this.callerOf()) : null;
     this.cat.update(dt, this.bodies, c);
     this.clock += dt;
@@ -2485,6 +2702,27 @@ export class Actors {
     this.updateTenants(dt);
   }
 
+  /** libie sees them off, and is at the door again when they come back. She herself never goes out. */
+  private doorT = 0;
+  private atTheDoor(dt: number): void {
+    let who: PersonActor | null = null;
+    let kind: "watch" | "rub" | null = null;
+    for (const p of this.people) {
+      if (p.area === "home" && p.bound !== null) kind ??= "watch";
+      else if (p.bound === "home" && p.underway && p.mover.left < 16) { kind = "watch"; who = p; }
+    }
+    if (kind) this.doorT = 5;
+    else if (this.doorT > 0) {
+      this.doorT -= dt;
+      // back in the hall: round their legs
+      const back = this.people.find((p) => p.area === "home" && Math.hypot(p.pos.x - this.cat.pos.x,
+          p.pos.z - this.cat.pos.z) < 3.4 && p.phase === "there" && !p.seated);
+      kind = back && this.cat.metAtDoor ? "rub" : "watch";
+      who = back ?? null;
+    }
+    this.cat.door(kind, who, kind === "watch" && who !== null);
+  }
+
   /** The 月嫂 at home: a candidate standing in the living room for
       her interview, or the hired 月嫂 moving between the kitchen
       (月子餐）, the crib (holding / soothing / nappies) and 小鼠.
@@ -2498,7 +2736,7 @@ export class Actors {
         const st = JSON.parse(localStorage.getItem("home-yuesao") ?? "{}") as { hiredId?: string; interviewId?: string };
         want = st.interviewId || st.hiredId || "";
       } catch { want = ""; }
-      const atHome = this.people.some((p) => p.area === "home");
+      const atHome = this.people.some((p) => p.area === "home" || p.bound === "home");
       if (!atHome) want = "";
       if (want !== this.yuesaoId) {
         this.yuesaoId = want;
@@ -2579,13 +2817,11 @@ export class Actors {
 
   /** Where the vehicle parks: home front door, or the place entrance. */
   private vehicleSpot(): { x: number; y: number; z: number } | null {
-    const area = this.tuan.area;
-    if (area === "home") return { x: 4.6, y: 0, z: 14.6 };
-    const [ox, oz] = PLACE_ORIGIN[area as PlaceId];
-    // Upstairs: park on the street below the external staircase,
-    // never inside the rental floor.
-    if (area === "upstairs") return { x: ox + 6.5, y: -2.82, z: oz + 10.8 };
-    return { x: ox + 5.6, y: 0, z: oz + 5.4 };
+    const { area } = this.tuan;
+    const away = area !== "town" && localStorage.getItem("home-arrival") === "vehicle";
+    const [x, z] = parkingOf(away ? area : "home");
+    // upstairs is a floor above the street
+    return { x, y: away && area === "upstairs" ? -2.82 : 0, z };
   }
   private readGarage(): { shape: CarShape; color: string; baby: boolean } | null {
     try {
@@ -2594,8 +2830,6 @@ export class Actors {
       if (!active) return null;
       const model = vehicleModel(active.modelId);
       if (!model) return null;
-      const arrival = localStorage.getItem("home-arrival") ?? "";
-      if (this.tuan.area !== "home" && arrival !== "vehicle") return null;
       return { shape: model.shape, color: active.color, baby: getPregnancyVisual().stage === "born" };
     } catch { return null; }
   }
@@ -3110,12 +3344,12 @@ export class Actors {
       this.belly.rotation.set(lying ? -1.3 : pose === "lounge" ? -0.18 : sitting ? 0.05 : low ? 0.25 : -0.03 * k, 0, sway * 1.6);
     }
     const born = v.stage === "born";
-    // The baby never vanishes: born means visible — in the crib, in
-    // arms, in the stroller, with the 月嫂, or in the child seat while
-    // driving; coming home or reopening the page keeps her there.
-    this.baby.visible = born;
-    if (!born) return;
+    const atHospital = this.people.some((p) => p.area === "hospital");
     const months = v.babyMonths;
+    // In her bed whenever that house stands open; in arms, the stroller or the child seat she is drawn for herself.
+    // Grown up she is where they are.
+    this.baby.visible = born && (this.shown === (atHospital ? "hospital" : "home") || (months >= 216 && this.shu.area !== "home"));
+    if (!born) return;
     const stage = babyStage(months);
     /* Nameplate shows name + current age + stage, refreshed as she
        grows (1 real hour = 1 month), same on both phones. */
@@ -3130,7 +3364,6 @@ export class Actors {
     const girl = v.gender === "girl";
     this.babyFigure.setBlanket(girl ? "#e8a0a8" : "#a9cbd9");
     this.heldBaby.setBlanket(girl ? "#e8a0a8" : "#a9cbd9");
-    const atHospital = this.people.some((p) => p.area === "hospital");
     const hourNow = new Date().getHours();
     const dayHome = hourNow >= 7 && hourNow < 22;
     // at home the baby is where the family is: living room by day, crib at night — never vanished
@@ -3141,7 +3374,7 @@ export class Actors {
       this.baby.position.set(p.x + 1.1, 0, p.z + 0.6);
       this.baby.rotation.y = 0;
     }
-    else if (atHospital) { this.baby.position.set(1300 + 8.7, 0.18, -4.25); this.baby.rotation.y = 0; }
+    else if (atHospital) { const [hx, hz] = PLACE_ORIGIN.hospital; this.baby.position.set(hx + 8.7, 0.18, hz - 4.25); this.baby.rotation.y = 0; }
     else if (dayHome) { this.baby.position.set(1.6, 0, -2.0); this.baby.rotation.y = 0.35; } // west of the sofa, out of the middle of the rug but in frame
     else { this.baby.position.set(-14.2, 0, -2.1); this.baby.rotation.y = 0; }
     this.babyT += dt;
@@ -3366,6 +3599,8 @@ export class Actors {
     }
   }
 
+  /** Whose inside stands open just now. */
+  shown: AreaId = "home";
   /* ---- left to themselves ---- */
   /** Who is being led about just now. */
   leading: Who = "tuan";
@@ -3462,7 +3697,7 @@ export class Actors {
   /** Other clothes, with a twinkle when they change in front of us. */
   dress(who: Who, outfit: OutfitId, look?: Look | null): void {
     const p = this[who];
-    if (p.dress(outfit, look) && p.area === "home" && p.phase !== "new") this.moments.twinkle(p);
+    p.dress(outfit, look, () => { if (p.area === "home" && p.phase !== "new") this.moments.twinkle(p); });
     if (who === "shu") {
       /* The pregnancy belly wears her clothes: same colour as the top
          or dress she has on, so it reads as cloth over the bump and
