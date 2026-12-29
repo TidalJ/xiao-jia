@@ -41,7 +41,7 @@ import {
 } from "./wardrobe";
 import { LISTINGS, LISTING_TYPES, bedroomsOf, floorsOf, getSelectedListing, listingById, setSelectedListing, type Listing, type ListingType } from "./estate";
 import {
-  BABY_MAX_MONTHS, babyAgeLabel, babyAgeNow, babyStage, bellyStageLabel,
+  BABY_MAX_MONTHS, BABY_MILESTONES, babyAgeLabel, babyAgeNow, babyStage, bellyStageLabel,
   freshPregnancy, genderLabel, personalityById, randomGender, randomPersonality, randomTestResult,
   setBabyItemsVisual, setPregnancyVisual, weekNote, type PregnancyState,
 } from "./pregnancy";
@@ -67,6 +67,9 @@ import {
   RENTAL_ROOMS, RENT_PERIOD_MS, TENANT_QUESTIONS, applicantsFor, freshRental, rentDateText, tenantById,
   type RentalState, type TenantCandidate,
 } from "./rental";
+import {
+  GIRLS, GIFTS, TALK_OPTIONS, freshRomance, girlById, grandchildMonths, type RomanceState,
+} from "./romance";
 
 /* Calendar / recipes / game-deals panels are not first screen: their
    code loads on first open, off the critical path, instead of being
@@ -368,6 +371,18 @@ const readChoice = (): { id: ActivityId; until: number } | null => {
 };
 const storeChoice = (id: ActivityId, until: number) => store("home-choice", JSON.stringify({ id, until }));
 
+/* Where they are and where the camera looks survive a remount or reload
+   (new version arriving, memory pressure): without this, touring the
+   upstairs floor flashed and dumped them back in the cottage. */
+interface KeptView { doing: Doing | null; focus: string; who: Who }
+const readKeptView = (): KeptView | null => {
+  try {
+    const v = JSON.parse(sessionStorage.getItem("home-view") ?? "null") as KeptView | null;
+    return v && typeof v === "object" ? v : null;
+  } catch { return null; }
+};
+const KEPT_VIEW = readKeptView();
+
 const percent = (value: number) => Math.max(0, Math.min(100, value));
 
 /* ---------------- app ---------------- */
@@ -616,8 +631,9 @@ export function App() {
   /* The view follows the operated character unless the free view or a
      room was chosen. Going out, coming home and choosing a character
      bring it back; notices, libie and plain activities never move it. */
-  const [controlWho, setControlWho] = useState<Who>("shu");
-  const [focus, setFocus] = useState<Focus3D>("follow");
+  const [controlWho, setControlWho] = useState<Who>(KEPT_VIEW?.who === "tuan" ? "tuan" : "shu");
+  const [focus, setFocus] = useState<Focus3D>(
+    typeof KEPT_VIEW?.focus === "string" && KEPT_VIEW.focus ? (KEPT_VIEW.focus as Focus3D) : "follow");
   const [followNonce, setFollowNonce] = useState(0);
   const viewRef = useRef<HomeViewControls | null>(null);
   const requestFollow = (who?: Who) => {
@@ -650,7 +666,13 @@ export function App() {
   const [sceneRoom, setSceneRoom] = useState<{ who: Who; room: RoomId | PlaceId | "out" } | null>(null);
 
   /* ---- the couple ---- */
-  const [doing, setDoing] = useState<Doing | null>(null);
+  const [doing, setDoing] = useState<Doing | null>(
+    KEPT_VIEW?.doing && typeof KEPT_VIEW.doing.kind === "string" ? KEPT_VIEW.doing : null);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("home-view", JSON.stringify({ doing, focus, who: controlWho }));
+    } catch { /* private mode */ }
+  }, [doing, focus, controlWho]);
   /* Someone doing something on their own; the other one stays with what
      they were doing together. */
   const [solo, setSolo] = useState<Partial<Record<Who, SoloId>>>({});
@@ -726,6 +748,7 @@ export function App() {
   /* 二樓出租層: five rooms, applicants, interviews, leases, rent every
      two weeks into the wallet. Kept on this phone like the 月嫂. */
   const [rental, setRental] = useKept<RentalState>("home-rental", freshRental());
+  const [romance, setRomance] = useKept<RomanceState>("home-romance", freshRomance());
   const [tenantAsked, setTenantAsked] = useState<Record<string, number[]>>({});
   const rentalRef = useRef(rental);
   rentalRef.current = rental;
@@ -768,6 +791,17 @@ export function App() {
     mutationFn: (p: PregnancyState) => api.setPregnancyState({ pregnancy: p }),
     onError: () => { /* kept on this phone; next change retries */ },
   });
+  const saveRomance = useMutation({
+    mutationFn: (r: RomanceState) => api.setRomanceState({ json: JSON.stringify(r), updatedAt: r.updatedAt }),
+    onError: () => { /* kept on this phone; next change retries */ },
+  });
+  const updateRomance = (fn: (r: RomanceState) => RomanceState) => {
+    setRomance((prev) => {
+      const next = { ...freshRomance(), ...fn({ ...freshRomance(), ...prev }), updatedAt: Date.now() };
+      window.setTimeout(() => saveRomance.mutate(next), 0);
+      return next;
+    });
+  };
   const updatePregnancy = (fn: (p: PregnancyState) => PregnancyState) => {
     setPregnancy((prev) => {
       const next = { ...fn(prev), updatedAt: Date.now() };
@@ -793,6 +827,58 @@ export function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.data?.pregnancy]);
+  /* v79 growth-rate change (1 real hour = 1 month): restamp the baby's
+     age once at the old rate so she does not jump months overnight;
+     from the restamp she grows at the new rate on both phones. */
+  const growthRestampedRef = useRef(false);
+  useEffect(() => {
+    if (growthRestampedRef.current || pregnancy.stage !== "born") return;
+    growthRestampedRef.current = true;
+    try {
+      if (localStorage.getItem("home-baby-growth-v79")) return;
+      localStorage.setItem("home-baby-growth-v79", "1");
+    } catch { return; }
+    const stamped = pregnancy.babyAgeAt > 0 ? pregnancy.babyAgeAt : pregnancy.bornAt;
+    // Shared guard: once either phone restamps (stamp moves past the
+    // v79 cutoff and syncs), the other phone must not restamp again.
+    if (!stamped || stamped >= Date.parse("2026-12-29T12:00:00Z")) return;
+    const oldAge = Math.min(BABY_MAX_MONTHS, Math.max(0,
+      (pregnancy.babyAgeMonths ?? 0) + Math.max(0, (Date.now() - stamped) / 86_400_000)));
+    updatePregnancy((p) => ({ ...p, babyAgeMonths: oldAge, babyAgeAt: Date.now() }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pregnancy.stage]);
+  /* Life milestones: when 小小团 reaches kindergarten / school /
+     university / graduation / marriage, she says so herself and the
+     family celebrates — checked on open and while the page stays open. */
+  useEffect(() => {
+    if (pregnancy.stage !== "born") return;
+    const check = () => {
+      const months = babyAgeNow(pregnancyRef.current);
+      let seen = 0;
+      try { seen = Number(localStorage.getItem("home-baby-milestone") ?? 0) || 0; } catch { /* ignore */ }
+      const hit = BABY_MILESTONES.filter((m) => months >= m.months && m.months > seen).pop();
+      if (!hit) return;
+      try { localStorage.setItem("home-baby-milestone", String(hit.months)); } catch { /* ignore */ }
+      say(`人生大事：小小团${hit.title}啦！${hit.reply}。`);
+      window.setTimeout(() => showSpeech("小小团", hit.line, 1.5, "#a83a5a", "happy"), 1200);
+      window.setTimeout(() => showSpeech("小鼠", "小小团長大了，媽媽好驕傲！", 1.35, "#b04468", "affection"), 5200);
+      window.setTimeout(() => showSpeech("小團", "爸爸一直在你身邊，加油！", 0.95, "#41603b", "happy"), 9200);
+    };
+    check();
+    const id = window.setInterval(check, 60_000);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pregnancy.stage]);
+  const romanceRef = useRef(romance);
+  romanceRef.current = romance;
+  useEffect(() => {
+    const shared = state.data?.romance;
+    if (!shared || !shared.json) return;
+    if (shared.updatedAt > (romanceRef.current.updatedAt ?? 0)) {
+      try { setRomance({ ...freshRomance(), ...JSON.parse(shared.json) }); } catch { /* ignore */ }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.data?.romance]);
   const residenceName = residence.current === "home"
     ? "小團 & 小鼠的小家"
     : listingById(residence.current)?.name ?? "小團 & 小鼠的小家";
@@ -954,6 +1040,9 @@ export function App() {
   }, [state.data?.activity]);
   useEffect(() => {
     if (!state.data || saved === "auto") return;
+    /* Out somewhere (touring upstairs, driving): an expired shared
+       activity must never flash them back home mid-interaction. */
+    if (doing?.kind === "outing") return;
     if (manualFresh) {
       // Chosen on the other phone: remember its expiry here too.
       const kept = readChoice();
@@ -1711,6 +1800,100 @@ export function App() {
   /** Care for the baby: how they care changes with age, and each care
       session the baby grows a month (real days grow the baby too).
       小鼠小團 themselves never change or grow older. */
+  /* 小小团的戀愛：小鼠 參與選擇，女生按自己的意願答應或拒絕。 */
+  const romanceGirl = girlById(romance.girlId);
+  const girlSays = (g: { name: string }, text: string) =>
+    showSpeech(g.name, text, 1.45, "#b04468", "affection");
+  const meetGirl = (id: string) => {
+    const g = girlById(id); if (!g) return;
+    updateRomance((r) => ({ ...r, girlId: id, affection: 15, stage: "knowing", dates: 0 }));
+    say(`小小团認識了${g.name}（${g.age} 歲，${g.job}）：${g.personality}。慢慢相處，尊重她的意願。`);
+    window.setTimeout(() => girlSays(g, g.hello), 1200);
+  };
+  const romanceBump = (delta: number, text: string, reply?: string) => {
+    const g = romanceGirl; if (!g) return;
+    updateRomance((r) => ({ ...r, affection: Math.max(0, Math.min(100, r.affection + delta)) }));
+    say(text);
+    if (reply) window.setTimeout(() => girlSays(g, reply), 1400);
+  };
+  const romanceDate = (spot: string, label: string) => {
+    const g = romanceGirl; if (!g) return;
+    const hit = g.dateSpot === spot;
+    updateRomance((r) => ({ ...r, dates: r.dates + 1, affection: Math.min(100, r.affection + (hit ? 14 : 7)) }));
+    setPanel(null); goOut(spot as never);
+    say(`小小团和${g.name}去${label}約會${hit ? "，正是她喜歡的地方，她很開心" : "，聊得很愉快"}。`);
+    window.setTimeout(() => girlSays(g, hit ? "這裡是我最喜歡的地方，謝謝你記得。" : "今天很開心，謝謝你陪我。"), 2600);
+  };
+  const romanceGift = (giftId: string) => {
+    const g = romanceGirl; const gift = GIFTS.find((x) => x.id === giftId);
+    if (!g || !gift) return;
+    if (money < gift.cost) { say(`錢包不夠買${gift.name}（$${gift.cost}），先賺點錢吧`); return; }
+    const hit = g.likes.includes(giftId);
+    setMoney((m) => { const v = m - gift.cost; moneyRef.current = v; return v; });
+    recordLedger(-gift.cost, `小小团送${g.name}${gift.name}`, "戀愛", "小小团", moneyRef.current);
+    romanceBump(hit ? 15 : 5, `小小团送${g.name}${gift.name}${hit ? "，正中她的喜好" : "，她禮貌地收下了"}`,
+      hit ? "哇，你怎麼知道我喜歡這個！謝謝你。" : "謝謝你的心意。");
+  };
+  const romanceTalk = (style: string, line: string) => {
+    const g = romanceGirl; if (!g) return;
+    const hit = g.talkStyle === style;
+    romanceBump(hit ? 12 : 5, `小小团對${g.name}說：「${line}」`,
+      hit ? "和你聊天總是很舒服。" : "嗯嗯，我在聽。");
+  };
+  const meetParents = () => {
+    const g = romanceGirl; if (!g) return;
+    romanceBump(10, `小小团帶${g.name}回家見小鼠小团，媽媽做了一桌菜，爸爸聊得很開心。`);
+    window.setTimeout(() => girlSays(g, "叔叔阿姨好，你們家好溫暖，libie 也好可愛。"), 1500);
+    window.setTimeout(() => showSpeech("小鼠", "這孩子真懂事，小小团你要好好對人家。", 1.35, "#b04468", "affection"), 5600);
+  };
+  const confess = () => {
+    const g = romanceGirl; if (!g) return;
+    if (romance.affection >= 60) {
+      updateRomance((r) => ({ ...r, stage: "dating" }));
+      say(`小小团向${g.name}表白，她答應了！兩人正式戀愛，繼續約會互動吧。`);
+      window.setTimeout(() => girlSays(g, g.acceptLine), 1300);
+    } else {
+      updateRomance((r) => ({ ...r, stage: "none", girlId: "", affection: 0, dates: 0,
+        rejectedIds: [...r.rejectedIds, g.id] }));
+      say(`${g.name}禮貌地拒絕了小小团。小小团有點傷心，回家找爸爸媽媽。感情不能強迫，可以再認識別人。`);
+      window.setTimeout(() => girlSays(g, g.rejectLine), 1300);
+      window.setTimeout(() => showSpeech("小鼠", "沒關係，媽媽抱抱。喜歡一個人要尊重她，你做得很好。", 1.35, "#b04468", "affection"), 5600);
+      window.setTimeout(() => showSpeech("小團", "爸爸陪你散散步，下一個會更好。", 0.95, "#41603b", "calm"), 9600);
+    }
+  };
+  const propose = () => {
+    const g = romanceGirl; if (!g) return;
+    if (romance.affection >= 85 && romance.dates >= 3) {
+      updateRomance((r) => ({ ...r, stage: "married" }));
+      say(`小小团向${g.name}求婚，她答應啦！全家去公園舉行婚禮，兩人結婚成家，住在二樓，常常回家吃飯。`);
+      window.setTimeout(() => { setPanel(null); goOut("play"); }, 2400);
+      window.setTimeout(() => girlSays(g, "我願意！以後我們一起把日子過好。"), 1300);
+      window.setTimeout(() => showSpeech("小鼠", "小小团成家了，媽媽又開心又捨不得。", 1.35, "#b04468", "affection"), 5600);
+    } else {
+      updateRomance((r) => ({ ...r, affection: Math.max(0, r.affection - 5) }));
+      say(`${g.name}還沒準備好，溫柔地說再等等。小小团尊重她，繼續好好相處。`);
+      window.setTimeout(() => girlSays(g, "謝謝你，我想再相處一段時間，確定了再答應你，好嗎？"), 1300);
+    }
+  };
+  const welcomeGrandchild = () => {
+    if (romance.stage !== "married" || romance.grandchildBornAt > 0) return;
+    if (!romance.grandchildDueAt) {
+      updateRomance((r) => ({ ...r, grandchildDueAt: Date.now() }));
+      say(`好消息：${romanceGirl?.name ?? "伴侶"}懷孕啦！小小团陪她產檢，小鼠小团準備做爺爺奶奶，買好嬰兒用品。`);
+      window.setTimeout(() => girlSays(romanceGirl ?? { name: "伴侶" }, "寶寶在肚子裡動了一下，好期待見到他。"), 1500);
+      return;
+    }
+    updateRomance((r) => ({ ...r, grandchildBornAt: Date.now() }));
+    say(`小小团和${romanceGirl?.name ?? "伴侶"}的孩子出生啦，叫${romance.grandchildName}！小鼠小团做爺爺奶奶了，抱著孫輩笑得合不攏嘴。孫輩也會按 1 小時長 1 個月長大。`);
+    window.setTimeout(() => showSpeech("小鼠", "奶奶抱抱，乖乖的，和小小团小時候一模一樣。", 1.35, "#b04468", "affection"), 1500);
+    window.setTimeout(() => showSpeech("小團", "爺爺在這裡，以後爺爺陪你玩。", 0.95, "#41603b", "happy"), 5600);
+  };
+  const holdGrandchild = () => {
+    try { localStorage.setItem("home-hold-grandchild", String(Date.now() + 25_000)); } catch { /* ignore */ }
+    const gm = grandchildMonths(romance);
+    say(`爺爺奶奶抱著${romance.grandchildName}（${babyAgeLabel(gm)}），餵奶、拍嗝、講故事，幫小小团小兩口照顧孩子。`);
+    window.setTimeout(() => showSpeech("小鼠", "孫輩在懷裡睡得香香的，奶奶最幸福了。", 1.35, "#b04468", "affection"), 1400);
+  };
   const careBaby = () => {
     unlockAudio();
     if (pregnancy.stage !== "born") { say("寶寶還沒出生，先去醫院一步步來哦"); return; }
@@ -2525,11 +2708,14 @@ export function App() {
       try { window.dispatchEvent(new CustomEvent("drive-view", { detail: "follow" })); } catch { /* ignore */ }
     }, switchMs + 7200);
   };
+  /* Parking is always outside: upstairs parks on the street below the
+     external staircase, never inside the rental floor. */
+  const carSpotFor = (place: string): [number, number] => {
+    const [ox, oz] = PLACE_ORIGIN[place as keyof typeof PLACE_ORIGIN] ?? [0, 0];
+    return place === "upstairs" ? [ox + 6.5, oz + 10.8] : [ox + 5.6, oz + 5.4];
+  };
   const carSpotHere = (): [number, number] => {
-    if (out && doing?.kind === "outing") {
-      const [ox, oz] = PLACE_ORIGIN[doing.place];
-      return [ox + 5.6, oz + 5.4];
-    }
+    if (out && doing?.kind === "outing") return carSpotFor(doing.place);
     return [4.6, 14.6];
   };
   const depart = (place: PlaceId, transport: "walk" | "vehicle" | "bus", dest?: Destination) => {
@@ -2564,7 +2750,7 @@ export function App() {
       setArrival("vehicle");
       store("home-arrival", "vehicle");
       const [ox, oz] = PLACE_ORIGIN[place];
-      driveTrip(model.shape, v.color, model.kind, carSpotHere(), [ox + 5.6, oz + 5.4],
+      driveTrip(model.shape, v.color, model.kind, carSpotHere(), carSpotFor(place),
         () => goOut(place, dest), placeName);
       return;
     }
@@ -2573,7 +2759,7 @@ export function App() {
       setArrival("bus");
       store("home-arrival", "bus");
       const [ox, oz] = PLACE_ORIGIN[place];
-      driveTrip("bus", "#7fb3b0", "bus", carSpotHere(), [ox + 5.6, oz + 5.4],
+      driveTrip("bus", "#7fb3b0", "bus", carSpotHere(), carSpotFor(place),
         () => goOut(place, dest), placeName);
       return;
     }
@@ -3810,6 +3996,9 @@ export function App() {
     cooking: doing?.kind === "cook" && doing.dish !== null,
     chair: doing?.kind === "roundSofa" ? { fast: doing.fast, cat: doing.cat, mode: doing.mode } : null,
     vacuum: vacuum.mode, cat: libieStats, patients: PATIENT_IDS,
+    babyLabel: pregnancy.stage === "born"
+      ? `小小团 · ${babyAgeLabel(babyAgeNow(pregnancy))} · ${babyStage(babyAgeNow(pregnancy)).label}階段`
+      : undefined,
   });
   const run = (use: Use, target: TapTarget) => {
     setBubble(null);
@@ -4179,9 +4368,10 @@ export function App() {
           )}
           {pregnancy.stage === "born" && (
             <p className="mb-2 text-sm">
-              寶寶 <span className="font-bold">{babyAgeLabel(months)}</span> · {stage.label}：{genderLabel(pregnancy.gender)}，
+              小小团現在 <span className="text-base font-black text-[#a83a5a]">{babyAgeLabel(months)}</span>
+              <span className="font-bold"> · {stage.label}階段</span>：{genderLabel(pregnancy.gender)}，
               性格「{personalityById(pregnancy.personality).label}」——{personalityById(pregnancy.personality).desc}。
-              {stage.line}。照顧方式：{stage.care}。小鼠小團保持現在的樣子，只有寶寶長大，兩邊同步同一個年齡。
+              {stage.line}。照顧方式：{stage.care}。小鼠小團保持現在的樣子，只有寶寶長大：現實 1 小時長 1 個月：幼兒園、小學、中學、大學畢業、工作、結婚成家，約 11 天到 22 歲畢業，兩邊同步同一個年齡。
               {babyItems.ids.length > 0 && `家裡有母嬰店買的：${babyItems.ids.map((id) => babyItemById(id)?.name).filter(Boolean).join("、")}。`}
             </p>
           )}
@@ -4205,6 +4395,96 @@ export function App() {
                 className="min-h-11 rounded-full bg-tile px-3 text-sm font-semibold">嬰兒房看寶寶</button>
             )}
           </div>
+          {pregnancy.stage === "born" && months >= 48 && (
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <button type="button" aria-label="慶祝小小团人生大事，全家對話慶祝"
+                onClick={() => {
+                  const hit = BABY_MILESTONES.filter((m) => months >= m.months).pop();
+                  if (!hit) return;
+                  say(`全家慶祝小小团${hit.title}：${hit.reply}。小鼠小團不變老，一直陪著她長大。`);
+                  window.setTimeout(() => showSpeech("小小团", hit.line, 1.5, "#a83a5a", "happy"), 1000);
+                  window.setTimeout(() => showSpeech("小鼠", "我們的小小团，慢慢長大，慢慢幸福。", 1.35, "#b04468", "affection"), 5000);
+                }}
+                className="min-h-11 rounded-full bg-[#a83a5a] px-3 text-sm font-bold text-white">慶祝人生大事</button>
+              <button type="button" aria-label="去二樓看看小小团成家後的生活" disabled={months < 300}
+                onClick={() => { setPanel(null); goOut("upstairs"); }}
+                className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep disabled:opacity-50">
+                {months >= 300 ? "去二樓看她成家" : "成家後住二樓"}</button>
+            </div>
+          )}
+          {pregnancy.stage === "born" && months >= 216 && (
+            <div className="mt-3 rounded-2xl bg-tile p-3">
+              <p className="mb-1 text-sm font-bold">小小团的戀愛（女生有自己的意願，不強迫）</p>
+              {romance.stage === "none" && (
+                <>
+                  <p className="mb-2 text-sm">認識一位女生，慢慢相處：</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {GIRLS.filter((g) => !romance.rejectedIds.includes(g.id)).map((g) => (
+                      <button key={g.id} type="button" aria-label={`認識${g.name}，${g.job}，${g.personality}`}
+                        onClick={() => meetGirl(g.id)}
+                        className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">
+                        {g.name} · {g.job}</button>
+                    ))}
+                  </div>
+                  {romance.rejectedIds.length > 0 && <p className="mt-2 text-sm">被禮貌拒絕過也沒關係，爸媽陪著，再認識別人。</p>}
+                </>
+              )}
+              {romanceGirl && romance.stage !== "none" && (
+                <>
+                  <p className="mb-2 text-sm">
+                    {romance.stage === "married" ? `已和${romanceGirl.name}結婚成家，住二樓。`
+                      : romance.stage === "dating" ? `和${romanceGirl.name}戀愛中（${romanceGirl.personality}）`
+                      : `正在認識${romanceGirl.name}（${romanceGirl.age} 歲，${romanceGirl.job}，${romanceGirl.personality}）`}
+                    {romance.stage !== "married" && ` · 好感度 ${romance.affection}/100 · 約會 ${romance.dates} 次`}
+                  </p>
+                  {romance.stage !== "married" && (
+                    <>
+                      <div className="grid grid-cols-3 gap-2">
+                        <button type="button" aria-label="約會去公園" onClick={() => romanceDate("play", "公園")} className="min-h-11 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">約會·公園</button>
+                        <button type="button" aria-label="約會去後花園" onClick={() => romanceDate("garden", "後花園")} className="min-h-11 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">約會·後花園</button>
+                        <button type="button" aria-label="約會去超市買菜做飯" onClick={() => romanceDate("market", "超市")} className="min-h-11 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">約會·超市</button>
+                      </div>
+                      <div className="mt-2 grid grid-cols-3 gap-2">
+                        {GIFTS.map((gift) => (
+                          <button key={gift.id} type="button" aria-label={`送${romanceGirl.name}${gift.name}，${gift.cost} 元`}
+                            onClick={() => romanceGift(gift.id)}
+                            className="min-h-11 rounded-full bg-tile px-2 text-sm font-semibold">送{gift.name} ${gift.cost}</button>
+                        ))}
+                      </div>
+                      <div className="mt-2 grid grid-cols-3 gap-2">
+                        {TALK_OPTIONS.map((o) => (
+                          <button key={o.id} type="button" aria-label={`說話：${o.label}`} onClick={() => romanceTalk(o.id, o.line)}
+                            className="min-h-11 rounded-full bg-tile px-2 text-sm font-semibold">{o.label}</button>
+                        ))}
+                      </div>
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <button type="button" aria-label="帶她回家見家長" onClick={meetParents}
+                          className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">見家長</button>
+                        {romance.stage === "knowing" ? (
+                          <button type="button" aria-label={`向${romanceGirl.name}表白，她可以答應或拒絕`} onClick={confess}
+                            className="min-h-11 rounded-full bg-[#a83a5a] px-3 text-sm font-bold text-white">表白</button>
+                        ) : (
+                          <button type="button" aria-label={`向${romanceGirl.name}求婚，她可以答應或拒絕`} onClick={propose}
+                            className="min-h-11 rounded-full bg-[#a83a5a] px-3 text-sm font-bold text-white">求婚</button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                  {romance.stage === "married" && romance.grandchildBornAt === 0 && (
+                    <button type="button" aria-label="迎接孫輩，小小团和伴侶的孩子出生" onClick={welcomeGrandchild}
+                      className="min-h-11 w-full rounded-full bg-[#a83a5a] px-3 text-sm font-bold text-white">{romance.grandchildDueAt ? "孫輩出生啦" : "伴侶懷孕，迎接孫輩"}</button>
+                  )}
+                  {romance.grandchildBornAt > 0 && (
+                    <>
+                      <p className="mb-2 text-sm">孫輩{romance.grandchildName} {babyAgeLabel(grandchildMonths(romance))}，也會長大；小鼠小团是爺爺奶奶。</p>
+                      <button type="button" aria-label="爺爺奶奶抱孫照顧" onClick={holdGrandchild}
+                        className="min-h-11 w-full rounded-full bg-[#e8a0a8] px-3 text-sm font-bold text-white">爺爺奶奶抱孫</button>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+          )}
           {pregnancy.stage === "born" && (
             <div className="mt-2 grid grid-cols-2 gap-2">
               <button type="button" aria-label="住院一晚，產後病房陪床，護士查房送餐" onClick={stayWardNight}
