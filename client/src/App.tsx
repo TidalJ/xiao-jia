@@ -1260,6 +1260,7 @@ export function App() {
   };
   const [testWaiting, setTestWaiting] = useState(false);
   const hospitalSeq = useRef(0);
+  const babySeq = useRef(0);
   /** 驗孕 is random every time: two lines and a happy hug, or one line,
       a little sadness and 小團 comforting 小鼠. Retry any time. */
   const pregnancyTest = () => {
@@ -1516,8 +1517,19 @@ export function App() {
       goHome();
       say("抱寶寶到家啦！libie 在門口迎接，聞聞寶寶。坐月子可以招月嫂幫忙：在出門面板醫院區或狀態裡點月嫂面試，選人錄用");
       savePhoto("shu", "couple", "抱小小团出院回家", "家門口");
+      // then she carries the baby to the crib and puts her down gently
+      const hour = localNow().hour;
+      const cribSpot = hour >= 7 && hour < 22 ? "crib.shu" as const : "cribNight.shu" as const;
+      window.setTimeout(() => {
+        if (hospitalSeq.current !== seq) return;
+        setOwn((all) => ({ ...all, shu: { label: "抱小小团回嬰兒床", scene: { spot: cribSpot, pose: "stand" as const, action: "holdBaby" as const }, seconds: 20 } }));
+      }, 9000);
+      window.setTimeout(() => {
+        if (hospitalSeq.current !== seq) return;
+        try { localStorage.removeItem("home-held-baby"); } catch { /* ignore */ }
+        setOwn((all) => ({ ...all, shu: { label: "放小小团進嬰兒床", scene: { spot: cribSpot, pose: "stand" as const, action: "putDown" as const }, seconds: 6 } }));
+      }, 15000);
     }, 7500);
-    // the baby stays in arms until put back in the crib (哄睡) — never just vanishes
   };
   /* ---- 招月嫂: interview candidates at home, hire, pay, let go ---- */
   const yuesaoSays = (c: YuesaoCandidate, text: string) =>
@@ -3489,26 +3501,80 @@ export function App() {
       stroll: [["小小团坐推車，媽媽推你散步看風景", "推車輪子轉轉，小小团揮揮手"], ["爸爸在旁邊走，推車好穩", "小小团看花看樹，眼睛亮亮的"], "awake"],
     };
     const entry = lines[kind] ?? lines.hug!;
-    if (kind === "hug" || kind === "feed" || kind === "song" || kind === "photo") heldFlag(true);
-    if (kind === "sleep") { heldFlag(false); try { localStorage.removeItem("home-stroller"); } catch { /* ignore */ } }
-    if (kind === "stroll") {
-      heldFlag(false);
-      try { localStorage.setItem("home-stroller", "1"); } catch { /* ignore */ }
-      window.setTimeout(() => setOwn((all) => ({ ...all,
-        shu: { label: "推小小团散步", scene: { spot: "entry.shu" as const, pose: "stand" as const, action: "push" as const }, seconds: 14 },
-        tuan: { label: "陪散步", scene: { spot: "entry.tuan" as const, pose: "stand" as const, action: "talk" as const }, seconds: 14 },
-      })), 3500);
-      window.setTimeout(() => setOwn((all) => ({ ...all,
-        shu: { label: "推回客廳", scene: { spot: "sofa.shu" as const, pose: "stand" as const, action: "push" as const }, seconds: 12 },
-        tuan: { label: "陪散步", scene: { spot: "sofa.tuan" as const, pose: "stand" as const, action: "talk" as const }, seconds: 12 },
-      })), 15000);
-    }
-    const shuAction = ({ hug: "holdBaby", feed: "holdBaby", nappy: "press", sleep: "holdBaby", play: "wave", bath: "washHands", song: "holdBaby", photo: "holdBaby", stroll: "push" } as const)[kind as "hug"] ?? "holdBaby";
+    const seq = ++babySeq.current;
+    if (kind === "sleep") { try { localStorage.removeItem("home-stroller"); } catch { /* ignore */ } }
+    const shuAction = ({ hug: "holdBaby", feed: "holdBaby", nappy: "holdBaby", sleep: "holdBaby", play: "wave", bath: "holdBaby", song: "holdBaby", photo: "holdBaby", stroll: "push" } as const)[kind as "hug"] ?? "holdBaby";
     const tuanAction = ({ hug: "talk", feed: "talk", nappy: "carry", sleep: "talk", play: "cheer", bath: "carry", song: "talk", photo: "wave", stroll: "talk" } as const)[kind as "hug"] ?? "talk";
+    /* The whole flow, continuous and bound to where she really is:
+       walk to the crib, bend and reach in; the 3D side only starts
+       the lift once she is beside the crib, and publishes each phase
+       (crib/lift/arms/stroller/lower) for the next step to wait on.
+       Carry to the sofa/bed (or into the stroller) for the
+       interaction, then carry back and put her down in the crib. */
+    const cribShu = day ? "crib.shu" as const : "cribNight.shu" as const;
+    const cribTuan = day ? "crib.tuan" as const : "cribNight.tuan" as const;
+    const phase = () => { try { return localStorage.getItem("home-baby-phase") ?? "crib"; } catch { return "crib"; } };
+    const waitPhase = (want: string, then: () => void, capMs = 30000) => {
+      const t0 = Date.now();
+      const check = () => {
+        if (babySeq.current !== seq) return;
+        if (phase() === want || Date.now() - t0 > capMs) { then(); return; }
+        window.setTimeout(check, 400);
+      };
+      check();
+    };
+    const toCrib = (action: "pickUp" | "holdBaby" | "putDown", label: string, seconds = 30) =>
+      setOwn((all) => ({ ...all, shu: { label, scene: { spot: cribShu, pose: "stand" as const, action }, seconds } }));
+    const returnToCrib = () => {
+      toCrib("holdBaby", "抱小小团回嬰兒床", 30);
+      // the lower only starts once she is beside the crib again
+      window.setTimeout(() => {
+        if (babySeq.current !== seq) return;
+        heldFlag(false);
+        toCrib("putDown", "放小小团進嬰兒床", 8);
+      }, 2500);
+    };
     setOwn((all) => ({ ...all,
-      shu: { label: "陪小小团", scene: { spot: spots.shu, pose: "stand" as const, action: shuAction }, seconds: 16 },
-      tuan: { label: "陪小小团", scene: { spot: spots.tuan, pose: "stand" as const, action: tuanAction }, seconds: 16 },
+      shu: { label: "去嬰兒床抱小小团", scene: { spot: cribShu, pose: "stand" as const, action: "pickUp" as const }, seconds: 40 },
+      tuan: { label: "陪小小团", scene: { spot: cribTuan, pose: "stand" as const, action: "talk" as const }, seconds: 40 },
     }));
+    heldFlag(true); // the lift itself waits until she reaches the crib
+    waitPhase("arms", () => {
+      if (kind === "stroll") {
+        setOwn((all) => ({ ...all,
+          shu: { label: "抱小小团去推車", scene: { spot: "entry.shu" as const, pose: "stand" as const, action: "holdBaby" as const }, seconds: 30 },
+          tuan: { label: "陪散步", scene: { spot: "entry.tuan" as const, pose: "stand" as const, action: "talk" as const }, seconds: 30 },
+        }));
+        window.setTimeout(() => {
+          if (babySeq.current !== seq) return;
+          try { localStorage.setItem("home-stroller", "1"); } catch { /* ignore */ }
+          waitPhase("stroller", () => {
+            setOwn((all) => ({ ...all,
+              shu: { label: "推小小团散步", scene: { spot: "entry.shu" as const, pose: "stand" as const, action: "push" as const }, seconds: 16 },
+              tuan: { label: "陪散步", scene: { spot: "entry.tuan" as const, pose: "stand" as const, action: "talk" as const }, seconds: 16 },
+            }));
+            window.setTimeout(() => {
+              if (babySeq.current !== seq) return;
+              setOwn((all) => ({ ...all,
+                shu: { label: "推回客廳", scene: { spot: "sofa.shu" as const, pose: "stand" as const, action: "push" as const }, seconds: 16 },
+                tuan: { label: "陪散步", scene: { spot: "sofa.tuan" as const, pose: "stand" as const, action: "talk" as const }, seconds: 16 },
+              }));
+            }, 9000);
+            window.setTimeout(() => {
+              if (babySeq.current !== seq) return;
+              try { localStorage.removeItem("home-stroller"); } catch { /* ignore */ }
+              waitPhase("arms", returnToCrib);
+            }, 18000);
+          });
+        }, 5000);
+        return;
+      }
+      setOwn((all) => ({ ...all,
+        shu: { label: "陪小小团", scene: { spot: spots.shu, pose: "stand" as const, action: shuAction }, seconds: 30 },
+        tuan: { label: "陪小小团", scene: { spot: spots.tuan, pose: "stand" as const, action: tuanAction }, seconds: 30 },
+      }));
+      window.setTimeout(() => { if (babySeq.current === seq) returnToCrib(); }, 12000);
+    });
     if (kind === "photo") window.setTimeout(() => { playShutter(); savePhoto("shu", "couple", "小小团全家福", "家裡客廳"); }, 2600);
     mood(entry[2]);
     if (kind === "play" || kind === "hug") window.setTimeout(() => playBabyCoo(0.5), 2500);
@@ -3719,16 +3785,18 @@ export function App() {
   /* One line of it over the buttons: the first that is about them, or a machine that waits for them. */
   const loud = running.filter((r) => !r.key.startsWith("walk-"));
   const first = loud.find((r) => r.key !== "laundry" && r.key !== "vacuum") ?? loud.find((r) => r.next) ?? loud[0];
-  const now: NowDoing | null =
-    steer ? { label: "帶掃拖機走", detail: "點地板它就去", end: { label: "好了", onClick: () => setSteer(false) } }
-    : focus === "all" ? { label: "點一個房間去看看" }
-    : first ? { ...first, more: loud.length - 1 } : null;
-
   const nowText =
     doingText ? `${doingText.label}${doingText.detail ? ` · ${doingText.detail}` : ""}`
     : resolved === "sleep" && routine.activity === "sleep" ? "睡覺時間 · 兩人同床睡覺"
     : saved === "auto" || !manualFresh ? routine.label
     : activityOf(saved).label;
+  /* The first screen always says what they are doing now, even when
+     nothing is running: the current activity in one line. */
+  const now: NowDoing | null =
+    steer ? { label: "帶掃拖機走", detail: "點地板它就去", end: { label: "好了", onClick: () => setSteer(false) } }
+    : focus === "all" ? { label: "點一個房間去看看" }
+    : first ? { ...first, more: loud.length - 1 }
+    : { label: "現在活動", detail: nowText, onOpen: () => openPanel("status") };
   const mood: MoodId =
     sick ? "sick"
     : resolved === "sleep" && plain ? "asleep"
@@ -4692,7 +4760,12 @@ export function App() {
           <>
             <Tabs label="種類" value={list.id} onChange={setWish} items={WISHES.map((w) => [w.id, w.label] as const)} />
             <div className="mb-2">
-              <Tile wide label="冰箱（食物 · 日曆 · 菜譜）" onClick={() => openPanel("fridge")} />
+              <Grid cols={2}>
+                <Tile label="冰箱" sub="食物" onClick={() => openPanel("fridge")} />
+                <Tile label="冰箱日曆" sub="兩人行程" onClick={() => openPanel("calendar")} />
+                <Tile label="一周菜譜" sub="小團同步" onClick={() => openPanel("recipes")} />
+                <Tile label="特價遊戲" sub="AUD 價格" onClick={() => openPanel("deals")} />
+              </Grid>
             </div>
             <div className="min-h-[170px]">
               <Picks>

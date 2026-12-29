@@ -746,7 +746,7 @@ const PLACE_ROOM: Record<HomePlace, RoomId> = {
   laundry: "masterBath", hang: "balcony", sofa: "livingRoom", footSoak: "livingRoom", balcony: "balcony",
   sink: "kitchen", board: "kitchen", stove: "kitchen", rice: "kitchen", serve: "kitchen", dining: "kitchen",
   fridge: "kitchen", microwave: "kitchen", drinks: "kitchen", desk: "guest", guestBed: "guest",
-  dumbbell: "leisure", hoop: "leisure", scale: "leisure", catPlay: "leisure", catFeed: "leisure", catScoop: "leisure", entry: "hall",
+  dumbbell: "leisure", hoop: "leisure", scale: "leisure", catPlay: "leisure", catFeed: "leisure", catScoop: "leisure", entry: "hall", crib: "livingRoom", cribNight: "master",
 };
 /** Rooms of the pieces that scenes send people to. */
 const ITEM_ROOM: Record<string, RoomId> = {
