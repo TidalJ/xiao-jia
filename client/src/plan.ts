@@ -150,6 +150,101 @@ export function wallRects(): Rect[] {
   return out;
 }
 
+/* ---- windows, and everything that can be opened by hand ---- */
+
+/** Windows on the outer walls: middle along the wall, size of the hole, height of its lower edge. */
+export interface WindowPlan {
+  id: string; label: string; wall: string; at: number; w: number; h: number; y: number;
+  curtain?: "sky" | "blush";
+  /** Nobody gets near it (behind the toilets): it stays shut. */
+  fixed?: boolean;
+}
+export const WINDOWS: readonly WindowPlan[] = [
+  { id: "wardrobe", label: "衣帽間窗戶", wall: "west", at: 1.4, w: 1.1, h: 0.86, y: 0.98 },
+  { id: "bath", label: "衛浴窗戶", wall: "west", at: 7.4, w: 1.5, h: 0.72, y: 1.14, fixed: true },
+  { id: "leisure", label: "休閒室窗戶", wall: "north-east", at: 10.65, w: 2, h: 0.92, y: 1, curtain: "sky" },
+  { id: "guest", label: "客房窗戶", wall: "east", at: 3.35, w: 1.7, h: 0.95, y: 0.98, curtain: "blush" },
+  { id: "guest-bath", label: "客廁窗戶", wall: "east", at: 8.6, w: 1.3, h: 0.72, y: 1.14 },
+  { id: "kitchen", label: "廚房窗戶", wall: "south", at: 0.7, w: 2.2, h: 0.9, y: 0.98 },
+];
+
+/** A door or window somebody can open by hand. `key` is the place in front of it, `back` the same from its other side. */
+export interface HomeOpening {
+  id: string;
+  kind: "door" | "window";
+  label: string;
+  /** Middle of it on the floor. */
+  x: number;
+  z: number;
+  key: `door:${string}` | `window:${string}`;
+  back?: `door:${string}`;
+  action: "pushDoor" | "slideDoor" | "openWindow";
+  /** Also opens by itself for whoever walks through. */
+  self: boolean;
+}
+/** Where one stands for it, and where the hand goes (world numbers). */
+export interface OpeningPlace {
+  x: number; y: number; z: number; facing: number; pose: "stand" | "tuck"; approach: Point; hand: [number, number, number];
+}
+const DOOR_LABEL: Record<string, string> = {
+  "front-door": "正門", "balcony-master": "陽台推門", "balcony-living": "陽台推門", "master-door": "主人房門", "bath-door": "浴室門",
+  "kitchen-slider": "廚房推拉門", "guest-door": "客房門", "leisure-door": "休閒室門", "guest-bath-door": "客廁門",
+};
+const GRIP_H: Record<DoorKind, number> = { hinged: 0.8, front: 0.86, slider: 0.92, "glass-slider": 0.95, open: 0 };
+
+function openingTable(): { list: HomeOpening[]; places: Record<string, OpeningPlace> } {
+  const list: HomeOpening[] = [];
+  const places: Record<string, OpeningPlace> = {};
+  for (const w of WALLS) {
+    /** Along the wall and across it to the floor plan. */
+    const at = (u: number, v: number): Point => (w.axis === "x" ? [u, w.at + v] : [w.at + v, u]);
+    /** In front of the point u of this wall, on its side s, d away. */
+    const before = (u: number, handU: number, s: 1 | -1, d: number, h: number, reach: number): OpeningPlace => {
+      const [x, z] = at(u, s * d);
+      const [hx, hz] = at(handU, s * reach);
+      return { x, y: 0, z, facing: w.axis === "x" ? (s > 0 ? Math.PI : 0) : s > 0 ? -Math.PI / 2 : Math.PI / 2, pose: "stand", approach: [x, z], hand: [hx, h, hz] };
+    };
+    for (const o of w.openings) {
+      if (o.kind === "open") continue;
+      const mid = (o.from + o.to) / 2;
+      const swings = o.kind === "hinged" || o.kind === "front";
+      // hinged: the knob is on the lock side; sliding: the handle of the pane that moves
+      const lock = o.hinge === "to" ? o.from + 0.14 : o.to - 0.14;
+      const handle = swings ? lock : o.kind === "slider" ? o.from + 0.05 : mid - 0.07;
+      const u = swings ? lock + (o.hinge === "to" ? 0.12 : -0.12) : handle + 0.1;
+      const key = `door:${o.id}` as const, back = `door:${o.id}|b` as const;
+      const outside = o.kind === "front";
+      const [x, z] = at(mid, 0);
+      list.push({
+        id: o.id, kind: "door", label: DOOR_LABEL[o.id] ?? "門", x, z, key, ...(outside ? {} : { back }),
+        action: swings ? "pushDoor" : "slideDoor", self: true,
+      });
+      const first: 1 | -1 = outside ? -1 : 1;
+      places[key] = before(u, handle, first, 0.5, GRIP_H[o.kind], 0.09);
+      if (!outside) places[back] = before(u, handle, -first as 1 | -1, 0.5, GRIP_H[o.kind], 0.09);
+    }
+    for (const q of WINDOWS) {
+      if (q.wall !== w.id || q.fixed) continue;
+      const s = -(w.outward ?? 1) as 1 | -1;
+      const key = `window:${q.id}` as const;
+      const [x, z] = at(q.at, 0);
+      list.push({ id: q.id, kind: "window", label: q.label, x, z, key, action: "openWindow", self: false });
+      const h = q.y + 0.2;
+      places[key] = before(q.at, q.at + 0.04, s, 0.42, h, 0.05);
+    }
+  }
+  // furniture stands under two of them: they lean over the low cabinet, and kneel on the window seat
+  const leisure = places["window:leisure"]!;
+  leisure.z = N + 0.7;
+  leisure.approach = [leisure.x, N + 0.78];
+  const guest = places["window:guest"]!;
+  guest.x = E - 0.44; guest.y = 0.4; guest.pose = "tuck"; guest.approach = [15.5, guest.z];
+  return { list, places };
+}
+const TABLE = openingTable();
+export const OPENINGS: readonly HomeOpening[] = TABLE.list;
+export const OPENING_PLACES: Readonly<Record<string, OpeningPlace>> = TABLE.places;
+
 /* ---- the saved robot vacuum position still uses the first plan's units ---- */
 const OLD_X: Point[] = [[40, W], [480, A], [800, H], [850, B], [950, G], [1200, E]];
 const OLD_Y: Point[] = [[22, RAIL], [78, N], [330, LG], [400, ML], [470, LK], [520, MB], [560, GB], [820, S]];

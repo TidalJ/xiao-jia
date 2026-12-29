@@ -175,6 +175,8 @@ function* build(): Generator<number, OfficePlace> {
   people.push({ kind: "colleague", at: free("waiting-for-microwave", -1.15, -4.2, 2.75), does: "wait", look: { build: "tuan", shirt: "apricot", hair: "#231d1b", pants: "charcoal", glasses: "charcoal", skin: "#8f5f43" } });
   people.push({ kind: "colleague", at: world(table, ta[0]!), does: "eat", look: { build: "shu", shirt: "rose", hair: "#6b4a2a" }, says: "今天便當好香！" });
   people.push({ kind: "colleague", at: world(table, ta[1]!), does: "eat", look: { build: "tuan", shirt: "sage", hair: "#2a2a22", pants: "denim" }, says: "下午茶我請咖啡" });
+  // the fourth of the desks looks after the plant next to 小團's desk: somebody to ask across the screens
+  people[3]!.at = free("by-the-monstera", 6.6, 1.72, 0.55); people[3]!.does = "water";
   for (const p of people) if (p.at.pose === "stand") block(`person ${p.at.name}`, p.at.at[0], p.at.at[2], 0.36, 0.36);
 
   /* warm pools of light at night: soft discs, no light sources */

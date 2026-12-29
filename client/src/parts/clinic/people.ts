@@ -10,7 +10,7 @@ import { C, mat } from "../shared/kit";
 import { bandage, beard, capHair, ctx, curlyHair, glasses, hairBand, hands, headSkin, makeClinicFace, nurseCap, officerCap, roundCap, tail, tie, tress, tuft, WARDROBE, wound, type ClinicFace, type FaceLook, type Hair, type Hat, type Lock, inTurns, once } from "./peoplewear";
 
 export type ClinicRole = "receptionist" | "doctor" | "nurse" | "paramedic" | "officer-a" | "officer-b" | "visitor" | "patient-a" | "patient-b" | "patient-c" | "patient-d" | "patient-e";
-export type Mood = "shout" | "cuffed" | "scared" | "dizzy" | "call" | "treat" | "grip" | "armOut" | "legsUp" | "wave";
+export type Mood = "shout" | "cuffed" | "scared" | "dizzy" | "call" | "treat" | "grip" | "armOut" | "armOutR" | "legsUp" | "wave" | "greetR" | "greetFoot" | "chatR" | "armR";
 
 /* ------------------------------------------------------------------ hairdos */
 const both = (l: Lock[]): Lock[] => l.flatMap((q) => [q, { ...q, az: -q.az, lean: -(q.lean ?? 0), tone: -(q.tone ?? 0) }]);
@@ -97,6 +97,7 @@ const small = (parts: Part[], name: string, m: THREE.Material = trimMat): THREE.
 /* ------------------------------------------------------------------ moods */
 /** two more that people take on by themselves: hands on top of a skirt, and lying flat under a blanket */
 type AnyMood = Mood | "lap" | "tucked";
+/** lying under the blanket: head turned to who stands there (R = at their right hand), smiling; the right arm out for the pulse */
 const { sin, cos, max, min, abs, sqrt, acos, atan2, PI } = Math;
 const ease = (k: number) => k * k * (3 - 2 * k), v3 = () => new THREE.Vector3(), q4 = () => new THREE.Quaternion();
 const a1 = v3(), a2 = v3(), a3 = v3(), a4 = v3(), a5 = v3(), a6 = v3(), m1 = new THREE.Matrix4(), b1 = q4(), b2 = q4(), b3 = q4(), b4 = q4(), b5 = q4(), eu = new THREE.Euler(), X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
@@ -143,6 +144,11 @@ const MOODS: Record<AnyMood, (g: Goal, t: number, low: boolean) => void> = {
     const q = 0.004 * sin(t * 2.1); g.add[0] = 0.06; g.add[3] = 0.03; for (const s of [1, -1] as const) g.set(s, 0, [0.104, -0.105 + q * s, 0.262], [-0.14, -0.1, 1], [-0.42, -0.95, 0], [0.7, -0.8, -0.35], 1.2, 0.85); g.look(0.98, 0.1, 0, -0.15, -0.15);
   },
   armOut(g) { g.set(1, 0, [0.236, -0.07, 0.232], [0.12, -0.05, 1], [-0.12, 1, 0.05], [0.65, -0.8, -0.4], 0.26, 0.05); },
+  armOutR(g) { g.set(-1, 0, [0.236, -0.07, 0.232], [0.12, -0.05, 1], [-0.12, 1, 0.05], [0.65, -0.8, -0.4], 0.26, 0.05); },
+  greetR(g, t) { MOODS.tucked(g, t, false); g.add[7] = -0.72; g.add[6] = 0.1; g.look(0.92 + 0.05 * sin(t * 0.9), 0.9, 0, 0.25, 0.1); },
+  greetFoot(g, t) { MOODS.tucked(g, t, false); g.add[6] = 0.3; g.add[7] = 0.06 * sin(t * 0.8); g.look(0.92, 0.9, 0, 0.25, 0.1); },
+  chatR(g, t) { MOODS.greetR(g, t, false); g.add[8] = 0.05 * sin(t * 1.6); g.look(0.95, 0.75, max(0, sin(t * 9.5) * 0.5 + sin(t * 6.1) * 0.4) * 0.6, 0.35, 0.1); },
+  armR(g, t) { MOODS.greetR(g, t, false); g.set(-1, 0, [0.268, -0.2, 0.075], [0.18, -1, 0.02], [0.1, 0.05, 1], [1, 0, -0.1], 0.25, 0.1); },
   legsUp(g) { g.legs = 1; },
   lap(g) { for (const s of [1, -1] as const) g.set(s, 0, [0.088, -0.088, 0.222], [-0.46, -0.1, 1], [-0.1, -1, -0.1], [0.75, -0.6, -0.6], 0.3, 0.1); },
   tucked(g) { g.short = 1; for (const s of [1, -1] as const) g.set(s, 0, [0.182, -0.255, -0.03], [0.05, -1, 0], [-0.25, 0, -1], [1, 0, -0.35], 0.2, 0.05); },

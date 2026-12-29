@@ -205,7 +205,7 @@ function frontHalf(src: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 /** Coconut with a cut top, straw and paper umbrella. Stands on y = 0, 0.2 high without the straw.
     With a tilt it is a half relief that shows its opening, for the signboard. */
-function coconut(husk: ColorName, umbrella: ColorName | null, straw: ColorName, seg = 10, tilt = 0): THREE.Group {
+export function coconut(husk: ColorName, umbrella: ColorName | null, straw: ColorName, seg = 10, tilt = 0): THREE.Group {
   const g = new THREE.Group(), top = new THREE.Group(); top.rotation.x = tilt; g.add(top);
   const shell = lathe([...(tilt ? [[0, 0]] as V2[] : []), [0.055, tilt ? 0.004 : 0], [0.106, 0.036], [0.125, 0.092], [0.111, 0.15], [0.074, 0.19]], seg), flesh = lathe([[0.074, 0.19], [0.052, 0.198], [0, 0.176]], seg);
   const set = (q: THREE.BufferGeometry) => (tilt ? frontHalf(q.clone().rotateX(tilt)) : q);
@@ -360,7 +360,7 @@ export function* stallSteps(): Generator<void, Piece> {
     anchors: [
       { name: "customer-left", at: [-0.45, 0, 1.13], facing: Math.PI, pose: "stand", approach: [-0.45, 1.6] },
       { name: "customer-right", at: [0.45, 0, 1.13], facing: Math.PI, pose: "stand", approach: [0.45, 1.6] },
-      { name: "keeper", at: [0.42, 0, -0.18], facing: 0, pose: "stand", approach: [0.54, -1.15] },
+      { name: "keeper", at: [0.42, 0, -0.2], facing: 0, pose: "stand", approach: [0.54, -1.15] },
     ],
   }, (k, t) => {
     paper.emissiveIntensity = k * (1.0 + 0.05 * Math.sin(t * 2.3));

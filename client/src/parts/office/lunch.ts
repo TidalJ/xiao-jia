@@ -112,7 +112,7 @@ export function buildLunchTable(): Piece {
   put(boxB, loft([{ w: 0.172, d: 0.182, r: 0.04, y: 0 }, { w: 0.172, d: 0.182, r: 0.04, y: 0.024 }, { w: 0.154, d: 0.164, r: 0.034, y: 0.035 }, { w: 0.09, d: 0.09, r: 0.03, y: 0.042 }], 3, false), S("porcelain"), { at: [-0.069, fb, 0], scale: [1, 0.9, 1] });
   octopus(boxB, -0.108, fb + 0.034, -0.042, Math.PI + 0.3); octopus(boxB, -0.046, fb + 0.035, 0, Math.PI - 0.3); octopus(boxB, -0.108, fb + 0.034, 0.044, Math.PI + 0.1);
   tamago(boxB, 0.058, fb, 0.025); broccoli(boxB, 0.124, fb + 0.004, 0.055, 2.6, 1.1); broccoli(boxB, 0.12, fb + 0.004, -0.008, 3.6, 1.05); tomato(boxB, 0.126, fb + 0.003, -0.066, 0.023); tomato(boxB, 0.074, fb + 0.003, -0.073, 0.021);
-  sticks(b, -0.03, 0.115, S("walnut"), S("porcelain")); mug(b, 0.205, -0.075, "rose", -0.5);
+  sticks(b, -0.03, 0.115, S("walnut"), S("porcelain")); mug(mover(b, "mug", [0.205, 0, -0.075]), 0, 0, "rose", -0.5); // whoever drinks from it takes it off the table
 
   // front right: a plate of cut fruit and a phone
   const c = seat(1, 1), plate = holder(c, -0.06, 0, -0.01); dish(plate, 0.128);
@@ -127,7 +127,7 @@ export function buildLunchTable(): Piece {
   // the middle: tissues, a vase, water for everyone
   const tissue = tissues(t, -0.36, 0, 0.06), sprig = vase(t, 0, 0.0);
   const tray = holder(t, 0.36, 0, 0); put(tray, lathe([[0.122, 0], [0.134, 0.016], [0.129, 0.018], [0.123, 0.008], [0, 0.0075]], 22), S("walnut"));
-  carafe(tray, -0.03, 0.0085, -0.045); glass(tray, 0.066, 0.0085, -0.006, 0.05); glass(tray, -0.002, 0.0085, 0.07, 0.036);
+  carafe(tray, -0.03, 0.0085, -0.045); glass(mover(d, "glass", [0.21, 0, -0.07]), 0, 0, 0, 0.05); glass(tray, -0.002, 0.0085, 0.07, 0.036);
 
   finish(g); sortGlass(g);
   // the puffs move one by one, so they join after merging

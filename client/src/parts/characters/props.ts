@@ -18,7 +18,8 @@ import { ball, blend, both, box, cut, egg, half, join, limb, mesh, mirror, stran
 import type { DrinkVariant } from "./types";
 export type PropId = "phone" | "book" | "cup" | "chopsticks" | "bowl" | "knife" | "veg" | "spatula" | "riceScoop" | "dish" | "sponge" | "plate"
   | "toothbrush" | "mug" | "cream" | "roll" | "paperSheet" | "loofah" | "dumbbell" | "hoop" | "gamepad" | "remote" | "wand" | "catBrush" | "catFood" | "litterScoop"
-  | "shirt" | "laundry" | "handTowel" | "cuppingCup" | "headTowel" | "sweat" | "tears" | "zzz" | "sparkles" | "mouthFoam" | "hairFoam" | "handFoam" | "heart";
+  | "shirt" | "laundry" | "handTowel" | "cuppingCup" | "headTowel" | "sweat" | "tears" | "zzz" | "sparkles" | "mouthFoam" | "hairFoam" | "handFoam" | "heart"
+  | "basket" | "bag" | "towelFold" | "bookShut" | "clipboard" | "pen" | "medicine" | "wateringCan" | "wipeCloth" | "thermometer" | "scopeNeck" | "scopeDisc" | "bandageRoll";
 export interface Prop { id: PropId; obj: THREE.Group; /** t seconds, k 0..1 how far the action is blended in */ tick?(t: number, k: number): void }
 type Kind = "tuan" | "shu";
 type Tick = (t: number, k: number) => void;
@@ -611,10 +612,105 @@ function handFoam(): Made {
   return { g, tick(t, k) { const q = Math.max(0.001, k); m.scale.set(q * (1 + Math.sin(t * 9) * 0.08), q * (1 + Math.cos(t * 8) * 0.06), q); f(t, k); } };
 }
 
+/* ---- carried about and used at the bedside ---- */
+/** wicker basket with clothes, centre of its body = origin */
+function basket(kind: Kind): Made {
+  const g = new THREE.Group(), w = own("#d2a86f", "matte"), dark = own("#b98a52", "matte");
+  put(g, lathe([[0, -0.062], [0.088, -0.062], [0.096, -0.055], [0.122, 0.052], [0.114, 0.052], [0.092, -0.045]], 20), w, { scale: [1, 1, 0.78] });
+  for (const y of [-0.03, 0.002, 0.032]) put(g, torus(0.1 + (y + 0.055) * 0.24, 0.0042, 4, 22), dark, { at: [0, y, 0], rot: [Math.PI / 2, 0, 0], scale: [1, 0.78, 1], shadow: false });
+  put(g, torus(0.12, 0.0075, 5, 22), dark, { at: [0, 0.053, 0], rot: [Math.PI / 2, 0, 0], scale: [1, 0.78, 1] });
+  put(g, sph(0.062, 12, 7), own("#a9cbd9", "fabric"), { at: [-0.043, 0.044, 0.008], rot: [0, 0.4, 0.15], scale: [1.05, 0.62, 0.95] });
+  put(g, sph(0.06, 12, 7), own("#fbf3e6", "fabric"), { at: [0.047, 0.042, -0.006], rot: [0, -0.5, -0.12], scale: [1.05, 0.6, 1] });
+  put(g, sph(0.05, 12, 7), mat(lead(kind), "fabric"), { at: [0.004, 0.066, 0.006], rot: [0.1, 0.2, 0.06], scale: [1.1, 0.6, 0.95] });
+  mergeStatic(g); return { g };
+}
+/** shopping bag: the fist holds the two handles, the bag hangs down (-Y), handles run along Z */
+function bag(): Made {
+  const g = new THREE.Group(), paper = own("#d9b98a", "matte"), rope = own("#8a5a3c", "matte");
+  put(g, slab(0.13, 0.15, 0.078, 0.008, 0.002, 2), paper, { at: [0, -0.155, 0], rot: [0, Math.PI / 2, 0] });
+  for (const x of [-0.022, 0.022]) put(g, torus(0.036, 0.0032, 4, 10, Math.PI), rope, { at: [x * 0.4, -0.078, 0], rot: [0, Math.PI / 2, 0], scale: [1, 1.9, 1], shadow: false });
+  put(g, sph(0.024, 9, 7), own("#5f9a4e", "matte"), { at: [0.008, -0.078, 0.034], scale: [0.8, 1.2, 1] }); put(g, sph(0.02, 9, 7), own("#7fb562", "matte"), { at: [-0.012, -0.075, 0.018], scale: [0.8, 1.3, 1], shadow: false });
+  put(g, sph(0.02, 9, 7), own("#e0483a", "satin"), { at: [0.004, -0.08, -0.03], shadow: false }); put(g, slab(0.035, 0.035, 0.002, 0.016, 0.0005, 4), own("#e58aa5", "matte"), { at: [0.04, -0.15, 0], rot: [0, Math.PI / 2, 0], shadow: false });
+  mergeStatic(g); return { g };
+}
+/** folded bath towel, lies flat: the fold to the front (+Z) */
+function towelFold(kind: Kind): Made {
+  const g = new THREE.Group(), a = own(kind === "tuan" ? "#dbe7ee" : "#fbe0e2", "fabric"), b = mat(lead(kind), "fabric");
+  for (let i = 0; i < 3; i++) put(g, slab(0.17 - i * 0.004, 0.115, 0.019, 0.012, 0.007, 3), a, { at: [0, -0.018 + i * 0.0185, 0], rot: [Math.PI / 2, 0, 0] });
+  put(g, slab(0.03, 0.118, 0.057, 0.012, 0.007, 3), b, { at: [0.045, 0, 0], rot: [Math.PI / 2, 0, 0], shadow: false });
+  mergeStatic(g); return { g };
+}
+/** closed book, flat: spine at -X, cover up */
+function bookShut(kind: Kind): Made {
+  const g = new THREE.Group(), cover = own(kind === "tuan" ? "#3f7a8c" : "#c96a7a", "satin"), paper = own("#fff8ec", "matte");
+  put(g, slab(0.128, 0.172, 0.018, 0.004, 0.001, 2), paper, { at: [0.002, 0, 0] });
+  for (const s of [1, -1]) put(g, slab(0.134, 0.184, 0.0045, 0.008, 0.0012, 2), cover, { at: [0, 0, s * 0.0112] });
+  put(g, slab(0.006, 0.184, 0.0265, 0.003, 0.0012, 2), cover, { at: [-0.066, 0, 0] });
+  put(g, slab(0.07, 0.03, 0.001, 0.004, 0.0002, 2), own("#fbf3e6", "matte"), { at: [0.004, 0.035, -0.0142], shadow: false });
+  mergeStatic(g); return { g };
+}
+/** board with a form; the holder sees the side facing -Z, clip at the top (+Y) */
+function clipboard(): Made {
+  const g = new THREE.Group(), ink = own("#9fb0bd", "matte");
+  put(g, slab(0.125, 0.172, 0.006, 0.008, 0.0015, 2), own("#c08a55", "satin")); put(g, slab(0.11, 0.148, 0.0015, 0.003, 0.0004, 1), own("#fffdf8", "matte"), { at: [0, -0.006, -0.0042], shadow: false });
+  put(g, slab(0.046, 0.016, 0.008, 0.003, 0.001, 2), mat("steel", "metal"), { at: [0, 0.077, -0.005], shadow: false });
+  for (let i = 0; i < 5; i++) put(g, slab(i % 2 ? 0.06 : 0.082, 0.004, 0.0004, 0.001, 0.0001, 1), ink, { at: [i % 2 ? 0.011 : 0, 0.04 - i * 0.021, -0.0053], shadow: false });
+  put(g, slab(0.016, 0.004, 0.0004, 0.001, 0.0001, 1), own("#d27f86", "matte"), { at: [0.03, 0.055, -0.0053], shadow: false }); put(g, slab(0.004, 0.016, 0.0004, 0.001, 0.0001, 1), own("#d27f86", "matte"), { at: [0.03, 0.055, -0.0054], shadow: false });
+  mergeStatic(g); return { g };
+}
+/** pen: handle through the origin along Z, the tip 0.062 in front */
+function pen(): Made {
+  const g = new THREE.Group(); put(g, cyl(0.0042, 0.0042, 0.088, 8), own("#3f6d9e", "gloss"), { at: [0, 0, 0.006], rot: [Math.PI / 2, 0, 0] }); put(g, cyl(0.0042, 0.0008, 0.012, 8), mat("steel", "metal"), { at: [0, 0, 0.056], rot: [-Math.PI / 2, 0, 0], shadow: false });
+  mergeStatic(g); return { g };
+}
+/** pill bottle, held like a cup */
+function medicine(): Made {
+  const g = new THREE.Group(); put(g, lathe([[0, -0.04], [0.025, -0.04], [0.027, -0.037], [0.027, 0.018], [0.021, 0.026], [0, 0.026]], 16), own("#e8a04a", "gloss"));
+  put(g, cyl(0.0235, 0.0235, 0.02, 16), mat("porcelain", "satin"), { at: [0, 0.035, 0] }); put(g, cyl(0.0274, 0.0274, 0.034, 16, true), own("#fffdf8", "matte"), { at: [0, -0.012, 0], shadow: false }); put(g, slab(0.014, 0.004, 0.001, 0.001, 0.0002, 1), own("#c93b3b", "matte"), { at: [0, -0.012, 0.0276], shadow: false }); put(g, slab(0.004, 0.014, 0.001, 0.001, 0.0002, 1), own("#c93b3b", "matte"), { at: [0, -0.012, 0.0277], shadow: false });
+  mergeStatic(g); return { g };
+}
+/** the fist closes round the top handle (along Z), body below, spout to the front: its rose is at (0, -0.028, 0.178) */
+function wateringCan(kind: Kind): Made {
+  const g = new THREE.Group(), body = new THREE.Group(), m = own(kind === "tuan" ? "#7fa8c4" : "#e9a3b4", "satin"); g.add(body);
+  put(body, lathe([[0, -0.152], [0.05, -0.152], [0.054, -0.147], [0.049, -0.066], [0.04, -0.056], [0.036, -0.058], [0.044, -0.07]], 18), m);
+  put(body, torus(0.043, 0.0058, 6, 14, Math.PI), m, { at: [0, -0.052, -0.002], rot: [0, Math.PI / 2, 0], scale: [1, 1.18, 1] });
+  put(body, cyl(0.0068, 0.0115, 0.148, 9), m, { at: [0, -0.082, 0.112], rot: [0.86, 0, 0] }); put(body, cyl(0.021, 0.009, 0.02, 12), mat("brass", "metal"), { at: [0, -0.03, 0.172], rot: [0.86, 0, 0] });
+  mergeStatic(body);
+  const up = mover(g, "water", [0, -0.026, 0.182]), wm = new THREE.MeshStandardMaterial({ color: "#8fd0e0", roughness: 0.1, transparent: true, opacity: 0.75, depthWrite: false });
+  const d = Array.from({ length: 7 }, () => { const o = new THREE.Mesh(sph(0.0062, 6, 5), wm); o.name = "mv-drop"; o.castShadow = false; up.add(o); return o; });
+  return { g, tick(t, k) { const pour = (g.userData.pour as number | undefined) ?? 0; up.visible = pour > 0.25 && k > 0.9; if (!up.visible) return; upright(up); g.getWorldDirection(va); g.getWorldPosition(vb); d.forEach((o, i) => { const u = wave(t, 0.5, i / 7), s = 0.05 * u; o.position.set(va.x * s + ((i % 3) - 1) * 0.007, -0.23 * u * u - 0.02 * u, va.z * s + ((i % 2) - 0.5) * 0.008); o.scale.set(1, 1.5, 1); }); } };
+}
+/** folded cloth under the flat hand: lies in the plane of the palm */
+function wipeCloth(kind: Kind): Made {
+  const g = new THREE.Group(); put(g, slab(0.088, 0.1, 0.013, 0.014, 0.005, 3), own(kind === "tuan" ? "#f3d48a" : "#a8d3c4", "fabric"), { rot: [0, Math.PI / 2, 0] }); mergeStatic(g); return { g };
+}
+/** forehead thermometer: fist round the handle (Y), muzzle to +Z at 0.05 above the fist */
+function thermometer(): Made {
+  const g = new THREE.Group(), w = mat("porcelain", "satin");
+  put(g, slab(0.022, 0.07, 0.03, 0.009, 0.004, 3), w, { at: [0, -0.004, 0], rot: [0.14, 0, 0] }); put(g, slab(0.032, 0.036, 0.074, 0.012, 0.005, 3), w, { at: [0, 0.046, 0.016] });
+  put(g, cyl(0.0125, 0.015, 0.016, 12), own("#5f83a6", "satin"), { at: [0, 0.048, 0.059], rot: [Math.PI / 2, 0, 0], shadow: false }); put(g, slab(0.022, 0.02, 0.002, 0.004, 0.0006, 2), own("#9be3b0", "glow"), { at: [0, 0.049, -0.0215], shadow: false });
+  mergeStatic(g); return { g };
+}
+/** the part round the neck, in chest space */
+function scopeNeck(): Made {
+  const g = new THREE.Group(), m = own("#4b6f8f", "satin"), r = 0.0052;
+  const line = new THREE.CatmullRomCurve3([[-0.058, 0.04, 0.128], [-0.077, 0.115, 0.078], [-0.062, 0.158, -0.02], [0, 0.165, -0.066], [0.062, 0.158, -0.02], [0.077, 0.115, 0.078], [0.05, 0.03, 0.13], [0.0, 0.0, 0.138]].map((q) => new THREE.Vector3(q[0], q[1], q[2])));
+  put(g, new THREE.TubeGeometry(line, 30, r, 6), m, { shadow: false }); mergeStatic(g);
+  // the free tube is drawn from here to the hand by the movement
+  const t = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.9, r * 0.9, 1, 6), m); t.name = "mv-tube"; t.castShadow = false; g.add(t); return { g };
+}
+function scopeDisc(): Made {
+  const g = new THREE.Group(); put(g, cyl(0.02, 0.02, 0.011, 16), mat("steel", "metal"), { rot: [0, 0, Math.PI / 2] }); put(g, cyl(0.0165, 0.0165, 0.013, 16), own("#f4f7f9", "satin"), { rot: [0, 0, Math.PI / 2], shadow: false }); mergeStatic(g); return { g };
+}
+function bandageRoll(): Made {
+  const g = new THREE.Group(); put(g, cyl(0.021, 0.021, 0.036, 16), own("#fbf6ec", "fabric")); put(g, cyl(0.0085, 0.0085, 0.0368, 10), own("#dcc7a6", "matte"), { shadow: false }); put(g, slab(0.055, 0.034, 0.002, 0.002, 0.0006, 1), own("#fbf6ec", "fabric"), { at: [0.026, 0, 0.0205], shadow: false }); mergeStatic(g); return { g };
+}
+
 const MAKE: Record<PropId, (k: Kind, o: { drink?: DrinkVariant }) => Made> = {
   phone, book, cup: (k, o) => cup(k, o.drink ?? "coffee"), chopsticks, bowl, knife, veg, spatula, riceScoop, dish, sponge, plate,
   toothbrush, mug, cream, roll, paperSheet, loofah, dumbbell, hoop, gamepad, remote, wand, catBrush, catFood, litterScoop,
   shirt, laundry, handTowel, cuppingCup, headTowel, sweat, tears, zzz, sparkles, mouthFoam, hairFoam, handFoam, heart,
+  basket, bag, towelFold, bookShut, clipboard, pen, medicine, wateringCan, wipeCloth, thermometer, scopeNeck, scopeDisc, bandageRoll,
 };
 export function buildProp(id: PropId, kind: "tuan" | "shu", o: { drink?: DrinkVariant } = {}): Prop {
   const { g, tick } = MAKE[id](kind, o); g.name = `prop-${id}`; tick?.(0.6, 1);

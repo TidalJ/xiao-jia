@@ -15,8 +15,9 @@ import * as St from "./street";
 import * as D from "../plants-decor/index";
 import { buildGuide, buildHandrail, buildZone } from "./extras";
 import { personSteps, type ClinicPerson, type ClinicRole } from "./people";
+import type { PersonCharacter } from "../characters/types";
 import { Painter, paintParts, plain } from "./bake";
-import { ambulanceAt, bloodPressureAt, BP_TAGS, incidentAt, makeTracks, policeAt, stretcherAt, type Spot, type Track } from "./script";
+import { ambulanceAt, bloodPressureAt, BP_TAGS, incidentAt, makeTracks, policeAt, stretcherAt, Track, type Cue, type Spot, type Step } from "./script";
 
 const PI = Math.PI;
 export interface Interactive {
@@ -33,6 +34,11 @@ export interface Place {
   /** fill with the world positions of 小團, 小鼠, …: doors open for them */ guests: THREE.Vector3[];
   /** works on the next person for 20 to 30 ms and says whether there is more to do: for buildPlace({ crowd: false }) and one call per frame */ nextPerson: () => boolean;
   /** speech and state labels over heads */ setTags: (on: boolean) => void;
+  /** laid over the script of one person while the couple is with them; undefined gives them back to it */ cues: Partial<Record<ClinicRole, Cue>>;
+  /** another script for one person, with its own clock that starts now (`loop` seconds, or once and then as it ends); null = their own again. `jump`: put there at once */
+  stage: (r: ClinicRole, steps: Step[] | null, loop?: number, jump?: boolean) => void;
+  /** These are to be made before the others. */
+  first: (roles: readonly ClinicRole[]) => void;
 }
 
 /** small label over a head, drawn like the old game's text sprites */
@@ -49,7 +55,7 @@ function tag(text: string, color: ColorName, w: number): THREE.Sprite {
 
 /** pieces whose doors, drawers and wheels nothing in the clinic uses: they are frozen as they stand and merged away (fewer draw calls on a phone) */
 const STILL = new Set(["zone-desk", "zone-consult", "zone-ward", "zone-beds", "guide-desk", "guide-ward", "guide-wc", "handrail", "console", "fig", "linen-cabinet", "clock", "wc-art", "wc-plant", "window-seat", "rug-3", "reading-chair", "toys", "palm", "reception-stool", "doctor-chair", "patient-chair", "scale", "step", "sink", "waiting", "waiting-table", "umbrellas", "sanitizer", "aed", "cabinet", "rug", "rug-2", "poster-health", "poster-vaccine", "eye-chart", "lightbox", "desk", "trolley", "laundry", "bedside",
-  "curtain", "visitor-stool", "station-stool", "bin", "dryer", "mop", "wet-sign", "wc-sign", "wc-2", "rest", "rest-poster", "magazines", "fruit", "wheelchair", "shelf", "mailbox", "bikes", "street-bench", "tree-1", "planter-1", "planter-2", "planter-3", "armchair-1", "armchair-2", "bollard-1", "bollard-2", "bollard-3", "bollard-4", "bed-a", "bed-b"]);
+  "curtain", "visitor-stool", "station-stool", "bin", "dryer", "mop", "wet-sign", "wc-sign", "wc-2", "rest", "rest-poster", "magazines", "fruit", "wheelchair", "shelf", "mailbox", "bikes", "street-bench", "tree-1", "planter-1", "planter-2", "planter-3", "armchair-1", "armchair-2", "bollard-1", "bollard-2", "bollard-3", "bollard-4", "bed-a"]);
 const twins = new Map<string, THREE.Material>();
 function freeze(p: THREE.Object3D) {
   const gone: THREE.Object3D[] = [];
@@ -128,7 +134,7 @@ export function* steps(o: PlaceOptions = {}): Generator<number, Place, void> {
   const rz = Z.wc + 0.08; yield tick(); wall("rest-poster", Rs.buildRestPoster(), 8.05, 0.16, rz);
   yield tick(); set("rest", Rs.buildRestBench(), 9.95, rz + 0.4); yield tick(); const disp = set("water", Rs.buildWaterDispenser(), 11.42, rz + 0.3);
   yield tick(); wall("rug-2", Wt.buildRug(), 9.6, 0, -2.35); yield tick(); set("magazines", Rs.buildMagazineTable(), 9.75, -2.5);
-  yield tick(); set("armchair-1", Cs.buildPatientChair(), 8.85, -0.85, PI - 0.4); yield tick(); set("armchair-2", Cs.buildPatientChair(), 10.45, -0.85, PI + 0.4);
+  yield tick(); set("armchair-1", Cs.buildPatientChair(), 8.85, -0.85, PI - 0.4); yield tick(); set("armchair-2", Cs.buildPatientChair(), 8.45, -2.65, PI / 2 + 0.15);
   yield tick(); set("shelf", Rs.buildBookShelfLow(), X.east - 0.08 - 0.2, -2.6, -PI / 2); yield tick(); yield tick(); const lamp = set("lamp", Rs.buildFloorLamp(), 11.5, -1.45);
   yield tick(); set("fruit", Rs.buildFruitStand(), 5.1, -4.0 + 0.6, PI / 2); yield tick(); set("wheelchair", Rs.buildWheelchair(), 5.09, -1.35);
   yield tick(); set("plant-5", Wt.buildPlantTall(), 11.4, 3.25, -PI / 2); 
@@ -177,11 +183,13 @@ export function* steps(o: PlaceOptions = {}): Generator<number, Place, void> {
   while (painter.waiting) { yield tick(); painter.put(furniture); }
 
   /* ---- people ---- */
-  const alias: Record<string, string> = { "waiting-1": "waiting-seat-1", "waiting-2": "waiting-seat-2", "waiting-3": "waiting-seat-3", "waiting-4": "waiting-seat-4", staff: "reception-staff", doctor: "desk-doctor", "consult-patient": "patient-chair-seat", "couch-lie": "couch-lie-flat", "couch-sit": "couch-sit" };
+  const alias: Record<string, string> = { "waiting-1": "waiting-seat-1", "waiting-2": "waiting-seat-2", "waiting-3": "waiting-seat-3", "waiting-4": "waiting-seat-4", staff: "reception-staff", doctor: "desk-doctor", "ward-desk": "station-seat", "consult-patient": "patient-chair-seat", "couch-lie": "couch-lie-flat", "couch-sit": "couch-sit" };
   const spotOf = (n: string): Spot => { const a = spots[alias[n] ?? n]; if (!a) throw new Error(`clinic: no spot ${n}`); return { x: a.at[0], y: a.at[1], z: a.at[2], facing: a.facing }; };
   const tracks = makeTracks(spotOf); const crowd: Place["crowd"] = {}; const seen: Partial<Record<ClinicRole, number>> = {};
+  const cues: Place["cues"] = {}, cued: Partial<Record<ClinicRole, boolean>> = {}, other: Partial<Record<ClinicRole, { track: Track; from: number; loop: number; jump: boolean }>> = {}; let clock = 0;
+  const stage: Place["stage"] = (r, steps, loop = 0, jump = false) => { if (!steps) { if (other[r]) { delete other[r]; seen[r] = -1; } return; } other[r] = { track: new Track(steps, 1e9), from: clock, loop, jump }; seen[r] = -1; };
   const DOES: Record<ClinicRole, string> = {
-    receptionist: "前台接待，打電話報警、叫救護車", doctor: "問診，急救，送藥", nurse: "打針換藥，跑去包紮", paramedic: "推擔架床，送傷者上救護車", "officer-a": "制止打人者，帶上警車", "officer-b": "制止打人者，帶上警車",
+    receptionist: "前台接待，打電話報警、叫救護車", doctor: "問診，急救，送藥", nurse: "病房護理站值班，跑去包紮", paramedic: "推擔架床，送傷者上救護車", "officer-a": "制止打人者，帶上警車", "officer-b": "制止打人者，帶上警車",
     visitor: "滑手機，突然失控推人，被警察帶走", "patient-a": "候診看書", "patient-b": "候診滑手機", "patient-c": "候診，被推倒，包紮後上救護車", "patient-d": "量血壓，暈倒平躺，恢復，頭暈吃藥", "patient-e": "躺在病床上吊點滴",
   };
   const people = (Object.keys(tracks) as ClinicRole[]).map((r) => { const s = tracks[r].sample(0); return { kind: r, at: { name: r, at: [s.x, s.leg.surface, s.z], facing: s.h, pose: s.leg.pose === "sleep" ? "sleep" : s.leg.pose === "sit" ? "sit" : "stand", approach: [s.x, s.z] } as Anchor, does: DOES[r] }; });
@@ -193,7 +201,7 @@ export function* steps(o: PlaceOptions = {}): Generator<number, Place, void> {
 
   /** puts one person where the script has them at t */
   const act = (r: ClinicRole, t: number, dt: number, jump: boolean, S: ReturnType<typeof stretcherAt>) => {
-    const p = crowd[r]!, tr: Track = tracks[r], s = tr.sample(t), l = s.leg; let { x, y, z, h } = s;
+    const p = crowd[r]!, own = other[r], tr: Track = own?.track ?? tracks[r], since = own ? Math.max(0, clock - own.from) : t, s = tr.sample(own?.loop ? since % own.loop : since), l = s.leg; let { x, y, z, h } = s; if (own?.jump) { own.jump = false; jump = true; }
     if (l.ride) { const sn = Math.sin(S.turn), cs = Math.cos(S.turn); x = S.x + sn * 0.1; z = S.z + cs * 0.1; y = S.y - 0.3 * S.fold; h = S.turn; }
     if (l.push) { x = S.x + Math.sin(S.turn) * 1.3 * l.push; z = S.z + Math.cos(S.turn) * 1.3 * l.push; if (Math.abs(S.z - Z.laneA) < 0.4) x = Math.max(x, -0.2); h = S.turn + (l.push > 0 ? PI : 0); }
     const fresh = seen[r] !== l.i, was = p.root.visible, hard = jump || (!was && !l.hidden); p.root.visible = !l.hidden;
@@ -202,11 +210,17 @@ export function* steps(o: PlaceOptions = {}): Generator<number, Place, void> {
       seen[r] = l.i; const b = hard ? 0 : l.blend; if (p.pose !== l.pose || hard || (l.pose !== "stand" && !l.ride)) p.setPose(l.pose, { surface: l.surface, blend: b });
       p.setAction(l.action, { drink: "tea", at: l.hand ? new THREE.Vector3(...l.hand) : undefined }); p.setMood(l.mood); p.setExpression(l.face); p.setBandage(l.bandage); p.setWound(l.wound);
     }
+    const q = cues[r];
+    if (q) { cued[r] = true; if (q.h !== undefined && !s.moving) h = q.h; p.setAction(q.action !== undefined ? q.action : l.action, { drink: "tea", at: q.hand ?? null, targets: q.targets ?? null }); p.setMood(q.mood !== undefined ? q.mood : l.mood); p.setExpression(q.face !== undefined ? q.face : l.face); p.setLookAt(q.look ?? null); (p as PersonCharacter).setCarry?.(q.carry ?? null); }
+    else if (cued[r]) { cued[r] = false; p.setAction(l.action, { drink: "tea" }); p.setMood(l.mood); p.setExpression(l.face); p.setLookAt(null); (p as PersonCharacter).setCarry?.(null); }
     if (l.hidden) return; if (hard) p.snap(x, z, h);
     const speed = hard || !(s.moving || l.push) ? 0 : Math.min(3, Math.hypot(x - px, z - pz) / Math.max(dt, 1e-3)); p.update(dt, speed, h);
   };
+  // the two in the beds come first: somebody starts looking after them right away
   const waiting = Object.keys(tracks) as ClinicRole[];
   let making: Generator<void, ClinicPerson, void> | null = null;
+  /** Whoever is needed soonest; the one in the making is finished before. */
+  const first = (roles: readonly ClinicRole[]) => { const now = making ? waiting.splice(0, 1) : [], soon = roles.filter((r) => waiting.includes(r)); const rest = waiting.filter((r) => !soon.includes(r)); waiting.length = 0; waiting.push(...now, ...soon, ...rest); };
   const nextPerson = () => {
     const r = waiting[0]; if (!r) return false; making ??= personSteps(r); const q = making.next(); if (!q.done) return true;
     const p = q.value; making = null; waiting.shift(); p.root.visible = false; group.add(p.root); crowd[r] = p;
@@ -214,6 +228,7 @@ export function* steps(o: PlaceOptions = {}): Generator<number, Place, void> {
     if (r === "doctor") p.root.add(tray);
     act(r, 0, 1 / 60, true, stretcherAt(0)); return waiting.length > 0;
   };
+  first(["patient-e", "patient-b"]);
   if (o.crowd !== false) do yield tick(); while (nextPerson());
 
   /* ---- labels ---- */
@@ -232,7 +247,7 @@ export function* steps(o: PlaceOptions = {}): Generator<number, Place, void> {
   const over = (s: THREE.Sprite, r: ClinicRole, up = 0.32) => { const p = crowd[r]; if (!p) return; p.headTop(headPos); group.worldToLocal(headPos); s.position.set(headPos.x, headPos.y + up, headPos.z); };
 
   const update = (t: number, night: boolean) => {
-    const jump = last < 0 || t < last || t - last > 1, dt = jump ? 1 / 60 : t - last; last = t;
+    const jump = last < 0 || t < last || t - last > 1, dt = jump ? 1 / 60 : t - last; last = t; clock += dt;
     const S = stretcherAt(t), P = policeAt(t), A = ambulanceAt(t), N = incidentAt(t), Q = bloodPressureAt(t);
     /* vehicles */
     for (const [m, p, s] of [[ambM, amb, A], [carM, car, P]] as const) { m.visible = s.visible; if (!s.visible) continue; m.position.x = s.x; m.scale.setScalar(Math.max(0.001, s.scale)); p.userData.animate!(s.doors, t); (p.userData as any).setLights(t, s.siren); (p.userData as any).roll(-s.x); }
@@ -278,5 +293,5 @@ export function* steps(o: PlaceOptions = {}): Generator<number, Place, void> {
     { label: "洗手台", spot: "洗手", box: at("wash", 1.0), animate: wash.userData.animate, toast: (on) => (on ? "洗手中，搓一搓" : "洗好了，擦乾手") },
   ];
   void docDesk; yield tick(); update(0, false); last = -1;
-  return { group, size: PLACE_SIZE, obstacles, spots, people, update, interactives, pieces, crowd, guests, nextPerson, setTags: (on) => { tags.visible = on; } };
+  return { group, size: PLACE_SIZE, obstacles, spots, people, update, interactives, pieces, crowd, guests, nextPerson, setTags: (on) => { tags.visible = on; }, cues, stage, first };
 }

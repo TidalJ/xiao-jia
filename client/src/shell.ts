@@ -1,10 +1,9 @@
 import * as THREE from "three";
 import { buildCurtains, buildFrontDoor, buildGlassWall, buildInnerDoor, buildWindow, windowOpening } from "./parts/doors-windows";
-import type { CurtainColor } from "./parts/doors-windows/windows";
 import { C } from "./parts/shared/kit";
 import type { ColorName } from "./parts/shared/kit";
-import { HOME, HOME_ROOMS, roomAt, WALL_T, wallRects, WALLS } from "./plan";
-import type { Opening, Rect, RoomId, WallLine } from "./plan";
+import { HOME, HOME_ROOMS, roomAt, WALL_T, wallRects, WALLS, WINDOWS } from "./plan";
+import type { Opening, Rect, RoomId, WallLine, WindowPlan } from "./plan";
 import { buildFloors } from "./shellFloors";
 import { buildGarden, type TallPlant } from "./shellGarden";
 import { bakePiece, Parts, quarter, softBox, Soup } from "./shellMesh";
@@ -40,7 +39,7 @@ export interface ShellBuild {
   tall: TallPlant[];
   /** Every frame: doors open for whoever is near, walls between the camera and the target drop low. */
   update(dt: number, t: number, input: ShellInput): void;
-  /** Objects to raycast for taps; userData.door holds the opening id, userData.label the game label when it has one. */
+  /** Objects to raycast for taps; userData.door or userData.window holds the opening id, userData.label its name. */
   tapTargets: THREE.Object3D[];
   /** Floor to raycast for walking. */
   floors: THREE.Object3D[];
@@ -59,6 +58,11 @@ export interface ShellBuild {
   focusRoom(): RoomId | null;
   /** The entire house is on screen. */
   wholeView(): boolean;
+  /** Opens or shuts a door or window by hand (ids of OPENINGS). A door shuts again by itself some time after everybody has left it. */
+  setOpen(id: string, on: boolean): void;
+  isOpen(id: string): boolean;
+  /** Somebody (their position, the same vector as in `movers`) is on the way to this one to open or shut it by hand: it waits for the hand. */
+  aim(who: THREE.Vector3, id: string | null): void;
   /** For checks: every door leaf as a floor line, how far it is open, and whether it stands up. */
   leaves(): { door: string; open: number; line: Rect }[];
 }
@@ -77,17 +81,6 @@ const TINT: Record<RoomId, string> = {
 const OUTSIDE = "#fbf4e8";
 const CAP = "#fffaf1";
 const SKIRT = "#fffaf2";
-
-/** Windows with curtains on the outer walls that have room for them: wall id, middle along the wall, size. */
-interface WindowSpec { wall: string; at: number; w: number; h: number; y: number; curtain?: CurtainColor }
-const WINDOWS: WindowSpec[] = [
-  { wall: "west", at: 1.4, w: 1.1, h: 0.86, y: 0.98 },
-  { wall: "west", at: 7.4, w: 1.5, h: 0.72, y: 1.14 },
-  { wall: "north-east", at: 10.65, w: 2, h: 0.92, y: 1, curtain: "sky" },
-  { wall: "east", at: 3.35, w: 1.7, h: 0.95, y: 0.98, curtain: "blush" },
-  { wall: "east", at: 8.6, w: 1.3, h: 0.72, y: 1.14 },
-  { wall: "south", at: 0.7, w: 2.2, h: 0.9, y: 0.98 },
-];
 
 /** From a wall's own directions (u along it, v across, towards +z / -x) to the world. */
 const wallFrame = (axis: "x" | "z", u: number, at: number): THREE.Matrix4 =>
@@ -125,7 +118,24 @@ interface Door {
   /** Hinged: which side the leaf swings to (+1: towards +v). */
   side: 1 | -1;
   angle: number;
+  /** Opened by hand: stays open until it is shut, or nobody has been near for a while (seconds). */
+  held: number;
+  /** Shut by hand: stays shut although somebody stands in front of it. */
+  shut: boolean;
+  /** In a wall that has gone down the leaf stands up again for whoever puts a hand on it, 0..1. */
+  up: number;
 }
+/** A window with two leaves that turn outwards; the curtain in front of it moves in the wind. */
+interface Casement {
+  plan: WindowPlan;
+  panel: Panel;
+  leaves: { part: number; turn: number }[];
+  curtains: { part: number; turn: number }[];
+  want: boolean;
+  open: number;
+}
+/** Seconds a door opened by hand stays open with nobody near. */
+const HELD = 25;
 
 /* ---------------- walls ---------------- */
 
@@ -267,6 +277,7 @@ export function buildShell(): ShellBuild {
   const glass = new Soup();
   const panels: Panel[] = [];
   const doors: Door[] = [];
+  const casements: Casement[] = [];
   const hung: Hung[] = [];
   const bases: { obj: THREE.Object3D; panel: Panel }[] = [];
   const tapTargets: THREE.Object3D[] = [];
@@ -350,14 +361,41 @@ export function buildShell(): ShellBuild {
     }
   }
 
-  function addWindow(p: Panel, w: WindowSpec): void {
+  function addWindow(p: Panel, w: WindowPlan): void {
     const { line } = p;
     /* The piece's +z must look into the room. */
     const inward = -(line.outward ?? 1);
     const faceV = line.axis === "x" ? inward : -inward;
     const m = at(wallFrame(line.axis, w.at, line.at), 0, 0, 0, faceV > 0 ? 0 : Math.PI);
-    bakePiece(buildWindow({ w: w.w, h: w.h, y: w.y, t: WALL_T, sill: w.curtain ? "none" : "plant" }), m, solid, glass, p.part);
-    if (w.curtain) bakePiece(buildCurtains({ w: w.w, h: w.h, y: w.y, t: WALL_T, color: w.curtain, long: false, out: 0.13 }), m, solid, glass, p.part, { oneSided: true });
+    const piece = buildWindow({ w: w.w, h: w.h, y: w.y, t: WALL_T, sill: w.curtain ? "none" : "plant", leaves: !w.fixed });
+    const world = new THREE.Vector3();
+    /** A part that turns round the upright line at x, z of the window's own space. */
+    const pivot = (x: number, z: number) => { world.set(x, 0, z).applyMatrix4(m); return parts.add(world.x, 0, world.z); };
+    const c: Casement = { plan: w, panel: p, leaves: [], curtains: [], want: false, open: 0 };
+    bakePiece(piece, m, solid, glass, p.part, {
+      partOf: (name) => {
+        if (!name.startsWith("mv-win-")) return { part: p.part, m };
+        const leaf = piece.getObjectByName(name)!, part = pivot(leaf.position.x, leaf.position.z);
+        c.leaves.push({ part, turn: name.endsWith("left") ? 1 : -1 });
+        return { part, m };
+      },
+    });
+    if (w.curtain) {
+      const cloth = buildCurtains({ w: w.w, h: w.h, y: w.y, t: WALL_T, color: w.curtain, long: false, out: 0.13 });
+      const edge = w.w / 2 + 0.27, left = pivot(-edge, 0.21), right = pivot(edge, 0.21);
+      c.curtains.push({ part: left, turn: -1 }, { part: right, turn: 1 });
+      bakePiece(cloth, m, solid, glass, p.part, {
+        oneSided: true, sides: { left, right }, // rail and rings stay with the wall
+      });
+    }
+    if (w.fixed) return;
+    casements.push(c);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(w.w + 0.1, w.h + 0.1, 0.3), new THREE.MeshBasicMaterial({ visible: false }));
+    box.applyMatrix4(at(m, 0, w.y + w.h / 2, 0));
+    box.name = `tap-window-${w.id}`;
+    box.userData = { window: w.id, label: w.label };
+    group.add(box);
+    tapTargets.push(box);
   }
 
   function buildGlass(p: Panel, first: boolean, last: boolean): void {
@@ -388,7 +426,7 @@ export function buildShell(): ShellBuild {
     const m = wallFrame(line.axis, (op.from + op.to) / 2, line.at);
     const part = p.doorPart;
     const world = new THREE.Vector3();
-    const door: Door = { op, panel: p, leaves: [], open: 0, wantOpen: false, side: 1, angle: 0 };
+    const door: Door = { op, panel: p, leaves: [], open: 0, wantOpen: false, side: 1, angle: 0, held: 0, shut: false, up: 0 };
     const leafPart = (u: number) => {
       world.set(u, 0, 0).applyMatrix4(m);
       return parts.add(world.x, 0, world.z);
@@ -567,14 +605,25 @@ export function buildShell(): ShellBuild {
 
   const NEAR = 1.1;
   const FAR = 1.5;
+  /** Pushed open: the leaf starts to move when the hand reaches it, and is out of the way when they step through. */
+  const PUSH = 0.95;
+  const THROUGH = 0.4;
   const OPEN_ANGLE = (96 * Math.PI) / 180;
   const FLAT = (170 * Math.PI) / 180;
+  /** Who is about to use which door with their own hands. */
+  const aims = new Map<THREE.Vector3, string>();
   const updateDoor = (d: Door, dt: number, movers: readonly THREE.Vector3[]) => {
     const { op, panel } = d;
     const hinged = d.leaves[0]!.dir !== 0;
     let near = Infinity;
     let from = 0;
+    let used = false;
     for (const q of movers) {
+      if (aims.get(q) === op.id) {
+        const [u, v] = uv(panel.line, q.x, q.z);
+        used ||= Math.hypot(Math.max(op.from - u, 0, u - op.to), v) < PUSH + 0.3;
+        if (d.held <= 0) continue; // it waits for the hand
+      }
       const [u, v] = uv(panel.line, q.x, q.z);
       const du = Math.max(op.from - u, 0, u - op.to);
       const dist = Math.hypot(du, v);
@@ -584,8 +633,10 @@ export function buildShell(): ShellBuild {
     const w = op.to - op.from;
     const hinge = op.hinge === "to" ? op.to : op.from;
     const dir = op.hinge === "to" ? -1 : 1;
-    d.wantOpen = near < (was ? FAR : NEAR);
-    if (hinged && was && !d.wantOpen) {
+    if (d.held > 0) d.held = near < FAR + 0.7 ? HELD : d.held - dt;
+    if (d.shut && (near > FAR || Math.abs(near) < 0.28)) d.shut = false; // they have left it, or go through after all
+    d.wantOpen = !d.shut && (d.held > 0 || near < (was ? FAR : NEAR));
+    if (hinged && was && !d.wantOpen && !d.shut) {
       /* Don't pull the door shut through someone who still stands where it swings. */
       d.wantOpen = movers.some((q) => {
         const [u, v] = uv(panel.line, q.x, q.z);
@@ -602,7 +653,11 @@ export function buildShell(): ShellBuild {
       const bad = (side: 1 | -1) => (crowded(side) ? 2 : 0) + (sweepBlocked(d, side) ? 1 : 0);
       d.side = bad(away) <= bad((-away) as 1 | -1) ? away : ((-away) as 1 | -1);
     }
-    d.open = THREE.MathUtils.clamp(d.open + (d.wantOpen ? dt / 0.38 : -dt / 0.55), 0, 1);
+    /* The leaf follows the push: no wider open than they have come, unless it has to swing towards them. */
+    const towards = hinged && from * d.side > 0;
+    const most01 = d.held > 0 || towards || d.open > 0.98 ? 1 : THREE.MathUtils.clamp((PUSH - near) / (PUSH - THROUGH), 0, 1);
+    const goal = !d.wantOpen ? 0 : Math.max(most01, was && near > PUSH ? 1 : 0, Math.min(d.open, 1));
+    d.open = d.open < goal ? Math.min(goal, d.open + dt / 0.32) : Math.max(goal, d.open - dt / 0.6);
     const k = d.open * d.open * (3 - 2 * d.open);
     if (hinged) {
       /* Someone turning the corner behind the open door pushes it further, flat against the wall. */
@@ -616,13 +671,26 @@ export function buildShell(): ShellBuild {
       }
       d.angle += (most - d.angle) * Math.min(1, dt * 14);
     }
+    d.up = THREE.MathUtils.clamp(d.up + (used ? dt / 0.35 : -dt / 0.5), 0, 1);
     for (const leaf of d.leaves) {
       const o4 = parts.move[leaf.part]!;
-      const y = parts.move[panel.doorPart]!.y;
+      const y = parts.move[panel.doorPart]!.y * (1 - d.up * d.up * (3 - 2 * d.up));
       if (leaf.dir) o4.set(0, y, 0, -leaf.dir * d.side * k * d.angle);
       else if (panel.line.axis === "x") o4.set(leaf.slide * k, y, 0, 0);
       else o4.set(0, y, leaf.slide * k, 0);
     }
+  };
+
+  /* ---- windows ---- */
+  const WIDE = 1.15;
+  const updateCasement = (c: Casement, dt: number, t: number) => {
+    const y = parts.move[c.panel.part]!.y;
+    c.open = THREE.MathUtils.clamp(c.open + (c.want ? dt / 0.9 : -dt / 0.8), 0, 1);
+    const k = c.open * c.open * (3 - 2 * c.open);
+    // a breath of air: the leaves rock a little, the cloth lifts into the room
+    const air = c.open > 0 ? Math.sin(t * 1.3 + c.plan.at) : 0;
+    for (const q of c.leaves) parts.move[q.part]!.set(0, y, 0, q.turn * k * (WIDE + 0.03 * air));
+    for (const q of c.curtains) parts.move[q.part]!.set(0, y, 0, q.turn * k * (0.2 + 0.09 * air + 0.05 * Math.sin(t * 2.9 + q.turn)));
   };
 
   /* ------------------------------------------------------------------ */
@@ -658,6 +726,17 @@ export function buildShell(): ShellBuild {
       }
     },
     setObstacles(rects) { obstacles = rects; },
+    setOpen(id, on) {
+      const door = doors.find((d) => d.op.id === id);
+      if (door) { door.held = on ? HELD : 0; door.shut = !on; return; }
+      const c = casements.find((q) => q.plan.id === id);
+      if (c) c.want = on;
+    },
+    aim(who, id) { if (id) aims.set(who, id); else if (aims.size) aims.delete(who); },
+    isOpen: (id) => {
+      const door = doors.find((d) => d.op.id === id);
+      return door ? door.open > 0.5 : (casements.find((q) => q.plan.id === id)?.want ?? false);
+    },
     focusRoom: () => room,
     wholeView: () => overview,
     panels: () => panels.map((p) => ({ id: p.id, line: p.line.id, from: p.from, to: p.to, rooms: p.rooms, h: p.h, goal: p.goal })),
@@ -704,6 +783,7 @@ export function buildShell(): ShellBuild {
       }
       for (const { obj, panel } of bases) obj.position.y = Math.min(0, panel.h - HALF);
       for (const d of doors) updateDoor(d, dt, input.movers);
+      for (const c of casements) updateCasement(c, dt, t);
       garden.update(dt, t, camera, target);
       started = true;
     },

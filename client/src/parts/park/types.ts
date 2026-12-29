@@ -15,7 +15,8 @@ export interface Place {
   update?: (t: number, night: boolean) => void;
   /** spot name -> live seat. Copy its world position and rotation onto the character every frame while it uses that spot. */
   mounts: Mounts;
-  /** turn a ride on or off: "swing" | "slide" | "seesaw" | "film" (the film starts on). Rides ease in and out by themselves. */
+  /** turn a ride on or off: "swing-l" | "swing-r" (each seat by itself) | "seesaw" (level, ready to get on) | "rock" (it goes up and down) | "slide" | "film" (starts on).
+      They ease in and out by themselves. */
   setActive: (ride: string, on: boolean) => void;
 }
 /** Runs a stepwise builder to its end. */

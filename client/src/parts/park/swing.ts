@@ -150,6 +150,8 @@ export function awningLining(o: { w: number; half: number; arch: (z: number) => 
 
 const BEAM_Y = 2.12, PIVOT_Y = 1.985, SEAT_Y = 0.45, SEAT_X = 0.7, ROPE_X = 0.385, FRAME_X = 1.5;
 const CAN = { half: 0.47, top: 2.56, drop: 0.24, w: 3.42, n: 9 };
+/** How far it goes (radians): the back rail stays clear of the rider's back. */
+const HIGH = 0.44, PACE = 2.45;
 const arch = (z: number) => CAN.top - CAN.drop * Math.pow(Math.abs(z) / CAN.half, 1.9);
 /** A straight dowel, open where it ends inside something else. */
 const dowel = (len: number, rb: number, rt: number, seg = 8) => cyl(rt, rb, len, seg, true).clone().translate(0, len / 2, 0);
@@ -284,7 +286,7 @@ function vine(g: THREE.Group, s: number) {
   });
 }
 
-/** Two-seat garden swing. Both riders look +Z. animate(k, t): k is how high it goes, 0 hangs still. */
+/** Two-seat garden swing. Both riders look +Z. animate(k, t): k is how high it goes, 0 hangs still; userData.side = how much of it each seat takes. */
 export function buildSwing(): Piece { return atOnce(growSwing()); }
 /** The same in short steps. */
 export function* growSwing(): Generator<void, Piece> {
@@ -301,9 +303,10 @@ export function* growSwing(): Generator<void, Piece> {
   yield;
   mergeStatic(g);
   g.userData.mounts = mounts;
+  const side = (g.userData.side = [1, 1]) as number[];
   const seatAt = (s: number, name: string) => ({ name, at: [s * SEAT_X, SEAT_Y + 0.012, 0.01] as V3, facing: 0, pose: "sit" as const, approach: [s * SEAT_X, 1.8] as [number, number] });
   return piece("swing", g, { label: "鞦韆", footprint: [3.5, 3.0], height: 2.6, anchors: [seatAt(-1, "swing-l"), seatAt(1, "swing-r")] }, (k, t) => {
-    sides[0]!.rotation.x = -0.56 * k * Math.sin(t * 2.45);
-    sides[1]!.rotation.x = -0.56 * k * Math.sin(t * 2.45 - 0.85);
+    sides[0]!.rotation.x = -HIGH * k * side[0]! * Math.sin(t * PACE);
+    sides[1]!.rotation.x = -HIGH * k * side[1]! * Math.sin(t * PACE - 0.85);
   });
 }

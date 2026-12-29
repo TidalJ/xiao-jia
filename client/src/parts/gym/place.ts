@@ -21,8 +21,9 @@ export interface Place {
   update?: (t: number, night: boolean) => void;
 }
 export interface GymPlace extends Place {
-  /** Which step 小團 and 小鼠 are doing: their two machines start or stop, their dumbbells leave the rack. null = none. */
-  setStep(step: GymStep | null): void;
+  /** What runs and what is taken, changed by whoever leads the people: speed of the belts (1 = 2.1 units a second) and of the cranks by
+      their place in the row, the pairs of dumbbells that somebody has in the hands, the tap of the water station. */
+  now: { belt: [number, number, number, number]; crank: [number, number, number, number]; taken: Record<"小團" | "小鼠", boolean>; pour: number };
   /** Body targets of a spot or of a visitor ("visitor-0" …) at time t, in the space of its anchor. Bikes follow their own crank. */
   bodyAt(who: string, t: number, fit?: ArmFit): BodyTargets | null;
   /** the machine's own grips and pedals ("pt-hand-l" … as Object3D, they move with it); empty where there are none */
@@ -67,9 +68,9 @@ function* layout(): Generator<number, GymPlace> {
   };
   const spot = (name: string, a: Anchor, move: GymMove, motion: (t: number, fit?: ArmFit) => BodyTargets) => { spots[name] = { ...a, name }; moves[name] = move; motionOf.set(name, motion); };
   const visitor = (kind: string, a: Anchor, does: GymMove, motion: (t: number, fit?: ArmFit) => BodyTargets) => { const id = `visitor-${people.length}`; people.push({ kind, at: { ...a, name: id }, does }); moves[id] = does; motionOf.set(id, motion); };
+  const now: GymPlace["now"] = { belt: [1, 1, 0, 0], crank: [1, 0, 0, 1], taken: { "小團": false, "小鼠": false }, pour: 0 };
   /** machines that run smoothly up and down */
-  let step: GymStep | null = null;
-  const machine = (p: Piece, on: () => boolean) => { let k = on() ? 1 : 0, last = NaN; ticks.push((t) => { const dt = Number.isNaN(last) ? 0 : Math.min(0.1, Math.max(0, t - last)); last = t; k += Math.max(-dt * 1.4, Math.min(dt * 1.4, (on() ? 1 : 0) - k)); p.userData.animate?.(k, t); }); };
+  const machine = (p: Piece, goal: () => number) => { let k = goal(), last = NaN; ticks.push((t) => { const dt = Number.isNaN(last) ? 0 : Math.min(0.1, Math.max(0, t - last)); last = t; k += Math.max(-dt * 1.2, Math.min(dt * 1.2, goal() - k)); p.userData.animate?.(k, t); }); };
 
   /* ---- building ---- */
   group.add(buildFloor()); yield tick(); const walls = buildWalls(); group.add(walls); yield tick();
@@ -79,8 +80,8 @@ function* layout(): Generator<number, GymPlace> {
   /* ---- 跑步機: four treadmills, the runners look out of the glass on the left ---- */
   const west = -Math.PI / 2, tz = [-5.35, -3.8, -2.25, -0.7], tc: ColorName[] = ["apricot", "denim", "apricot", "denim"];
   const mills: Piece[] = []; for (const [i, z] of tz.entries()) { mills.push(add(buildTreadmill(tc[i]!), -5.25, z, west)); yield tick(); }
-  [0, 1].forEach((i) => { const ph = i * 2.1; machine(mills[i]!, () => true); visitor(i ? "member-f" : "member-m", world(mills[i]!), "run", (t) => run(t, ph)); });
-  ([["小鼠", 2], ["小團", 3]] as const).forEach(([who, i]) => { machine(mills[i]!, () => step === "跑步機"); spot(`跑步機-${who}`, world(mills[i]!), "run", (t) => run(t, i)); });
+  [0, 1].forEach((i) => { const ph = i * 2.1; machine(mills[i]!, () => now.belt[i]!); visitor(i ? "member-f" : "member-m", world(mills[i]!), "run", (t) => run(t, ph)); });
+  ([["小鼠", 2], ["小團", 3]] as const).forEach(([who, i]) => { machine(mills[i]!, () => now.belt[i]!); spot(`跑步機-${who}`, world(mills[i]!), "run", (t) => run(t, i)); });
 
   /* ---- 動感單車: four bikes side by side, turned towards the room ---- */
   const br = SPIN.ry, bc: ColorName[] = ["sage", "denim", "rose", "denim"];
@@ -91,8 +92,8 @@ function* layout(): Generator<number, GymPlace> {
   const saddle = (b: Piece): Anchor => { const a = world(b, 0, [0.72, -0.1]), o = seat(b), [x, z] = turn(o[0], o[2], b.rotation.y); return { ...a, at: [b.position.x + x, o[1], b.position.z + z] }; };
   bikes.forEach((b, i) => setBikeAngle(b, i * 1.8)); machines.set("visitor-2", bikes[0]!); machines.set("visitor-3", bikes[3]!); machines.set("動感單車-小團", bikes[1]!); machines.set("動感單車-小鼠", bikes[2]!);
   // visitors take the outer bikes, 小團 and 小鼠 ride next to each other in the middle
-  [0, 3].forEach((i) => { machine(bikes[i]!, () => true); visitor(i ? "member-m" : "member-f", saddle(bikes[i]!), "spin", ride(bikes[i]!)); });
-  ([["小團", 1], ["小鼠", 2]] as const).forEach(([who, i]) => { machine(bikes[i]!, () => step === "動感單車"); spot(`動感單車-${who}`, saddle(bikes[i]!), "spin", ride(bikes[i]!)); });
+  [0, 3].forEach((i) => { machine(bikes[i]!, () => now.crank[i]!); visitor(i ? "member-m" : "member-f", saddle(bikes[i]!), "spin", ride(bikes[i]!)); });
+  ([["小團", 1], ["小鼠", 2]] as const).forEach(([who, i]) => { machine(bikes[i]!, () => now.crank[i]!); spot(`動感單車-${who}`, saddle(bikes[i]!), "spin", ride(bikes[i]!)); });
 
   /* ---- 啞鈴區: rack at the mirror ---- */
   const mirror = buildMirror({ w: 6.4, h: 1.72, panes: 4, y: 0.24 }); mirror.piece.position.set(3.2, 0, -Z); group.add(mirror.piece);
@@ -100,7 +101,7 @@ function* layout(): Generator<number, GymPlace> {
   const benchA = add(buildBench("apricot"), 5.55, -4.0, -0.5), benchB = add(buildBench("denim"), 4.05, -3.45, -0.25); yield tick();
   takePair(rack, 4, true); // the visitor has them
   spot("啞鈴-小團", world(rack, 0), "curl", (t) => curl(t)); spot("啞鈴-小鼠", world(rack, 1), "curl", (t) => curl(t, 1.7));
-  ticks.push(() => { takePair(rack, 2, step === "啞鈴"); takePair(rack, 1, step === "啞鈴"); });
+  ticks.push(() => { takePair(rack, 3, now.taken["小團"]); takePair(rack, 1, now.taken["小鼠"]); });
   visitor("member-m", { name: "", at: [3.85, 0, -4.95], facing: 0.15, pose: "stand", approach: [3.2, -4.7] }, "curl", (t) => curl(t, 0.6));
 
   /* ---- 瑜伽區: four members, two free mats in front, the instructor facing them ---- */
@@ -112,7 +113,7 @@ function* layout(): Generator<number, GymPlace> {
   add(buildMatStand(), 6.0, 5.6); yield tick(); const box = add(buildSpeaker(), 0.98, 0.3, 0.55); ticks.push((t) => box.userData.animate?.(1, t)); add(buildYogaProps(), 1.35, 5.3, Math.PI / 2);
 
   /* ---- around: changing, water, towels, plants ---- */
-  yield tick(); add(buildLockers(), -2.55, -6.1); const water = add(buildWaterStation(), 0.02, -6.1); yield tick();
+  yield tick(); add(buildLockers(), -2.55, -6.1); const water = add(buildWaterStation(), 0.02, -6.1); machine(water, () => now.pour); yield tick();
   add(buildTowelShelf(), X - 0.28, -1.7, west); yield tick(); add(buildLobbyBench(), X - 0.3, -0.35, west); yield tick();
   add(buildPlantTall(), 6.15, -5.95); yield tick(); add(buildPlantLow(), -6.15, 0.75); yield tick(); add(buildPlantTall(), -2.5, 5.95); 
   yield tick(); const sign = buildWallSign(); sign.scale.setScalar(0.86); add(sign, -2.55, -Z, 0, 1.33); const clock = add(buildWallClock(), -1.0, -Z, 0, 1.5); ticks.push((t) => clock.userData.animate?.(1, t));
@@ -128,7 +129,7 @@ function* layout(): Generator<number, GymPlace> {
   yield tick(); group.updateMatrixWorld(true);
   for (const _ of mirror.fixedSteps([mirrorFloor(), rack, kettle, plates, benchA, benchB])) yield tick();
   mirror.setMode(mirrorModeForDevice());
-  for (const i of [0, 3]) rack.getObjectByName(`mv-pair-${i}`)!.name = `pair-${i}`; // these stay on the rack: merge them too
+  for (const i of [0, 2]) rack.getObjectByName(`mv-pair-${i}`)!.name = `pair-${i}`; // these stay on the rack: merge them too
   for (const _ of bake(group)) yield tick();
   const draw = [drawTogether(group, bikes), drawTogether(group, mills)]; ticks.push(() => { for (const f of draw) f(); });
   const place: GymPlace = {
@@ -137,7 +138,7 @@ function* layout(): Generator<number, GymPlace> {
       { label: "跑步機", toast: "跑步機跑起來，出汗燃脂", box: [-5.25, -3.0, 2.0, 5.6, 1.5] }, { label: "動感單車", toast: "動感單車踩起來，節奏感十足", box: [SPIN.x, SPIN.z, 3.8, 5.0, 1.4] },
       { label: "啞鈴區", toast: "舉啞鈴練肌肉，身形越來越 fit", box: [2.95, -4.8, 6.4, 3.0, 1.3] }, { label: "瑜伽區", toast: "瑜伽拉伸，呼吸放鬆", box: [3.5, 3.1, 5.6, 6.0, 1.2] },
     ],
-    setStep(s) { step = s; },
+    now,
     bodyAt(who, t, fit) { return motionOf.get(who)?.(t, fit) ?? null; },
     points(who) { const m = machines.get(who); if (!m) return {}; const f = (n: string) => m.getObjectByName(n); return { handL: f("pt-hand-l"), handR: f("pt-hand-r"), footL: f("pt-foot-l"), footR: f("pt-foot-r") }; },
     update(t, night) { for (const f of ticks) f(t, night); },

@@ -8,7 +8,7 @@ import { KEY_DIR, SKY } from "./stage";
 /* numbers in a list instead of being an object of its own.            */
 /* ------------------------------------------------------------------ */
 
-const MAX_PARTS = 80;
+const MAX_PARTS = 86;
 
 const VERT_HEAD = `
 attribute float aPart; attribute vec3 aSurf; varying vec3 vSurf;
@@ -129,7 +129,7 @@ export class Soup {
 
   /** Whole geometry; `shade` may change the colour per vertex (position in the geometry's own space, normal). */
   mesh(
-    g: THREE.BufferGeometry, m: THREE.Matrix4, part: number, colour: THREE.ColorRepresentation, f: Finish = {},
+    g: THREE.BufferGeometry, m: THREE.Matrix4, part: number | ((x: number) => number), colour: THREE.ColorRepresentation, f: Finish = {},
     o: { both?: boolean; shade?: (c: THREE.Color, x: number, y: number, z: number, ny: number) => void } = {},
   ): void {
     const p = g.getAttribute("position");
@@ -151,7 +151,7 @@ export class Soup {
         o.shade?.(this.tint, p.getX(i), p.getY(i), p.getZ(i), n.getY(i));
         this.col.push(this.tint.r, this.tint.g, this.tint.b, f.alpha ?? 1);
         this.surf.push(f.rough ?? 0.9, f.metal ?? 0, f.glow ?? 0);
-        this.part.push(part);
+        this.part.push(typeof part === "number" ? part : part(p.getX(i)));
       }
       const flip = mirrored !== (side < 0);
       for (let i = 0; i < index.length; i += 3) {
@@ -180,7 +180,8 @@ export class Soup {
  */
 export function bakePiece(
   piece: THREE.Object3D, m: THREE.Matrix4, solid: Soup, glass: Soup, part: number,
-  o: { partOf?: (name: string) => { part: number; m: THREE.Matrix4 } | null; /** Only the side that faces the room (cloth in front of a wall). */ oneSided?: boolean } = {},
+  o: { partOf?: (name: string) => { part: number; m: THREE.Matrix4 } | null; /** Only the side that faces the room (cloth in front of a wall). */ oneSided?: boolean;
+    /** The two halves of a curtain (x below and above 0) go to these parts. */ sides?: { left: number; right: number } } = {},
 ): void {
   piece.updateMatrixWorld(true);
   const inv = piece.matrixWorld.clone().invert();
@@ -203,7 +204,8 @@ export function bakePiece(
         });
       } else {
         if (mat.emissive && mat.emissiveIntensity > 0 && mat.emissive.getHex() !== 0) f.glow = 1;
-        solid.mesh(node.geometry, at, here.part, mat.color, f, { both: mat.side === THREE.DoubleSide && !o.oneSided });
+        const to = o.sides && mat.name === "curtain-cloth" ? (x: number) => (x < 0 ? o.sides!.left : o.sides!.right) : here.part;
+        solid.mesh(node.geometry, at, to, mat.color, f, { both: mat.side === THREE.DoubleSide && !o.oneSided });
       }
     }
     for (const c of node.children) walk(c, here);

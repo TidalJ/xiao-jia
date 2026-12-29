@@ -3,7 +3,8 @@
    - blood pressure, 48 s: normal reading, low reading (the patient faints, lies on the couch with legs up, recovers), high reading (dizzy, medicine, better)
    - incident, 100 s: a visitor loses his temper and pushes a patient; reception calls police and ambulance; the officers take him away,
      the nurse bandages the patient, the ambulance (always driving forwards) takes the patient to hospital; both come back as new visitors. */
-import type { Expression, PersonAction, PersonPose } from "../characters/types";
+import type * as THREE from "three";
+import type { Expression, Held, LimbTargets, PersonAction, PersonPose } from "../characters/types";
 import type { ClinicRole, Mood } from "./people";
 
 export type P2 = [number, number];
@@ -63,6 +64,9 @@ export class Track {
   }
 }
 
+/* ------------------------------------------------------------------ what somebody does because one of the two is with them just now; it lies over the script until it is taken away */
+export interface Cue { action?: PersonAction | null; mood?: Mood | null; face?: Expression | null; look?: THREE.Vector3 | null; hand?: THREE.Vector3 | null; carry?: Held | null; targets?: LimbTargets | null; h?: number }
+
 /* ------------------------------------------------------------------ vehicles and stretcher */
 /** the end of the road: vehicles grow out of nothing beyond the edge of the place, so that nothing pops */
 export const ROAD_END = 15.5;
@@ -98,7 +102,7 @@ const p = (s: Spot, dx = 0, dz = 0): P2 => [s.x + dx, s.z + dz];
 
 export function makeTracks(spot: Spots): Record<ClinicRole, Track> {
   const E = -PI / 2, W = PI / 2; // looking to -X, +X
-  const seatA = spot("waiting-4"), seatB = spot("waiting-3"), seatV = spot("waiting-1"), desk = spot("staff"), bedA = spot("bed-a-nurse"), lieA = spot("bed-a-lie");
+  const seatA = spot("waiting-4"), seatB = spot("waiting-3"), seatV = spot("waiting-1"), desk = spot("staff"), ward = spot("ward-desk"), lieA = spot("bed-a-lie");
   const doc = spot("doctor"), pat = spot("consult-patient"), lie = spot("couch-lie"), edge = spot("couch-sit");
   const I = (s: Step[]) => new Track(s, LOOP_INCIDENT), B = (s: Step[]) => new Track(s, LOOP_BP);
   return {
@@ -125,13 +129,15 @@ export function makeTracks(spot: Spots): Record<ClinicRole, Track> {
     ]),
     "patient-a": I([{ t: 0, at: p(seatA), h: W, pose: "sit", surface: seatA.y, action: "read" }, { t: 21, action: null, mood: "scared", face: "surprised" }, { t: 42, mood: null, face: null }, { t: 58, action: "read" }]),
     "patient-b": I([{ t: 0, at: p(seatB), h: W, pose: "sit", surface: seatB.y, action: "phone" }, { t: 21.2, action: null, mood: "scared", face: "surprised" }, { t: 42.5, mood: null, face: null }, { t: 61, action: "phone" }]),
+    /* she keeps the desk in the ward (the rounds at the beds are 小鼠's) and runs when somebody is hurt */
     nurse: I([
-      { t: 0, at: p(bedA), h: bedA.facing, mood: "treat" },
-      { t: 23, mood: null, path: [[-2.75, -2.3], [-3.1, 0.15], [-4.9, 0.15], [-8.6, 0.35], [-8.8, -0.6], [-9.3, -1.2], [-10.4, -1.15]] },
+      { t: 0, at: p(ward), h: ward.facing, pose: "sit", surface: ward.y, action: "type" },
+      { t: 21.6, action: null, face: "surprised" },
+      { t: 23, pose: "stand", surface: 0, face: null, path: [[-0.78, -1.22], [-2.6, -1.1], [-3.1, 0.15], [-4.9, 0.15], [-8.6, 0.35], [-8.8, -0.6], [-9.3, -1.2], [-10.4, -1.15]] },
       { t: 28.8, at: [-10.5, -1.1], h: 0.1, pose: "crouch", mood: "treat" },
       { t: 54.6, pose: "stand", mood: "grip" }, { t: 55.4, at: [-9.9, -0.38], blend: 1.3 },
       { t: 57.8, mood: null, path: [[-8.6, -0.5], [-7.25, 0.9], [-7.2, 2.5]] }, { t: 60.6, h: 0, mood: "wave" },
-      { t: 62.8, mood: null, path: [[-6.2, 0.2], [-3.2, 0.15], [-2.75, -2.3], p(bedA)] }, { t: 70, h: bedA.facing, mood: "treat" },
+      { t: 62.8, mood: null, path: [[-6.2, 0.2], [-3.2, 0.15], [-2.6, -1.1], [-0.78, -1.22], [ward.x - 0.62, ward.z - 0.1]] }, { t: 70.4, at: p(ward), h: ward.facing, pose: "sit", surface: ward.y }, { t: 71.4, action: "type" },
     ]),
     "patient-e": I([{ t: 0, at: p(lieA), h: 0, pose: "sleep", surface: lieA.y, face: "smile" }]),
     "officer-a": I([

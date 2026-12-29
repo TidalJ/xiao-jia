@@ -2,7 +2,7 @@
    All shapes are built here from a few small modelling helpers, no textures, no outside models. */
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { cyl, lathe, mat, mergeStatic, piece, put, sph, type ColorName, type Piece } from "../shared/kit";
+import { cyl, lathe, mat, mergeStatic, piece, put, rbox, sph, type ColorName, type Piece } from "../shared/kit";
 
 /* ------------------------------------------------ modelling helpers ------------------------------------------------ */
 type V = THREE.Vector3;
@@ -315,6 +315,19 @@ export function buildSideTable(): Piece {
   put(s, tube([v3(0.088, 0.054, -0.02), v3(-0.05, 0.016, -0.05)], 0.007, { seg: 5, round: false }), warm);
   mergeStatic(g);
   return piece("side-table", g, { footprint: [0.48, 0.48], height: 0.6, anchors: [] });
+}
+
+/* ---------------------------------------------------- beach bag ---------------------------------------------------- */
+/** The open bag beside a lounger: a book and a rolled towel stick out. */
+export function buildBeachBag(): Piece {
+  const g = new THREE.Group(), cloth = mat("cream", "fabric"), band = mat("apricot", "fabric"), oak = mat("oak", "satin");
+  put(g, rbox(0.36, 0.22, 0.18, 0.05), cloth, { at: [0, 0.11, 0] });
+  put(g, rbox(0.366, 0.06, 0.186, 0.028), band, { at: [0, 0.05, 0] });
+  for (const z of [-0.07, 0.07]) put(g, tube([v3(-0.09, 0.2, z), v3(-0.075, 0.31, z * 1.25), v3(0.075, 0.31, z * 1.25), v3(0.09, 0.2, z)], 0.01, { seg: 6 }), oak);
+  put(g, rbox(0.15, 0.2, 0.03, 0.006), mat("denim", "satin"), { at: [-0.05, 0.22, 0.01], rot: [0.1, 0, 0.12] });
+  put(g, cyl(0.045, 0.045, 0.2, 12), mat("sky", "fabric"), { at: [0.1, 0.2, 0], rot: [0, 0, -0.2] });
+  mergeStatic(g);
+  return piece("beach-bag", g, { footprint: [0.36, 0.2], height: 0.32, anchors: [] });
 }
 
 /* --------------------------------------------------- towel shelf -------------------------------------------------- */

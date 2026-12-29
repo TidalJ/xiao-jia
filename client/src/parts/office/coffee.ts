@@ -116,9 +116,9 @@ export function buildCoffeeMachine(): Piece {
   put(m, lathe([[0, YT + 0.126], [0.104, YT + 0.127], [0.11, YT + 0.132], [0.11, YT + 0.142], [0.1, YT + 0.15], [0, YT + 0.156]], 22), body, { at: [hx, 0, hz] });
   put(m, lathe([[0.012, YT + 0.153], [0.012, YT + 0.158], [0.02, YT + 0.166], [0.0175, YT + 0.177], [0, YT + 0.179]], 12), wood, { at: [hx, 0, hz] });
 
-  /* the cup that is being filled */
-  const CY = 0.104; cup(m, white, [gx, CY, GZ], 2.75);
-  const coffee = mover(m, "coffee", [gx, CY + 0.014, GZ]); put(coffee, lathe([[0.8, 0], [0, 0]], 20), mat("soil", "satin"), { shadow: false }); put(coffee, lathe([[0.98, 0.0007], [0.74, 0.0007]], 20), wood, { shadow: false });
+  /* the cup that is being filled; whoever takes it away hides it (mv-cup) */
+  const CY = 0.104, tray = mover(m, "cup", [gx, CY, GZ]); cup(tray, white, [0, 0, 0], 2.75);
+  const coffee = mover(tray, "coffee", [0, 0.014, 0]); put(coffee, lathe([[0.8, 0], [0, 0]], 20), mat("soil", "satin"), { shadow: false }); put(coffee, lathe([[0.98, 0.0007], [0.74, 0.0007]], 20), wood, { shadow: false });
   const glow = sheet(m, 0.4, 0.2, 128, (c, w, h) => { const q = c.createRadialGradient(w / 2, h * 0.2, 0, w / 2, h * 0.2, w * 0.5); q.addColorStop(0, css("glowWarm")); q.addColorStop(0.35, css("glowWarm") + "99"); q.addColorStop(1, css("glowWarm") + "00"); c.fillStyle = q; c.fillRect(0, 0, w, h); }, true, [gx, 0.195, ZC + 0.003]);
   const glowMat = glow.mesh.material as THREE.MeshBasicMaterial; glowMat.setValues({ transparent: true, depthWrite: false, opacity: 0 });
 
@@ -149,7 +149,7 @@ export function buildCoffeeMachine(): Piece {
     sink = near(sink, progress > 0 ? ease(Math.min(1, progress / 0.25)) : 0, 6); beans.scale.y = 1 - sink * 0.16 + Math.sin(t * 60) * 0.008 * shake; beans.rotation.y = Math.sin(t * 53) * 0.012 * shake;
     knob.rotation.z = -ease(k) * 1.1 + Math.sin(t * 46) * 0.02 * shake;
     level = near(level, clamp((progress - 0.2) / 0.8, 0, 1), progress > 0 ? 12 : 3);
-    const h = 0.014 + level * 0.05, r = INNER(h) - 0.0005; coffee.visible = level > 0.015; coffee.position.y = CY + h; coffee.scale.set(r, 1, r);
+    const h = 0.014 + level * 0.05, r = INNER(h) - 0.0005; coffee.visible = level > 0.015; coffee.position.y = h; coffee.scale.set(r, 1, r);
     streams.forEach((s, i) => s.update(pouring ? clamp((progress - 0.2 - i * 0.012) * 14, 0, 1) : 0, t + i));
     press = near(press, pouring ? 0.7 + Math.sin(t * 5.3) * 0.012 : grinding ? 0.12 : 0, pouring ? 2.6 : 3.2); needle.rotation.z = (0.72 - press * 1.44) * Math.PI;
     lamp.emissiveIntensity = k * (progress < 1 ? 1 + Math.sin(t * 4) * 0.25 : 0.7); glowMat.opacity = k * 0.75;

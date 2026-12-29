@@ -11,6 +11,7 @@
    - jumpTo moves root itself; pass the same heading to update() afterwards, or the cat turns back. */
 import * as THREE from "three";
 import { blend, cut, egg, join, limb, mesh, mirror, ramp, strand, type Part, type Sdf, type Skin, type V3 } from "./sdf";
+import { furry, type Furry } from "./near";
 import type { CatAction, CatCharacter, CatPose } from "./types";
 
 /* ---- colours ---- */
@@ -262,11 +263,18 @@ export function buildLibie(o: { lite?: boolean } = {}): CatCharacter {
   let nextBlink = 2, blink = 0, nextEar = 3, earK = 0, earS = 1, wander = 0, wanderGoal = 0, nextLook = 2, tilt = 0, lkx = 0, lky = 0;
   let jump: { a: THREE.Vector3; b: THREE.Vector3; h: number; k: number; yaw: number; up: number; fly: number; land: number } | null = null;
 
+  // the hand on her fur: how strongly she feels it, where along her body, from which side; flopped over; a stretch when it is over
+  let felt = 0, feltU = 0.4, feltSide = 1, sideNow = 1, flop = 0, after = -1; const tops = [V(), V(), V(), V()];
   const start = (p: CatPose, s: number) => { if (p === shown && bk >= 1) return; Object.assign(from, cur); shown = p; bk = s <= 0 ? 1 : 0; bl = Math.max(0.01, s); };
   const mix = (k: K, v: number, w: number) => { F[k] += (v - F[k]) * w; };
   const lay = (x: Partial<P>, w: number) => { for (const k in x) mix(k as K, x[k as K]!, w); };
 
   /* ---- what each action adds on top of the pose ---- */
+  /** rolls from her side towards her back, paws curled in the air */
+  function belly(w: number, T: number) {
+    F.hrz += Math.sign(F.hrz || 1) * 0.32 * w; F.drz += Math.sin(T * 1.6) * 0.2 * w; F.drx -= 0.18 * w; const a = Math.max(0, Math.sin(T * 2.7)), b = Math.max(0, -Math.sin(T * 2.7));
+    F.aLy += (0.05 + 0.03 * a) * w; F.aRy += (0.05 + 0.03 * b) * w; F.aLp += 0.5 * w; F.aRp += 0.5 * w; F.bLy += 0.03 * w; F.bRy += 0.035 * w; F.tw += Math.sin(T * 1.9) * 0.2 * w;
+  }
   function overlay(a: CatAction, w: number, T: number) {
     const bowl = Math.sin(T * 7.5), slow = Math.sin(T * 2.1);
     if (a === "eat") {
@@ -275,12 +283,13 @@ export function buildLibie(o: { lite?: boolean } = {}): CatCharacter {
       lay({ ...POSES.stand, hy: 0.245, hrx: 0.2, srx: 0.08, crx: 0.12, nrx: 0.92 - up * 0.5, drx: 0.86 - up * 0.76 + bowl * 0.05 * (1 - up), aLx: 0.068, aRx: -0.068, aLz: 0.12, aRz: 0.12, tu: -0.1, tc: 0.1, eye: 0.62 + up * 0.38, joy: 0.8, tw: Math.sin(T * 1.6) * 0.1 }, w);
       F.nrx += (1 - up) * bowl * 0.03 * w;
     } else if (a === "pet") {
-      // pushes the crown up into the hand, leans, eyes shut
-      const push = 0.5 + 0.5 * Math.sin(T * 2.3);
-      F.hy += 0.008 * push * w; F.crx -= 0.1 * push * w; F.nrx -= (0.12 + 0.2 * push) * w; F.drx -= (0.16 + 0.24 * push) * w; F.drz += Math.sin(T * 1.15) * 0.3 * w; F.dry += Math.sin(T * 1.15 + 0.6) * 0.18 * w;
-      F.hrz += Math.sin(T * 1.15) * 0.06 * w; mix("eye", 0, w); mix("joy", 1, w); if (shown === "stand") { mix("tu", 1.0, w); mix("tc", 0.2 + push * 0.08, w); }
+      // pushes the crown up into the hand, leans over to whoever strokes her, eyes shut; the rump comes up under the end of a stroke
+      const push = 0.5 + 0.5 * Math.sin(T * 2.3), head = felt * ease((-0.15 - feltU) / 0.3), rump = felt * ease((feltU - 0.45) / 0.45), L = sideNow * felt, up = shown === "stand" || shown === "sit" ? 1 : 0.35;
+      F.hy += (0.008 * push + 0.022 * rump * up) * w; F.hrx += 0.13 * rump * up * w; F.crx -= 0.1 * push * w; F.nrx -= (0.1 + 0.16 * push + 0.14 * head) * w; F.drx -= (0.12 + 0.2 * push + 0.2 * head) * w;
+      F.drz += (Math.sin(T * 1.15) * 0.2 - L * (0.2 + 0.18 * head)) * w; F.dry += (Math.sin(T * 1.15 + 0.6) * 0.14 + L * 0.3) * w; F.hrz += (Math.sin(T * 1.15) * 0.05 - L * 0.07) * w; F.hx += L * 0.02 * w;
+      mix("eye", 0, w); mix("joy", 1, w); if (shown === "stand") { mix("tu", 1.0 + 0.35 * rump, w); mix("tc", 0.2 + push * 0.08, w); } else if (shown === "side") belly(w * (0.55 + 0.45 * Math.sin(T * 0.9)), T); else F.tw += Math.sin(T * 1.7) * 0.18 * w;
     } else if (a === "brush") {
-      const s = Math.sin(T * 2.2);
+      const s = Math.sin(T * 2.2), rump = felt * ease((feltU - 0.45) / 0.45); if (shown === "stand") { F.hy += 0.018 * rump * w; F.hrx += 0.1 * rump * w; mix("tu", 0.9 + 0.35 * rump, w * 0.8); } F.hrz -= sideNow * felt * 0.05 * w;
       F.srx += s * 0.03 * w; F.drx -= (0.12 + 0.06 * s) * w; F.drz += Math.sin(T * 1.1) * 0.12 * w; mix("eye", 0.08, w); mix("joy", 1, w); F.tw += Math.sin(T * 2.2) * 0.12 * w;
       const kn = Math.max(0, Math.sin(T * 3.1)), kn2 = Math.max(0, -Math.sin(T * 3.1)); // kneading paws
       if (shown === "side") { F.aLx += kn * 0.03 * w; F.aRx += kn2 * 0.03 * w; } else { F.aLy += kn * 0.018 * w; F.aRy += kn2 * 0.018 * w; }
@@ -395,6 +404,8 @@ export function buildLibie(o: { lite?: boolean } = {}): CatCharacter {
     // positions for the tag and the hand
     headLocal.set(0, AT.neck[1] - AT.chest[1], AT.neck[2] - AT.chest[2]).applyQuaternion(qc).add(pc).add(v1.copy(off("neck", "head")).applyQuaternion(qn));
     headUp.set(0, 1, 0).applyQuaternion(qd);
+    // where a stroking hand lies: crown, neck, middle, rump (always the side that is up)
+    tops[0]!.copy(headLocal).addScaledVector(headUp, 0.08); tops[0]!.y += 0.045; tops[1]!.copy(pc); tops[1]!.y += 0.112; tops[2]!.copy(ps); tops[2]!.y += 0.117; tops[3]!.set(0, 0, -0.03).applyQuaternion(qh).add(ph); tops[3]!.y += 0.11;
     pick.position.set((ph.x + headLocal.x) / 2, (ph.y + headLocal.y) / 2, (ph.z + headLocal.z) / 2);
     nameTag.position.set(headLocal.x, headLocal.y + 0.26, headLocal.z);
   }
@@ -403,7 +414,8 @@ export function buildLibie(o: { lite?: boolean } = {}): CatCharacter {
     kind: "libie", root, pickTargets: [pick], nameTag,
     get pose() { return pose; }, get action() { return act; }, get busy() { return jump !== null; },
     setPose(p, s = 0.55) { pose = p; start(p, s); },
-    setAction(a, q) { hasAt = !!q?.at; if (q?.at) actAt.copy(q.at); if (a === act) return; act = a; actT = 0; if (a) wt.set(a, wt.get(a) ?? 0); },
+    setAction(a, q) { hasAt = !!q?.at; if (q?.at) actAt.copy(q.at); if (a === act) return;
+      if ((act === "pet" || act === "brush") && actT > 3 && (a === null || a === "come") && pose !== "curl" && pose !== "side") after = 0; flop = 0; act = a; actT = 0; if (a) wt.set(a, wt.get(a) ?? 0); },
     setLookAt(p) { hasLook = !!p; if (p) lookAt.copy(p); },
     hop() { if (!jump && hopK <= 0) hopK = 1; },
     jumpTo(p, heading) {
@@ -411,7 +423,7 @@ export function buildLibie(o: { lite?: boolean } = {}): CatCharacter {
       jump = { a, b, h: Math.max(0.16, Math.max(0, b.y - a.y) * 0.35 + d * 0.16), k: 0, yaw: heading ?? (d > 0.05 ? Math.atan2(b.x - a.x, b.z - a.z) : yaw), up: 0.32, fly: 0.34 + Math.min(0.3, d * 0.14 + Math.abs(b.y - a.y) * 0.12), land: 0.34 };
       start("stand", 0.18);
     },
-    snap(x, y, z, heading) { root.position.set(x, y, z); yaw = heading; root.rotation.y = heading; jump = null; go = 0; spd = 0; yawV = 0; bk = 1; shown = pose; Object.assign(cur, POSES[pose]); for (const k of [...wt.keys()]) wt.set(k, k === act ? 1 : 0); hopK = 0; cat.update(0, 0, heading); },
+    snap(x, y, z, heading) { root.position.set(x, y, z); yaw = heading; root.rotation.y = heading; jump = null; go = 0; spd = 0; yawV = 0; bk = 1; flop = 0; after = -1; felt = 0; shown = pose; Object.assign(cur, POSES[pose]); for (const k of [...wt.keys()]) wt.set(k, k === act ? 1 : 0); hopK = 0; cat.update(0, 0, heading); },
     update(dt, speed, heading) {
       dt = Math.min(dt, 0.1); t += dt; actT += dt;
       let lift = 0, crouchK = 0, air = 0, airP = 0;
@@ -424,9 +436,13 @@ export function buildLibie(o: { lite?: boolean } = {}): CatCharacter {
       /* turning */
       const want = wrap(heading - yaw), rate = speed > 0.05 || jump ? 9 : 5.2, v = Math.max(-rate, Math.min(rate, want * 8));
       yawV = damp(yawV, v, 14, dt); if (Math.abs(yawV * dt) > Math.abs(want)) yawV = dt > 0 ? want / dt : 0; yaw = wrap(yaw + yawV * dt); root.rotation.y = yaw;
+      /* stroked: after a while she lets herself fall on her side, later she gets up again */
+      felt = damp(felt, 0, 2.5, dt); sideNow = damp(sideNow, feltSide, 4, dt);
+      if ((act === "pet" || act === "brush") && !jump && speed <= 0.04 && root.position.y < 0.75 && felt > 0.2) { const c = actT % 17; flop = c > 7 && c < 14.5 && (pose === "stand" || pose === "sit" || pose === "loaf") ? 1 : 0; } else if (act !== "pet" && act !== "brush") flop = 0;
+      if (after >= 0) { after += dt; if (after > 3.1 || speed > 0.04 || jump || act) after = -1; }
       /* pose blend */
       const moving = speed > 0.04 || (Math.abs(want) > 0.12 && shown === "stand" && !jump);
-      const goal: CatPose = jump || speed > 0.04 || Math.abs(want) > 0.6 ? "stand" : pose; if (goal !== shown) start(goal, goal === "stand" ? 0.28 : 0.55);
+      const goal: CatPose = jump || speed > 0.04 || Math.abs(want) > 0.6 ? "stand" : flop ? "side" : after >= 0 ? "stand" : pose; if (goal !== shown) start(goal, goal === "stand" ? (shown === "side" ? 0.6 : 0.28) : flop ? 0.8 : 0.55);
       bk = Math.min(1, bk + dt / bl);
       const k = ease(bk), to = POSES[shown], swap = bump(bk);
       for (const q of KEYS) F[q] = from[q] + (to[q] - from[q]) * k;
@@ -460,6 +476,7 @@ export function buildLibie(o: { lite?: boolean } = {}): CatCharacter {
       }
       /* actions fade in and out over each other */
       for (const [a, w0] of wt) { const g = a === act && !jump ? 1 : 0, w = damp(w0, g, g ? 7 : 9, dt); if (w < 0.004 && !g) wt.delete(a); else { wt.set(a, w); if (w > 0.003) overlay(a, ease(w) * (a !== "come" && a !== "tunnel" ? 1 - go * 0.9 : 1), actT); } }
+      if (after >= 0 && !act) overlay("stretch", ease(after / 0.35) * (1 - ease((after - 2.6) / 0.5)) * (1 - go), after * 1.02);
       /* alive while doing nothing */
       const calm = shown === "curl" ? 0 : 1 - Math.min(1, [...wt.values()].reduce((s, x) => Math.max(s, x), 0));
       if (t > nextLook) { nextLook = t + 2.2 + Math.random() * 4; wanderGoal = Math.random() < 0.35 ? 0 : (Math.random() - 0.5) * 1.1; }
@@ -487,8 +504,14 @@ export function buildLibie(o: { lite?: boolean } = {}): CatCharacter {
     },
     headTop(q) { root.updateWorldMatrix(true, false); return q.copy(headLocal).addScaledVector(headUp, 0.155).applyMatrix4(root.matrixWorld); },
     petPoint(q, where = "head") { root.updateWorldMatrix(true, false); if (where === "head") q.copy(headLocal).addScaledVector(headUp, 0.112); else q.set(0, 0.112, 0).applyQuaternion(qs).add(ps); return q.applyMatrix4(root.matrixWorld); },
-    dispose() { geo.dispose(); for (const q of mats) q.dispose(); face.traverse((q) => (q as THREE.Mesh).geometry?.dispose()); pick.geometry.dispose(); nameTag.material.map?.dispose(); nameTag.material.dispose(); skel.dispose(); root.removeFromParent(); },
+    dispose() { furry.delete(fur3); geo.dispose(); for (const q of mats) q.dispose(); face.traverse((q) => (q as THREE.Mesh).geometry?.dispose()); pick.geometry.dispose(); nameTag.material.map?.dispose(); nameTag.material.dispose(); skel.dispose(); root.removeFromParent(); },
   };
+  const fur3: Furry = {
+    root,
+    along(u, out) { root.updateWorldMatrix(true, false); if (u < 0) out.lerpVectors(tops[1]!, tops[0]!, Math.min(1, -u / 0.6)); else if (u < 0.5) out.lerpVectors(tops[1]!, tops[2]!, u * 2); else out.lerpVectors(tops[2]!, tops[3]!, Math.min(1.15, u * 2 - 1)); return out.applyMatrix4(root.matrixWorld); },
+    touch(u, from) { felt = Math.min(1, felt + 0.12); feltU = u; v4.copy(from); root.worldToLocal(v4); feltSide = v4.x >= 0 ? 1 : -1; },
+  };
+  furry.add(fur3);
   cat.snap(0, 0, 0, 0);
   return cat;
 }

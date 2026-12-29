@@ -661,14 +661,18 @@ const PILES: number[][] = [
 const TAKEN: [number, number][] = [[3, 13], [8, 24], [13, 8]];
 const xyz = (v: THREE.Vector3): V3 => [+v.x.toFixed(4), +v.y.toFixed(4), +v.z.toFixed(4)];
 /** `at` in the stand's own space, `rot` = Euler XYZ, `scale` as in the pile. */
-export const producePicks: { good: string; at: V3; rot: V3; scale: number }[] = TAKEN.map(([i, n]) => {
+const lies = (i: number, n: number): Lying => {
   const b = BINS[i]!, [y, z] = STEPS[b.step]!, P = PILES[i]!, k = n * 7;
   const tilt = new THREE.Matrix4().makeRotationX(TILT).setPosition(b.x, y, z), turn = new THREE.Matrix4().makeRotationY(b.turn).setPosition(0, 0, -0.002 - Math.abs(b.turn) * b.w * 0.5);
   const trio = b.good === "mushroom"; // three in one hand: they lie flat across the neighbours
   const own = new THREE.Matrix4().makeRotationFromEuler(trio ? new THREE.Euler(0, 0.3, 0) : new THREE.Euler(P[k + 4]!, P[k + 3]!, P[k + 5]!, "YXZ")).setPosition(P[k]!, P[k + 1]! + (trio ? 0.03 : 0), P[k + 2]!);
   const m = tilt.multiply(turn).multiply(own), e = new THREE.Euler().setFromRotationMatrix(m);
   return { good: b.good, at: xyz(new THREE.Vector3().setFromMatrixPosition(m)), rot: [e.x, e.y, e.z], scale: trio ? 0.95 : P[k + 6]! };
-});
+};
+interface Lying { good: string; at: V3; rot: V3; scale: number }
+export const producePicks: Lying[] = TAKEN.map(([i, n]) => lies(i, n));
+/** On top of the front bins: a second one lies over the same one of the pile, so the pile looks the same after it was taken. */
+export const produceTop: Lying[] = ([[4, 13], [1, 13], [2, 8]] as const).map(([i, n]) => { const p = lies(i, n); return { ...p, at: [p.at[0], p.at[1] + 0.004, p.at[2]], scale: p.scale * 1.015 }; });
 
 function awning(g: THREE.Group, n: number) {
   const w = (W - 0.06) / n;

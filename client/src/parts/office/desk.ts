@@ -393,7 +393,9 @@ export function buildTuanDesk(): Piece {
   // desk mat with keyboard and mouse
   put(g, flat(0.84, 0.29, 0.006, 0.035, 0.0025, { n: 4, edgeSeg: 1, back: false }), mat("sage", "fabric"), { at: [0.05, T + 0.003, 0.165] });
   const tap = keyboard(g, [-0.05, T + 0.006, 0.205], ROWS5, 0.0345, 0.032, dark, light, [[warm, ["0-0", "2-9"]], [yellow, ["3-0", "4-3"]], [rose, ["0-11", "4-6"]]]);
-  mouse(g, [0.31, T + 0.006, 0.21], -0.12, light, dark); mug(g, [0.585, T, 0.13], 0.35, rose, dark);
+  mouse(g, [0.31, T + 0.006, 0.21], -0.12, light, dark); mug(mover(g, "mug", [0.53, T, 0.31]), [0, 0, 0], 0.35, rose, dark);
+  // the coffee somebody brings; it stands here only after that
+  const gift = mover(g, "gift", [0.42, T, 0.24]); gift.visible = false; mug(gift, [0, 0, 0], 0.2, light, dark);
   // headphones on an oak stand
   const hs = group(g, [-0.74, T, 0.2], 0.35); put(hs, lathe([[0, 0.001], [0.056, 0], [0.06, 0.006], [0.056, 0.016], [0, 0.017]], 16), wood); put(hs, cyl(0.0095, 0.012, 0.19, 10), wood, { at: [0, 0.108, 0] }); put(hs, plate(0.075, 0.03, 0.036, 0.014, 0.008, { n: 3, edgeSeg: 1 }), wood, { at: [0, 0.203, 0] });
   headphones(group(hs, [0, 0.125, 0]), warm, light, dark, 0.094);

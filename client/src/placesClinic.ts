@@ -5,7 +5,8 @@ import { DOORS, ENTRANCE } from "./parts/clinic/plan";
 import { cc0Names, registerCc0 } from "./parts/shared/cc0";
 import { mat, put, rbox, type ColorName } from "./parts/shared/kit";
 import { buildSucculentTrio } from "./parts/plants-decor/plants";
-import { visitors, type Extra, type RawPlace } from "./placesTypes";
+import { clinicActs } from "./placesClinicActs";
+import { visitors, type Extra, type RawPlace, type RoundsView } from "./placesTypes";
 
 /* ------------------------------------------------------------------ */
 /* The clinic: the finished place brings its own staff, patients and   */
@@ -43,7 +44,13 @@ export function buildClinicPlace(): ClinicRaw {
   const clinic = buildClinic({ crowd: false });
   fillIn(clinic);
   return {
-    clinic, group: clinic.group, size: clinic.size, obstacles: clinic.obstacles, spots: clinic.spots, people: [],
+    clinic, group: clinic.group, size: clinic.size, spots: clinic.spots,
+    // the herb cabinet and its counter, as solid as everything else
+    obstacles: [...clinic.obstacles, [10.35, -0.6, 0.52, 2.5], [11.46, -0.6, 0.44, 3.2]],
+    people: [
+      { kind: "doctor", does: "中醫把脈", at: { name: "chen", at: [10.93, 0, 0.5], facing: -Math.PI / 2, pose: "stand", approach: [10.93, 0.5] } },
+      { kind: "doctor", does: "抓藥稱藥包藥", at: { name: "ching", at: [10.93, 0, -1.12], facing: -Math.PI / 2, pose: "stand", approach: [10.93, -1.12] } },
+    ],
     update: clinic.update,
   };
 }
@@ -58,6 +65,7 @@ const STEP: Record<string, string> = {
 
 export function clinicLife(raw: ClinicRaw, ox: number, oz: number): Extra {
   const p = raw.clinic;
+  const acts = clinicActs(raw, ox, oz);
   const near = visitors.map(() => new THREE.Vector3(0, 0, 99));
   p.guests.push(...near);
   const bedB = p.pieces["bed-b"]!.userData as { setOccupied?: (on: boolean) => void };
@@ -74,14 +82,20 @@ export function clinicLife(raw: ClinicRaw, ox: number, oz: number): Extra {
   let from = 0;
   let last = -10;
   const examined = () => step === "consult" || step === "bp";
+  let rounds: RoundsView | null = null;
+  /** The tap runs only while the hand is on it. */
+  const HANDS: Record<string, readonly string[]> = { water: ["water", "water-2"], wash: ["wash"] };
   const doors = [[ENTRANCE[0], ENTRANCE[1]], ...DOORS.map((d) => [(d.p[0] + d.q[0]) / 2, (d.p[1] + d.q[1]) / 2])] as [number, number][];
   return {
+    scripts: acts.scripts,
+    meet(r) { rounds = r; acts.meet(r); },
+    cast: acts.cast,
     begin(next) {
+      acts.begin(next);
       const was = examined();
       step = next;
       if (was !== examined()) from = last;
       for (const u of used) u.on = false;
-      bedB.setOccupied?.(step === "bed");
     },
     update(t, night) {
       if (t - last > 1 || t < last) from = t;
@@ -89,17 +103,18 @@ export function clinicLife(raw: ClinicRaw, ox: number, oz: number): Extra {
       last = t;
       for (const [i, v] of visitors.entries()) near[i]!.set(v.x - ox, 0, v.z - oz);
       const s = t - from;
+      acts.react(t);
+      if (blanket && blanket.visible !== acts.covered()) bedB.setOccupied?.(!blanket.visible);
       p.update(examined() ? s % CALM : s, night);
-      // one waiting chair and, while one of the two is examined, the patient's chair are theirs
-      const { "patient-b": waiting, "patient-d": patient } = p.crowd;
-      if (waiting) waiting.root.visible = false;
+      // while one of the two is examined, the patient's chair is theirs
+      const { "patient-d": patient } = p.crowd;
       p.setTags(step !== "consult");
       if (examined()) {
         if (patient) patient.root.visible = false;
         if (tube) tube.visible = false;
       }
       for (const u of used) {
-        const goal = u.on || (step && u.step === step) ? 1 : 0;
+        const goal = u.on || HANDS[u.step ?? ""]?.some((id) => rounds?.by(id)) ? 1 : 0;
         if (u.k === goal && !goal) continue;
         u.k += Math.max(-dt * 1.5, Math.min(dt * 1.5, goal - u.k));
         u.q.animate!(u.k, t);

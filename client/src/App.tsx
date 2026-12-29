@@ -7,21 +7,24 @@ import {
   House3D, INSPECT_MODE, OUTFITS, TV_CHANNELS, weightOf,
   type DrinkKind, type Focus3D, type HomeViewControls, type OutfitId, type PcMode, type VacuumRoom, type VacuumState,
 } from "./House3D";
-import { HOME_ROOMS, ROOM_LABEL, fromOldPlan, roomAt, roomBox, toOldPlan, type Point, type RoomId } from "./plan";
+import { HOME_ROOMS, ROOM_LABEL, roomAt, roomBox, toOldPlan, type Point, type RoomId } from "./plan";
 import {
-  ACTIVITIES, COOK_STEPS, CUP_MARKS, CUP_PARTS, DISHES, GROOM_STEPS, GYM_STEPS, MARKET_HOME, MARKET_STEPS, NAME, OUTINGS, SHOWER_LABEL, SOLO,
+  COOK_STEPS, CUP_MARKS, CUP_PARTS, DISHES, GROOM_STEPS, GYM_STEPS, MARKET_HOME, MARKET_STEPS, NAME, OUTINGS, SHOWER_LABEL, SOLO,
   TOILET_STEPS, activityOf, other, roomOfSpot, sceneFor,
   type ActivityId, type CupPart, type Dish, type Doing, type FitnessMode, type Resolved, type Situation, type SoloId,
 } from "./scenes";
-import type { DrinkVariant } from "./parts/characters/types";
+import type { DrinkVariant, PersonAction } from "./parts/characters/types";
 import { PLACE_ACTS } from "./placeActs";
-import { expectPlaces, placeIfBuilt } from "./places";
-import type { CatCare, PlaceId, Scene3D, ShowerStage, SpotId, Who } from "./sceneTypes";
+import { expectPlaces } from "./places";
+import type { ActorScene, CatCare, PlaceId, Scene3D, ShowerStage, SpotId, TapTarget, Who } from "./sceneTypes";
 import {
-  BottomBar, Chips, Grid, Icon, MOOD_LABEL, Meter, NoticeLine, PhonePage, Progress, RunningRow,
-  ScreenCanvas, Section, Sheet, Switch, Tile, TopBar, VersionBadge, type MoodId, type ViewId,
+  APP_LABEL, Beside, BottomBar, ChoiceBubble, Icon, ListRow, MOOD_LABEL, MainButton, MeterRow, NoticeLine, PhonePage, Pick, Picks, Progress,
+  Grid, Meter, ScreenCanvas, Section, Segments, SettingRow, Sheet, Tabs, Tile, TopBar, VersionBadge,
+  type AnyIcon, type MoodId, type NowDoing, type PhoneApp, type ScreenPoint,
 } from "./HomeUI";
-import { NpcPanel, type PhoneEvent } from "./WeChat";
+import { PLACE_ICON } from "./buttonIcons";
+import { CARE, DEEDS, WISHES, faceOf, isVisit, itemOf, usesOf, type DeedId, type Moment, type Tint, type Use, type Visit } from "./interact";
+import { CallButtons, NpcPanel, type OpenChat, type PhoneEvent } from "./WeChat";
 import { TV_EPISODE_SECONDS, tvEpisode } from "./tv";
 import {
   MEOW_MEANING, audioReady, playMeow, playPurr, playReaction, playShutter, speak, startTvAudio, stopSpeech, unlockAudio,
@@ -68,29 +71,13 @@ setFailureNoticeText(
 
 /* ---------------- what the home knows ---------------- */
 
-const LIBIE_LINES = ["libie 跳起來蹭你，擼擼它", "libie 喵了一聲", "libie 翻肚皮給你摸", "libie 用頭頂你的手", "libie 尾巴搖個不停"];
-/** What a piece of furniture is good for when someone is sent there. */
-const ITEM_LINE: Record<string, string> = {
-  armchair: "坐到單人沙發上", bookshelf: "去書架前挑本書", "leisure-shelf": "去書櫃前挑本書", "standing-mirror": "去照照鏡子",
-  "dressing-bench": "坐在更衣凳上", "shoe-bench": "坐在玄關的凳子上", "shoe-cabinet": "去鞋櫃拿鞋", "coat-rack": "去掛外套",
-  "planter-1": "去看花草", "planter-2": "去看花草", "balcony-tree": "在樹旁吹吹風", "floor-lamp": "走到落地燈旁",
-  "scratch-tree": "去看 libie 的貓抓柱", "cat-bed": "去看 libie 的小窩", "yoga-mats": "站到瑜伽墊上",
-};
-/** Taps that send them somewhere by themselves, so nobody is also sent to the piece. */
-const BEGINS = new Set([
-  "特大雙人床", "客床", "SPA", "大沙發", "陽台休閒椅", "大圓真皮轉椅", "洗碗", "洗碗機", "libie 食碗", "貓砂盆", "貓隧道", "貓抓柱", "擼 libie",
-  // these open a sheet, and the sheet sends them
-  "巨大冰箱", "冰箱日曆", "一周菜譜", "微波爐", "淋浴", "站立式淋浴", "正門",
-]);
-/** Tapping libie's things does what they are for. */
-const LIBIE_THINGS: Record<string, CatCare> = { "libie 食碗": "feed", 貓砂盆: "scoop", 貓隧道: "tunnel", 貓抓柱: "scratch" };
 const LIBIE_CARE: { id: CatCare; label: string; does: { hunger?: number; mood?: number; coat?: number; litter?: number }; say: string }[] = [
   { id: "feed", label: "餵食", does: { hunger: 45, mood: 6 }, say: "倒貓糧，libie 低頭大口吃" },
   { id: "pet", label: "擼貓", does: { mood: 22 }, say: "擼 libie，牠翻肚皮呼嚕呼嚕" },
   { id: "wand", label: "逗貓棒", does: { mood: 26, hunger: -6 }, say: "逗貓棒揮起來，libie 撲跳追羽毛" },
   { id: "brush", label: "梳長毛", does: { coat: 45, mood: 10 }, say: "慢慢梳長毛，金漸層蓬鬆發亮" },
   { id: "scoop", label: "鏟貓砂", does: { litter: 100, mood: 4 }, say: "鏟乾淨貓砂盆，換上新砂" },
-  { id: "come", label: "叫過來", does: { mood: 14 }, say: "叫 libie，牠小跑過來蹭沙發" },
+  { id: "come", label: "叫過來", does: { mood: 14 }, say: "叫 libie，牠小跑過來蹭蹭" },
   { id: "tunnel", label: "鑽隧道", does: { mood: 20, hunger: -4 }, say: "libie 整隻鑽進隧道，一會兒探頭" },
   { id: "scratch", label: "抓柱子", does: { mood: 16, coat: 4 }, say: "libie 伸長身子抓貓抓柱" },
   { id: "knead", label: "踩奶", does: { mood: 24 }, say: "libie 趴下來踩奶，呼嚕呼嚕好開心" },
@@ -98,13 +85,13 @@ const LIBIE_CARE: { id: CatCare; label: string; does: { hunger?: number; mood?: 
 /* The Sony TV and LG monitor have sold; only the chair remains, no price shown. */
 const SALE_ITEMS = ["Sihoo M57 椅子"];
 
-const VACUUM_ROOMS: { id: VacuumRoom; room: RoomId }[] = [
-  { id: "master", room: "master" },
-  { id: "living", room: "livingRoom" },
-  { id: "kitchen", room: "kitchen" },
-  { id: "leisure", room: "leisure" },
-  { id: "guest", room: "guest" },
-  { id: "hall", room: "hall" },
+const VACUUM_ROOMS: { id: VacuumRoom; room: RoomId; icon: AnyIcon }[] = [
+  { id: "master", room: "master", icon: "bedroom" },
+  { id: "living", room: "livingRoom", icon: "living" },
+  { id: "kitchen", room: "kitchen", icon: "kitchen" },
+  { id: "leisure", room: "leisure", icon: "leisure" },
+  { id: "guest", room: "guest", icon: "guest" },
+  { id: "hall", room: "hall", icon: "hall" },
 ];
 const vacuumRoomLabel = (id: VacuumRoom) => ROOM_LABEL[VACUUM_ROOMS.find((r) => r.id === id)?.room ?? "hall"];
 /* The robot's place is saved in the units of the first floor plan, within these limits. */
@@ -128,32 +115,60 @@ type Here = RoomId | PlaceId;
 
 /* ---- sheets ---- */
 
+/* The three buttons and the clock open the first four; the others belong
+   to one thing in the house or one line of what is going on. None of them
+   leads to another one. */
 type PanelId =
-  | "do" | "rooms" | "more" | "status" | "notices" | "console"
-  | "dish" | "cook" | "drink" | "fridge" | "microwave" | "tv" | "phone" | "pc" | "roundSofa"
-  | "wellness" | "fitness" | "groom" | "toilet" | "shower" | "wardrobe" | "laundry" | "vacuum"
-  | "libie" | "npc" | "outing" | "market" | "gym" | "calendar" | "recipes" | "sale" | "wallet";
-/** Sheets that list other sheets: the back arrow returns to them. */
+  | "do" | "outing" | "phone" | "status" | "rooms" | "more" | "notices" | "console"
+  | "dish" | "cook" | "drink" | "snack" | "fridge" | "microwave" | "tv" | "pc" | "roundSofa"
+  | "wellness" | "soak" | "fitness" | "groom" | "toilet" | "shower" | "clothes" | "wardrobe" | "laundry"
+  | "sweep" | "vacuum" | "libie" | "npc" | "patient" | "deals" | "web"
+  | "market" | "gym" | "calendar" | "recipes" | "sale" | "wallet";
+/** Sheets that list other sheets. */
 const MENUS: readonly PanelId[] = ["do", "rooms", "more", "status", "notices", "console"];
+void MENUS;
 
 const DOING_PANEL: Record<Doing["kind"], PanelId | null> = {
-  snack: null, nap: null,
-  cook: "cook", tv: "tv", roundSofa: "roundSofa", foot: "wellness", cupping: "wellness", guasha: "wellness", acupuncture: "wellness", groom: "groom",
-  toilet: "toilet", shower: "shower", laundry: "laundry", microwave: "microwave", drink: "drink", outing: null,
+  snack: "snack", nap: null,
+  cook: "cook", tv: "tv", roundSofa: "roundSofa", foot: "soak", cupping: "soak", guasha: "soak", acupuncture: "soak", groom: "groom",
+  toilet: "toilet", shower: "shower", laundry: "laundry", microwave: "microwave", drink: "drink", outing: "outing",
 };
 
 type Laundry = Situation["laundry"];
 const LAUNDRY_LOAD = 8;
+/** Who does it when both look after libie; alone, either of them does the same. */
+const CAT_DOER: Partial<Record<CatCare, Who>> = { brush: "shu", wand: "shu", feed: "shu", scoop: "tuan" };
+/** Names too long for a round button. */
+const SHORT: Record<string, string> = { 拔罐刮痧針灸: "拔罐針灸", 抓藥稱藥包藥: "抓藥" };
+/** What one does in the clinic between patients. */
+const CLINIC_BREAK = new Set(["bed", "wait", "rest", "water", "wash", "read"]);
 
+/** What the button on a notice does. */
+type NoticeAct = "greet" | "laundry" | "heat" | "nap" | "snack" | "medicine";
+const NOTICE_ACT: Record<NoticeAct, string> = { greet: "回早安", laundry: "去晾", heat: "拿去吃", nap: "小睡", snack: "吃點東西", medicine: "喝茶吃藥" };
 interface Notice {
   id: number;
   time: string;
   text: string;
-  /** What tapping it in the notice list opens. */
-  open?: PanelId;
-  /** Waiting for a "good morning" back. */
-  greet?: boolean;
+  act?: NoticeAct;
 }
+
+/** A moment of the two of them. Each comes up to the other first. */
+type CoupleId = "hug" | "holdHands" | "talk" | "highFive";
+const COUPLE: Record<CoupleId, { action: PersonAction; seconds: number; line: string }> = {
+  hug: { action: "hug", seconds: 7, line: "抱一下，暖暖的" },
+  holdHands: { action: "holdHands", seconds: 12, line: "牽著手，不說話也很好" },
+  talk: { action: "talk", seconds: 16, line: "面對面聊聊今天的事" },
+  highFive: { action: "highFive", seconds: 4, line: "擊掌！配合得真好" },
+};
+/** One of them busy at one piece in a way the tables of scenes.ts do not have. */
+interface Own { label: string; scene: ActorScene; seconds?: number }
+/** What the hands can put down for a look at the phone. */
+const LIGHT: ReadonlySet<PersonAction | null | undefined> = new Set<PersonAction | null | undefined>([null, undefined, "talk", "drink", "read", "remote", "wave", "cheer", "stretch"]);
+
+/* Things done in steps go on by themselves; the button only hurries them. Seconds at each step, once they are there. */
+const COOK_SECONDS = [11, 12, 14, 8, 7, 24];
+const MARKET_SECONDS = [6, 17, 20, 11];
 
 /* The home keeps Adelaide time wherever it is opened: the clock, the
    routine/pajama logic, night lighting, wake-up, wages and the daily
@@ -192,6 +207,7 @@ function localNow() {
 }
 
 /** Which days they work: 小團 in the office or at the desk at home, 小鼠 at the clinic. */
+const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const isOfficeDay = (weekday: string) => ["Mon", "Tue", "Fri"].includes(weekday);
 const isDeskDay = (weekday: string) => ["Wed", "Thu"].includes(weekday);
 
@@ -275,6 +291,18 @@ const msSince17 = (time: string): number => {
   return ((h - 17) * 60 + m + 1) * 60000;
 };
 
+const DISH_ICON: Record<string, AnyIcon> = { "tomato-egg": "tomato", "braised-pork": "meat", veg: "greens", noodles: "noodles" };
+const OUTFIT_ICON: Record<OutfitId, AnyIcon> = { home: "outfitHome", outing: "outfitOut", sport: "outfitSport", pajamas: "pajamas", formal: "outfitFormal" };
+const PLACE_TINT: Record<PlaceId, Tint> = { it: "home", clinic: "body", tcm: "body", market: "food", pool: "wash", gym: "love", travel: "wash", play: "cat", clothing: "love", jewelry: "love", estate: "home", hospital: "body" };
+/** The clinic's patients the Chinese doctor knows, as the people one can tap there. */
+const patientId = (name: string): string | undefined =>
+  NPC_CONTACTS.find((c) => c.id.startsWith("npc-clinic-") && c.name.endsWith(name))?.id;
+const PATIENT_IDS = TCM_PATIENTS.flatMap((p) => patientId(p.name) ?? []);
+const sameTarget = (a: TapTarget, b: TapTarget): boolean =>
+  a.kind === b.kind && ("id" in a ? a.id === (b as typeof a).id : a.kind !== "person" || a.who === (b as typeof a).who);
+/** The place outside a spot belongs to; null at home. */
+const placeOf = (spot: string): string | null => (spot.includes("/") ? spot.slice(0, spot.indexOf("/")) : null);
+
 /** The same object as long as its content is the same, so timers here don't make the 3D home re-apply it. */
 function useStable<T>(value: T): T {
   const key = JSON.stringify(value);
@@ -321,26 +349,34 @@ export function App() {
     markStage("app-mounted");
   }, []);
 
-  /* ---- the one sheet ---- */
+  /* ---- the one sheet, and the choices beside a thing ---- */
   const [panel, setPanel] = useState<PanelId | null>(null);
+  const [clinicPart, setClinicPart] = useState<"care" | "break">("care");
+  const [phoneApp, setPhoneApp] = useState<PhoneApp | null>(null);
+  const [chat, setChat] = useState<OpenChat | null>(null);
+  const phoneBack = useRef<(() => boolean) | null>(null);
+  const [bubble, setBubble] = useState<{ target: TapTarget; title?: string; uses: readonly Use[]; at: ScreenPoint; nonce: number } | null>(null);
   const [npcId, setNpcId] = useState<string | null>(null);
-  const [wechatChat, setWechatChat] = useState<string | null>(null);
-  const [wechatNonce, setWechatNonce] = useState(0);
-  const [menu, setMenu] = useState<PanelId | null>(null); // the list the open sheet was reached from
   const [sheetHeight, setSheetHeight] = useState(0);
-  const [doTab, setDoTab] = useState<RoomId | null>(null); // another room's actions in the 做事 sheet; null = where they are
+  const [wish, setWish] = useState("rest"); // which page of the 做事 sheet
   const [onlyOne, setOnlyOne] = useState(false);
+  const [steer, setSteer] = useState(false); // a tap on the floor sends the robot there
   const workHours = useRef(false);
   const openPanel = (id: PanelId) => {
-    setMenu(panel === null ? null : MENUS.includes(panel) ? panel : menu);
-    if (id === "do") setDoTab(null);
+    setBubble(null);
     // Going out is quick when the likely places are ready.
     if (id === "outing") expectPlaces(workHours.current ? ["it", "clinic"] : ["market", "gym", "play"]);
     setPanel(id);
   };
-  const closePanel = () => setPanel(null);
-  const backTo: PanelId | null =
-    panel === "console" ? "more" : panel === null || MENUS.includes(panel) || menu === panel ? null : menu;
+  const openPhone = (app: PhoneApp | null = null) => {
+    setPhoneApp(app);
+    setChat(null);
+    openPanel("phone");
+  };
+  const closePanel = () => {
+    setPanel(null);
+    setBubble(null);
+  };
 
   /* ---- shared state ---- */
   // Refetch once a minute so a page left open across the 07:00 slot flip
@@ -423,7 +459,7 @@ export function App() {
   const syncData = useQuery({
     queryKey: ["sync-data"],
     queryFn: () => api.getSyncData({}),
-    enabled: panel === "calendar" || panel === "recipes" || panel === "pc" || syncWarm,
+    enabled: panel === "phone" || panel === "deals" || panel === "dish" || syncWarm,
   });
   const invalidateSync = () => queryClient.invalidateQueries({ queryKey: ["sync-data"] });
   const refreshCalendar = useMutation({
@@ -507,9 +543,9 @@ export function App() {
   const [notices, setNotices] = useState<Notice[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
   const noticeId = useRef(0);
-  const say = (text: string, more: Pick<Notice, "open" | "greet"> = {}) => {
+  const say = (text: string, act?: NoticeAct) => {
     noticeId.current += 1;
-    const item: Notice = { id: noticeId.current, time: localNow().time, text, ...more };
+    const item: Notice = { id: noticeId.current, time: localNow().time, text, act };
     setNotices((list) => [item, ...list].slice(0, 40));
     setNotice(item);
   };
@@ -524,11 +560,11 @@ export function App() {
   }, []);
   useEffect(() => {
     if (!notice || INSPECT_MODE) return;
-    const t = setTimeout(() => setNotice(null), 4000);
+    const t = setTimeout(() => setNotice(null), notice.act ? 7000 : 4000);
     return () => clearTimeout(t);
   }, [notice]);
   const greetBack = (id: number) => {
-    setNotices((list) => list.map((n) => (n.id === id ? { ...n, greet: false } : n)));
+    setNotices((list) => list.map((n) => (n.id === id ? { ...n, act: undefined } : n)));
     bump({ mood: 8 });
     say("對方已回覆：早安，今天也要加油");
   };
@@ -559,16 +595,14 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus]);
   useEffect(() => {
-    if (INSPECT_MODE || readStored("home-places-hint")) return;
+    if (INSPECT_MODE || readStored("home-tap-hint")) return;
     const timer = window.setTimeout(() => {
-      store("home-places-hint", "1");
-      say("點「去哪」可以出門，有七個地方能去");
+      store("home-tap-hint", "1");
+      say("想做什麼就直接點：人、libie、家具、門窗都可以");
     }, 9000);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  /** What the last tap on a piece led to: onInteract comes first, then onItemTap for the same tap. */
-  const tapRef = useRef<{ at: number; did: "began" | "spoke" | "nothing" }>({ at: 0, did: "nothing" });
   /** The room the 3D home last reported, and for whom. */
   const [sceneRoom, setSceneRoom] = useState<{ who: Who; room: RoomId | PlaceId | "out" } | null>(null);
 
@@ -580,6 +614,9 @@ export function App() {
   /* Where someone was sent by tapping the floor or a piece of furniture.
      It wins over their activity, so every new activity has to clear it. */
   const [walk, setWalk] = useState<Scene3D["walk"] & object>({});
+  /* One of them at one piece, and a short moment of both: over what they were doing, for a while. */
+  const [own, setOwn] = useState<Partial<Record<Who, Own>>>({});
+  const [moment, setMoment] = useState<CoupleId | null>(null);
   const [stats, setStats] = useKept("home-stats", { energy: 72, hunger: 64, clean: 80, mood: 76 });
   const [health, setHealth] = useKept("home-health", { sick: false });
   const sick = health.sick;
@@ -691,11 +728,15 @@ export function App() {
   const [history, setHistory] = useState<string[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
   const [frameKey, setFrameKey] = useState(0);
-  const [selectedSale, setSelectedSale] = useState<string | null>(null);
-  const [consoleTab, setConsoleTab] = useState<"life" | "fun" | "wellness" | "fitness" | "home" | "view">("life");
   /* libie: status + the care action going on for a moment */
   const [libieStats, setLibieStats] = useKept("home-libie", { hunger: 68, mood: 74, coat: 62, litter: 55 });
   const [libieAction, setLibieAction] = useState<CatCare | null>(null);
+  /** Counts taps on the thing somebody stands at already. */
+  const [again, setAgain] = useState(0);
+  /** Only this one looks after libie, the other goes on with their own thing; null: both. */
+  const [catBy, setCatBy] = useState<Who | null>(null);
+  /** She comes up to them by herself; nobody has to get up for that. */
+  const [libieComes, setLibieComes] = useState(false);
   const bumpLibie = (patch: Partial<typeof libieStats>) =>
     setLibieStats((st) => ({
       hunger: percent(st.hunger + (patch.hunger ?? 0)),
@@ -755,6 +796,8 @@ export function App() {
       setDoing(null);
       setSolo({});
       setWalk({});
+      setOwn({});
+      setMoment(null);
     }
     knownActivity.current = id;
   }, [state.data?.activity]);
@@ -811,12 +854,17 @@ export function App() {
     if (out && next?.kind !== "outing") requestFollow(); // they come home, so the view does too
     if (next && next.kind !== "outing") stayHome();
     setWalk({});
+    setOwn({});
+    setMoment(null);
     setLibieAction(null);
     // A new thing is for both; its next step, or its end, leaves alone whoever is not taking part.
     if (next && doing?.kind !== next.kind) setSolo({});
     setDoing(next);
   };
-  const leaveWalk = (who: Who) => setWalk(({ [who]: _gone, ...rest }) => rest);
+  const leaveWalk = (who: Who) => {
+    setWalk(({ [who]: _gone, ...rest }) => rest);
+    setOwn(({ [who]: _gone, ...rest }) => rest);
+  };
   const endSolo = (who: Who, only?: SoloId) =>
     setSolo((all) => {
       if (!all[who] || (only && all[who] !== only)) return all;
@@ -828,6 +876,7 @@ export function App() {
     // Cupping takes two, and nothing goes on when both have left it.
     if (doing && (doing.kind === "cupping" || solo[other(who)])) setDoing(null);
     leaveWalk(who);
+    setMoment(null);
     setSolo((all) => ({ ...all, [who]: id }));
     if (out) requestFollow(who);
     if (id === "shower" || id === "spa") changeDirty.mutate({ delta: 2 }); // one person's clothes and towel
@@ -835,12 +884,29 @@ export function App() {
     say(`${NAME[who]}${SOLO[id].say}`);
     closePanel();
   };
+  /** Whoever goes somewhere alone leaves what takes two, and what they were doing alone. */
+  const stepAway = (who: Who) => {
+    if (doing?.kind === "cupping" || doing?.kind === "guasha" || doing?.kind === "acupuncture") endDoing();
+    endSolo(who);
+    leaveWalk(who);
+    setMoment(null);
+    setLibieAction(null);
+  };
   /** Someone walks to a point or a piece of furniture; the other one is not disturbed. */
   const sendTo = (target: Point | SpotId, line?: string) => {
-    if (doing?.kind === "cupping") endDoing();
-    endSolo(controlWho);
+    stepAway(controlWho);
+    // the same lamp or cabinet once more: again (doors and windows see to that themselves)
+    if (typeof target === "string" && target.startsWith("item:") && walk[controlWho] === target) setAgain((n) => n + 1);
     setWalk((all) => ({ ...all, [controlWho]: target }));
-    if (line) say(`${NAME[controlWho]}${line}`);
+    if (line) say(line);
+  };
+  /** Up to a piece, and use it there. */
+  const goTo = (use: Visit) => {
+    if (out && placeOf(use.to) === null) begin(null);
+    if (!use.scene) return sendTo(use.to, use.line);
+    stepAway(controlWho);
+    setOwn((all) => ({ ...all, [controlWho]: { label: use.label, scene: { ...use.scene, spot: use.to }, seconds: use.seconds } }));
+    if (use.line) say(use.line);
   };
 
   /* ---- clothes, bath and laundry ---- */
@@ -923,9 +989,9 @@ export function App() {
   const outfits = useStable({ tuan: effectiveOutfit("tuan"), shu: effectiveOutfit("shu") });
   /* What suits the moment: sports clothes for a workout, pajamas in bed. Something they picked themselves stays on. */
   const suitFor = (who: Who): OutfitId | null => {
-    const own = solo[who];
-    if (own) return own === "sleep" ? "pajamas" : own === "dumbbell" || own === "hoop" ? "sport" : null;
-    if (libieAction || walk[who]) return null;
+    const alone = solo[who];
+    if (alone) return alone === "sleep" ? "pajamas" : alone === "dumbbell" || alone === "hoop" ? "sport" : null;
+    if (libieAction || walk[who] || own[who]) return null;
     if (doing) return doing.kind === "nap" ? "pajamas" : doing.kind === "outing" && doing.place === "gym" ? "sport" : null;
     return resolved === "sleep" ? "pajamas" : resolved === "workout" && fitnessMode !== "scale" ? "sport" : null;
   };
@@ -1119,10 +1185,10 @@ export function App() {
     if (!laundryRunning || laundryMin < laundryTotal) return;
     if (laundry === "washing") {
       setLaundry("done");
-      say("洗衣完成，可以晾到陽台了", { open: "laundry" });
+      say("洗好了，可以晾到陽台了", "laundry");
     } else {
       setLaundry("collected");
-      say("衣服乾啦，收回衣櫃", { open: "wardrobe" });
+      say("衣服乾啦，收回衣櫃");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [laundryMin]);
@@ -1143,10 +1209,8 @@ export function App() {
   const onTheWay = doing !== null && !settled;
 
   /* ---- drinks and the microwave ---- */
-  const [drinkPage, setDrinkPage] = useState<"coffee" | "milktea" | "kettle">("coffee");
   const [coffeeType, setCoffeeType] = useState<"americano" | "latte">("latte");
   const [sweetness, setSweetness] = useState<"無糖" | "半糖" | "全糖">("半糖");
-  const [pearls, setPearls] = useState(true);
   const [making, setMaking] = useState<{ kind: DrinkKind; label: string; phase: number } | null>(null);
   const brewing = making !== null && making.phase < 1;
   const cupReady = making !== null && making.phase >= 1;
@@ -1160,13 +1224,13 @@ export function App() {
     return () => clearInterval(t);
   }, [brewing, makerThere]);
   useEffect(() => {
-    if (cupReady && making) say(`${making.label}好啦，端起來喝`, { open: "drink" });
+    if (cupReady && making) say(`${making.label}好啦，端起來喝`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cupReady]);
   const brewText = (): string => {
     if (!making) return "";
     if (making.phase === 0 && onTheWay) return "走去飲品角";
-    if (making.phase >= 1) return `${making.label}好了，端著慢慢喝`;
+    if (making.phase >= 1) return "端著慢慢喝";
     const stage = making.phase < 0.35 ? 0 : making.phase < 0.7 ? 1 : 2;
     const lines =
       making.kind === "wellness-tea" ? ["放紅棗枸杞菊花", "倒熱水沖泡", "紅棗枸杞浮起來了"]
@@ -1175,7 +1239,9 @@ export function App() {
       : ["煮茶中", "加牛奶攪拌", making.kind === "milktea-pearl" ? "加珍珠" : "調甜度中"];
     return lines[stage] ?? "";
   };
+  /* Tea needs hot water: the kettle first, then the cup by itself. */
   const [kettle, setKettle] = useState<number | null>(null);
+  const [teaNext, setTeaNext] = useState<{ kind: DrinkKind; label: string } | null>(null);
   const kettleHeating = kettle !== null && kettle < 1;
   const kettleReady = kettle !== null && kettle >= 1;
   useEffect(() => {
@@ -1184,23 +1250,30 @@ export function App() {
     return () => clearInterval(t);
   }, [kettleHeating, makerThere]);
   useEffect(() => {
-    if (kettleReady) say("水開啦，自動跳停", { open: "drink" });
+    if (!kettleReady) return;
+    if (teaNext) makeDrink(teaNext.kind, teaNext.label);
+    else say("水開啦，自動跳停");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kettleReady]);
-  const openDrink = (page: typeof drinkPage) => {
-    setDrinkPage(page);
-    if (cupReady) setMaking(null); // a finished cup never blocks the next drink
-    openPanel("drink");
-    if (page === "kettle" && kettle === null) {
-      begin({ kind: "drink" });
-      setKettle(0);
-      say("燒水器開始燒水，指示燈亮了");
-    }
-  };
   const makeDrink = (kind: DrinkKind, label: string) => {
     begin({ kind: "drink" });
+    setTeaNext(null);
     if (kind === "tea" || kind === "wellness-tea") setKettle(null); // the hot water is used up
     setMaking({ kind, label, phase: 0 });
+  };
+  const makeTea = (kind: "tea" | "wellness-tea") => {
+    const label = kind === "tea" ? "熱茶" : "紅棗枸杞菊花養生茶";
+    if (kettleReady) return makeDrink(kind, label);
+    begin({ kind: "drink" });
+    setMaking(null);
+    setTeaNext({ kind, label });
+    if (kettle === null) setKettle(0);
+    say(`先燒水，水開了就泡${label}`);
+  };
+  const makeMilktea = (pearls: boolean) => makeDrink(pearls ? "milktea-pearl" : "milktea", `${sweetness}${pearls ? "珍珠" : ""}奶茶`);
+  const makeCoffee = (type: typeof coffeeType) => {
+    setCoffeeType(type);
+    makeDrink(type === "latte" ? "coffee-latte" : "coffee-americano", type === "latte" ? "拿鐵咖啡" : "美式咖啡");
   };
   const [microwave, setMicrowave] = useState<"off" | "on" | "done">("off");
   const heaterThere = settled || doing?.kind !== "microwave";
@@ -1208,7 +1281,7 @@ export function App() {
     if (microwave !== "on" || !heaterThere) return;
     const t = window.setTimeout(() => {
       setMicrowave("done");
-      say("微波爐叮好了，取餐吃", { open: "microwave" });
+      say("叮！飯熱好了", "heat");
     }, 5000);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1224,18 +1297,17 @@ export function App() {
     onError: () => say("掃拖機指令尚未確認，無需刷新，稍後再按一次。"),
     onSettled: settleState,
   });
-  /** One push of the remote, in world units; the robot does not go through the outer walls or out to the balcony. */
-  const driveVacuum = (dx: number, dz: number) => {
-    // from where it stands; while it is still on its way, a second push adds to the first
-    const now = viewRef.current?.vacuum();
-    const [x, z] = now && !(now.running && vacuum.mode === "manual") ? [now.x, now.z] : fromOldPlan(vacuum.x, vacuum.y);
-    const room = roomAt(x + dx, z + dz);
-    if (room === null || room === "balcony") return say("掃拖機碰到牆了，換個方向");
-    setVacuum.mutate({ mode: "manual", room: vacuum.room, ...toVacuum(x + dx, z + dz) });
+  /** The robot goes to a point of the floor; not out to the balcony. */
+  const driveVacuum = (x: number, z: number) => {
+    const room = roomAt(x, z);
+    if (room === null || room === "balcony") return say("掃拖機去不了那裡");
+    setVacuum.mutate({ mode: "manual", room: vacuum.room, ...toVacuum(x, z) });
   };
   const sweep = (r: (typeof VACUUM_ROOMS)[number]) => {
     const box = roomBox(r.room);
     setVacuum.mutate({ mode: "cleaning", room: r.id, ...toVacuum(box.x, box.z) });
+    setSteer(false);
+    say(`掃拖機去掃${ROOM_LABEL[r.room]}`);
   };
   const pauseVacuum = () => {
     const now = viewRef.current?.vacuum();
@@ -1246,7 +1318,7 @@ export function App() {
     if (INSPECT_MODE || vacuum.mode !== "cleaning") return;
     const t = window.setTimeout(() => {
       dockVacuum();
-      say(`${vacuumRoomLabel(vacuum.room)}掃好了，掃拖機回去充電`, { open: "vacuum" });
+      say(`${vacuumRoomLabel(vacuum.room)}掃好了，掃拖機回去充電`);
     }, 150_000);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1294,19 +1366,9 @@ export function App() {
   const watchTv = () => {
     unlockHomeAudio();
     const episode = tvEpisode(tvFilm, clock.dateKey);
-    goActivity("sofa", `兩人走去沙發並排看《${TV_CHANNELS[tvFilm]?.show}》第 ${episode.episode} 集，libie 趴旁邊`);
+    goActivity("sofa", `一起看《${TV_CHANNELS[tvFilm]?.show}》第 ${episode.episode} 集`);
     setDoing({ kind: "tv" });
     setTvPlaying(tvSeconds < TV_EPISODE_SECONDS);
-    openPanel("tv");
-  };
-  const usePhone = () => {
-    goActivity("phone");
-    openPanel("phone");
-  };
-  const useComputer = () => {
-    goActivity("work", "電腦已開啟：本週打折遊戲");
-    setPcMode("deals");
-    openPanel("pc");
   };
   const startWellness = (mode: "foot" | "cupping" | "guasha" | "acupuncture") => {
     goActivity("wellness", mode === "foot"
@@ -1315,41 +1377,40 @@ export function App() {
       : mode === "acupuncture" ? "小團去大床趴好，小鼠消毒穴位，慢慢扎針"
       : `小團去大床趴好，小鼠幫他拔 ${cupCount} 個罐`);
     setDoing({ kind: mode, min: 0 });
-    openPanel("wellness");
   };
-  const sitRoundSofa = () => {
-    begin({ kind: "roundSofa", mode: "phone", fast: false, cat: true });
+  const sitRoundSofa = (mode: "phone" | "book") => {
+    begin({ kind: "roundSofa", mode, fast: false, cat: true });
     bump({ mood: 6 });
-    say("兩人去主人房圓沙發靠著坐，libie 趴旁邊");
-    openPanel("roundSofa");
+    say(`兩人去圓沙發靠著${mode === "book" ? "看書" : "坐"}，libie 趴旁邊`);
   };
+  const weights = () => `小團 ${weightOf("tuan", fitness.tuan).toFixed(1)}kg · 小鼠 ${weightOf("shu", fitness.shu).toFixed(1)}kg`;
   const startFitness = (mode: FitnessMode) => {
     setFitnessMode(mode);
     const level = intensity === 1 ? "輕鬆" : intensity === 2 ? "標準" : "高強度";
-    goActivity("workout", mode === "scale"
-      ? `小團 ${weightOf("tuan", fitness.tuan).toFixed(1)}kg · 小鼠 ${weightOf("shu", fitness.shu).toFixed(1)}kg`
-      : `${level}${mode === "dumbbell" ? "舉啞鈴" : "搖呼啦圈"}，身材慢慢變 fit`);
+    goActivity("workout", mode === "scale" ? weights() : `${level}${mode === "dumbbell" ? "舉啞鈴" : "搖呼啦圈"}，身材慢慢變 fit`);
     if (mode !== "scale") recordWorkout.mutate(intensity);
-    openPanel("fitness");
   };
   const startCook = (dish: Dish | null, step = 0) => {
     begin({ kind: "cook", dish, step });
     say(step === 0 && dish ? `今天做${dish.name}：${dish.prep}` : COOK_STEPS[step]?.say(dish) ?? "");
-    openPanel("cook");
+    if (COOK_STEPS[step]?.id === "eat") bump({ hunger: 48, mood: 12 });
   };
-  const cookRecipeDish = (name: string, detail: string) =>
-    startCook({
+  const recipeDish = (name: string, detail: string): Dish => ({
       id: `recipe-${name}`,
       name,
       prep: detail ? `按菜譜備菜：${detail}` : `洗好${name}的食材`,
       chop: "按菜譜切配，備菜裝碗",
       cook: detail ? `按菜譜煮：${detail}` : `${name}下鍋煮，香氣四溢`,
     });
+  /** What the week's menu says for today, or one of their usual dishes. */
+  const dishToday = (): Dish => {
+    const planned = syncData.data?.recipes.find((r) => WEEK[r.dayIndex] === clock.weekday && r.dish);
+    return planned ? recipeDish(planned.dish, planned.detail) : DISHES[clock.dayIndex % DISHES.length]!;
+  };
   const takeOut = (how: "eat" | "drink") => {
     begin({ kind: "snack", how, got: false });
     closePanel();
   };
-  const openCook = () => openPanel(doing?.kind === "cook" ? "cook" : "dish");
   const setShower = (stage: ShowerStage) => {
     begin({ kind: "shower", stage });
     if (stage === "undress") say(`脫衣放髒衣籃，裹浴巾，現在 ${dirtyCount + countBathClothes()} 件`);
@@ -1359,12 +1420,17 @@ export function App() {
       say(used ? `擦乾身體，用過的毛巾扔髒衣籃（現在 ${dirtyCount + used} 件），拿新毛巾裹好` : "擦乾身體，裹好新毛巾");
     }
   };
-  const careForLibie = (id: CatCare) => {
+  const careForLibie = (id: CatCare, by: Who | null) => {
     const care = LIBIE_CARE.find((c) => c.id === id)!;
     if (out) begin(null);
     stayHome();
-    setWalk({});
-    endSolo(controlWho); // the operated one takes part; the other goes on with their own thing
+    setWalk((w) => (by ? { ...w, [by]: undefined } : {}));
+    setOwn((o) => (by ? { ...o, [by]: undefined } : {}));
+    setMoment(null);
+    setLibieComes(false);
+    setCatBy(by);
+    if (by) endSolo(by);
+    else setSolo({});
     bumpLibie(care.does);
     if (id === "pet") bump({ mood: 12 });
     setLibieAction(id); // a short break; afterwards they go on with what they were doing
@@ -1401,11 +1467,11 @@ export function App() {
     } else if (event.kind === "ended") setCallState(null);
     const ownerName = NAME[controlWho];
     const text = event.kind === "ringing" ? `${ownerName}的手機響了（${event.name}來電）`
-      : event.kind === "talking" ? `${ownerName}：喂，聽得到嗎？`
-      : event.kind === "voice-play" ? `${ownerName}點開語音來聽`
-      : event.kind === "voice-send" ? `${ownerName}發了語音`
-      : event.kind === "photo" ? `${ownerName}舉起手機拍照，茄子！`
-      : "通話結束";
+      : event.kind === "talking" ? `${ownerName}開免提，兩人一起聽`
+      : event.kind === "voice-play" ? `${ownerName}點開語音，另一人湊近一起聽`
+      : event.kind === "voice-send" ? `${ownerName}發了語音，另一人在旁邊聽`
+      : event.kind === "photo" ? `${ownerName}舉起手機，兩人拍照，茄子！`
+      : "通話結束，兩人相視一笑";
     if (phoneReactionTimer.current) window.clearTimeout(phoneReactionTimer.current);
     setPhoneReaction({ text, ringing: event.kind === "ringing", id: Date.now() });
     if (event.kind !== "ringing" && event.kind !== "talking") {
@@ -1428,15 +1494,14 @@ export function App() {
   useEffect(() => {
     if (!audioUnlocked || INSPECT_MODE) return;
     const t = window.setInterval(() => {
-      if (libieAction || out || panel !== null || doing?.kind === "outing") return;
+      if (libieAction || libieComes || moment || bubble || out || panel !== null || doing?.kind === "outing" || lifeRef.current.resolved === "sleep") return;
       const kind: MeowKind = Math.random() < 0.5 ? "play" : "affection";
       showLibieBubble(kind);
-      say("libie 喵喵叫，走過來蹭你們求玩");
-      setLibieAction("come");
+      setLibieComes(true);
     }, 95_000);
     return () => window.clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [audioUnlocked, libieAction, out, panel, doing]);
+  }, [audioUnlocked, libieAction, libieComes, moment, bubble, out, panel, doing]);
 
   /* ---- the shared TV: today's episode, progress, sound ---- */
   const saveTv = useMutation({
@@ -1556,7 +1621,7 @@ export function App() {
     setMoney(balance);
     setWageDay(clock.dateKey);
     store("home-wage-day", clock.dateKey);
-    say(`工資到帳 $${dailyWage}`, { open: "status" });
+    say(`工資到帳 $${dailyWage}`);
   };
   /* Travel / outing check-in spots: the photo lands in the current
      person's own album straight away, with place and time. */
@@ -1620,30 +1685,28 @@ export function App() {
     }, 1500);
   };
   const goOut = (place: PlaceId) => {
-    if (place === "travel" && money < 120) return say(`旅費要 $120，錢包只剩 $${money}`, { open: "status" });
+    if (place === "travel" && money < 120) return say(`旅費要 $120，錢包只剩 $${money}`);
     begin({ kind: "outing", place, step: 0 });
-    // At the clinic the view is on 小鼠, who works there; 小團 is at the office.
+    // At the clinic the view is on 小鼠, who works there; 小團 helps her.
     requestFollow(place === "clinic" ? "shu" : undefined);
     if (place === "it") {
       bump({ energy: -18, mood: 6 });
-      if (wageClaimed || !isWorkday) say("上班啦：小團寫代碼，小鼠照顧病人");
+      if (wageClaimed || !isWorkday) say("上班啦：小團寫代碼，小鼠在旁邊一起看");
       else claimWage();
     } else if (place === "clinic") {
-      say("小鼠在診所照顧病人，小團在 IT 公司");
+      say("一起去診所：小鼠照顧病人，小團幫忙（上班日小團在 IT 公司）");
     } else if (place === "clothing") {
       say("到衣服店啦：今日新款上架，休閒T恤、牛仔、正裝、晚裝，買完存衣櫃");
     } else if (place === "jewelry") {
       say("到首飾店啦：今日新款上架，項鏈、耳環、戒指、手錶，買完存衣櫃配衣服");
     } else if (place === "estate") {
       say("到地產商啦：看房源、預約進樣板房參觀，喜歡就簽約買房");
-      openPanel("outing");
     } else if (place === "hospital") {
       say(pregnancy.stage === "born"
         ? "到醫院啦：去嬰兒房看寶寶，護士照顧得很好"
         : pregnancy.stage === "pregnant"
           ? `到醫院啦：小鼠懷孕 ${pregnancy.weeks} 週，產檢、B超、上課都可以`
           : "到醫院啦：婦產科掛號候診，旁邊好多懷孕的媽媽");
-      openPanel("outing");
     } else if (place === "tcm") {
       say("到中醫院啦：候診區等護士喊名字，陳醫師在診室把脈，抓藥部抓藥付錢");
     } else if (place === "market") {
@@ -1658,7 +1721,7 @@ export function App() {
       setMoney(Math.max(0, money - 120));
       recordLedger(-120, "去海邊旅遊旅費", "海邊", "小團小鼠", Math.max(0, money - 120));
       bump({ mood: 30, energy: -8 });
-      say("去海邊旅遊，看燈塔、打卡拍照", { open: "status" });
+      say("去海邊旅遊，看燈塔、打卡拍照");
     } else {
       bump({ mood: 24 });
       say("去玩：公園電影院放鬆");
@@ -1673,16 +1736,20 @@ export function App() {
       }
     }
     if (place === "market" || place === "gym") openPanel(place);
-    else if (place === "estate" || place === "hospital") openPanel("outing");
+    else if (place === "estate" || place === "hospital" || place === "clothing" || place === "jewelry" || place === "tcm") openPanel("outing");
     else closePanel();
   };
   /** On a working day each of them is somewhere else, so there is no one thing to name. */
   const awayFor = (place: PlaceId, step: number) =>
-    step === 0 && (place === "it" || place === "clinic") ? "在外面" : PLACE_ACTS[place][step]?.label ?? "在外面";
+    PLACE_ACTS[place][step]?.label ?? "在外面";
   /** Something else in the place they are in; the first one is what they came for. */
   const doThere = (place: PlaceId, step: number, _keepTry = false, pendingTry?: Partial<Record<Person, WornCombo>>) => {
     const act = PLACE_ACTS[place][step];
     if (!act) return;
+    if (place === "market") return marketGo(Math.max(0, MARKET_STEPS.findIndex((m) => m.label === act.step)));
+    if (place === "gym" && GYM_STEPS.some((g) => g.label === act.step)) return gymUse(GYM_STEPS.findIndex((g) => g.label === act.step));
+    if (act.step === "tcm") return void (closePanel(), goTcm(0));
+    if (act.step === "tcmHerbs") return void (closePanel(), goTcm(2));
     begin({ kind: "outing", place, step });
     requestFollow(place === "clinic" && step === 0 ? "shu" : undefined);
     closePanel();
@@ -1742,39 +1809,72 @@ export function App() {
   const goHome = () => {
     closePanel();
     // During working hours home means a break: the timetable would send them straight back.
-    if (workday) return goActivity("sofa", "今天先回小屋，窩在沙發休息");
+    if (workday) return goActivity("sofa", "今天先回家，窩在沙發休息");
     begin(null);
-    say("回到小屋啦");
+    say("回到家啦");
   };
   const marketGo = (step: number) => {
-    if (doing?.kind !== "outing" || doing.place !== "market") return;
-    if (step > MARKET_HOME) {
-      begin(null);
-      closePanel();
-      return;
-    }
-    begin({ ...doing, step });
+    closePanel();
+    const at = doing?.kind === "outing" && doing.place === "market" ? doing.step : null;
+    if (step > MARKET_HOME) return begin(null);
+    begin({ kind: "outing", place: "market", step });
     requestFollow();
-    if (step === MARKET_HOME - 1 && doing.step !== step) {
-      setMoney(Math.max(0, money - 65));
+    if (step === MARKET_HOME - 1 && at !== step) {
+      setMoney((m) => Math.max(0, m - 65));
       recordLedger(-65, "超市買菜結帳", "超市", "小團小鼠", Math.max(0, money - 65));
     }
     if (step === MARKET_HOME) setFridgeStock({ leftover: 2, fruit: 4, yogurt: 3, drink: 5, ingredient: 4 });
-    say(MARKET_STEPS[step]!.say, step === MARKET_HOME ? { open: "fridge" } : {});
+    say(MARKET_STEPS[step]!.say);
   };
   const gymUse = (step: number) => {
+    closePanel();
     begin({ kind: "outing", place: "gym", step });
     requestFollow();
     say(GYM_STEPS[step]!.say);
     recordWorkout.mutate(1);
   };
 
+  /* ---- the Chinese medicine room: one patient after the other ---- */
+  const tcmThere = doing?.kind === "outing" && doing.place === "clinic" && (PLACE_ACTS.clinic[doing.step]?.step ?? "").startsWith("tcm");
+  const tcmTreating = tcmThere && doing.kind === "outing" && PLACE_ACTS.clinic[doing.step]?.step === "tcmTreat";
+  const patient = TCM_PATIENTS[tcmPatient]!;
+  const patientVisit = tcmVisit(patient, tcmVisits[patient.name] ?? 0);
+  const patientGrams = patientVisit.herbs.reduce((a, h) => a + h.grams, 0);
+  const tcmLine = (stage: number) => [
+    `陳醫師給${patient.name}把脈，${patientVisit.pulse}，是${patientVisit.constitution}。`,
+    `按體質開${patientVisit.formula}，藥材和份量都和別人不一樣。`,
+    `藥師小青抓藥，${patientVisit.herbs.map((h) => `${h.name}${h.grams}克`).join("，")}。`,
+    `銅秤稱藥，一副共${patientGrams}克，稱得準準的。`,
+    `包成${patient.packet}，寫上名字和煎法。`,
+    `${patient.name}的藥包好了，記得按時煎藥。`,
+  ][stage]!;
+  /** Which corner of the room a stage happens in. */
+  const tcmStep = (stage: number) => Math.max(0, PLACE_ACTS.clinic.findIndex((a) => a.step === (stage < 2 ? "tcm" : "tcmHerbs")));
+  const goTcm = (stage: number, who = tcmPatient) => {
+    setTcmPatient(who);
+    setTcmStage(stage);
+    unlockHomeAudio();
+    begin({ kind: "outing", place: "clinic", step: tcmStep(stage) });
+    requestFollow("shu");
+  };
+  /** Says it aloud too, once the stage has changed. */
+  const saidTcm = useRef("");
+  useEffect(() => {
+    const key = tcmThere && !tcmTreating ? `${tcmPatient}.${tcmStage}` : "";
+    if (key === saidTcm.current) return;
+    saidTcm.current = key;
+    if (!key) return;
+    speak(tcmLine(tcmStage), { pitch: tcmStage >= 2 && tcmStage <= 4 ? 1.25 : 0.8, emotion: "calm" });
+    say(tcmLine(tcmStage));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tcmThere, tcmTreating, tcmPatient, tcmStage]);
+
   /* ---- what is going on, and when it is over ---- */
   const sweatAt = footTemp === "很熱" ? 9 : footTemp === "熱" ? 12 : 15;
   const soaking = doing?.kind === "foot" || doing?.kind === "cupping" || doing?.kind === "guasha" || doing?.kind === "acupuncture" ? doing : null;
   const soakTotal = soaking?.kind === "foot" ? 15 : soaking?.kind === "acupuncture" ? 12 : soaking?.kind === "guasha" ? 8 : 10;
   const soakDone = soaking !== null && soaking.min >= soakTotal;
-  const soakKind = soaking && !soakDone ? soaking.kind : null;
+  const soakKind = soaking && !soakDone && !moment && !libieAction ? soaking.kind : null;
   useEffect(() => {
     if (!soakKind || !settled) return;
     const t = setInterval(
@@ -1786,7 +1886,7 @@ export function App() {
   useEffect(() => {
     if (!soakDone) return;
     bump({ energy: 10, mood: 10 });
-    say(soaking?.kind === "foot" ? "泡腳完成，出汗啦" : soaking?.kind === "guasha" ? "刮痧完成，紅紫痧痕都出來了" : soaking?.kind === "acupuncture" ? "針灸完成，慢慢起針" : "拔罐完成，留下圓印", { open: "wellness" });
+    say(soaking?.kind === "foot" ? "泡腳完成，出汗啦" : soaking?.kind === "guasha" ? "刮痧完成，紅紫痧痕都出來了" : soaking?.kind === "acupuncture" ? "針灸完成，慢慢起針" : "拔罐完成，留下圓印");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [soakDone]);
 
@@ -1795,8 +1895,8 @@ export function App() {
     switch (doing?.kind) {
       case "cook":
         return doing.dish
-          ? { label: `做${doing.dish.name}`, detail: `第 ${doing.step + 1}/${COOK_STEPS.length} 步 · ${COOK_STEPS[doing.step]?.label ?? ""}`, end: "結束" }
-          : { label: "洗碗", detail: "水槽和洗碗機一起洗", end: "結束" };
+          ? { label: `做${doing.dish.name}`, detail: `${doing.step + 1}/${COOK_STEPS.length} ${COOK_STEPS[doing.step]?.label ?? ""}`, end: "結束" }
+          : { label: "洗碗", detail: "", end: "結束" };
       case "tv": return { label: "看電視", detail: `${TV_CHANNELS[tvFilm]?.name ?? "酷播"} · 第 ${tvEpisode(tvFilm, clock.dateKey).episode} 集${tvPlaying ? "" : " · 暫停"}`, end: "關電視" };
       case "roundSofa": return { label: "坐圓沙發", detail: doing.mode === "phone" ? "刷手機" : "看書", end: "起來" };
       case "foot": return { label: "泡腳", detail: soakDone ? "泡好了" : `${doing.min}/15 分`, end: "結束" };
@@ -1810,35 +1910,35 @@ export function App() {
       case "snack": return { label: "吃點東西", detail: doing.got ? "坐在餐桌旁" : "去冰箱拿", end: "結束" };
       case "outing":
         return doing.place === "market"
-          ? { label: "超市買菜", detail: MARKET_STEPS[doing.step]?.label ?? "", end: out ? "回小屋" : "結束" }
+          ? { label: "超市", detail: `${doing.step + 1}/${MARKET_STEPS.length} ${MARKET_STEPS[doing.step]?.label ?? ""}`, end: out ? "回家" : "結束" }
           : doing.place === "gym"
-            ? { label: "健身房", detail: GYM_STEPS[doing.step]?.label ?? "", end: "回小屋" }
-            : { label: OUTINGS.find((o) => o.id === doing.place)?.label ?? "", detail: awayFor(doing.place, doing.step), end: "回小屋" };
+            ? { label: "健身房", detail: (GYM_STEPS[doing.step] ?? PLACE_ACTS.gym[doing.step])?.label ?? "", end: "回家" }
+            : tcmTreating ? { label: patient.name, detail: patientVisit.treatment.split("（")[0]!, end: "回家" }
+            : tcmThere ? { label: patient.name, detail: `${tcmStage + 1}/${TCM_STAGES.length} ${TCM_STAGES[tcmStage]}`, end: "回家" }
+            : { label: OUTINGS.find((o) => o.id === doing.place)?.at ?? "", detail: awayFor(doing.place, doing.step), end: "回家" };
       default: return null;
     }
   })();
-  const doingPanel: PanelId | null =
-    doing?.kind === "outing"
-      ? doing.place === "market" || doing.place === "gym" ? doing.place : null
-      : doing ? DOING_PANEL[doing.kind] : null;
+  const bedtime = clock.hour >= 20 || clock.hour < 7;
   const finishBath = () => {
-    /* Skipping straight to pajamas still leaves the clothes and the
+    /* Skipping straight to dressing still leaves the clothes and the
        used towels; whatever is not in the basket yet goes in now. */
     const inBasket = dirtyCount + finishBathLaundry();
     begin(null);
-    putOnPajamas();
+    if (bedtime) putOnPajamas(); // in the daytime they put their day clothes back on
     bump({ clean: 35, mood: 10 });
-    say(`換睡衣，香香的，髒衣服和用過的毛巾都進髒衣籃，現在 ${inBasket} 件`);
+    say(`洗得香香的，換上${bedtime ? "睡衣" : "乾淨衣服"}，髒衣籃現在 ${inBasket} 件`);
   };
   const endDoing = () => {
     if (!doing) return;
     if (out) return goHome();
-    if (panel !== null && panel === doingPanel) closePanel();
+    if (panel === "tv" || panel === "soak") closePanel();
     if (doing.kind === "shower" && doing.stage !== "undress") return finishBath();
     if (doing.kind === "tv") { setTvPlaying(false); persistTv(tvFilm, tvSeconds); stopSpeech(); }
     if (doing.kind === "drink") {
       if (cupReady) bump({ energy: 12, mood: 6 });
       setMaking(null);
+      if (teaNext) { setTeaNext(null); setKettle(null); }
     }
     if (doing.kind === "groom" || doing.kind === "toilet") bump({ clean: 6 });
     begin(null);
@@ -1857,11 +1957,91 @@ export function App() {
       : null;
     if (line) say(line);
   };
+  /* ---- the next step of what takes several ---- */
+  const loadWasher = () => {
+    if (!laundryFree) return;
+    if (dirtyCount < 1) return say("髒衣籃是空的，沒有要洗的");
+    begin({ kind: "laundry" });
+    setLaundry("open");
+    say(dirtyCount > LAUNDRY_LOAD ? `拿 ${LAUNDRY_LOAD} 件來洗，籃裡還剩 ${dirtyCount - LAUNDRY_LOAD} 件` : `把髒衣籃 ${dirtyCount} 件衣服拿來了`);
+  };
+  const washClothes = () => {
+    begin({ kind: "laundry" });
+    setLaundry("washing");
+    setLaundryMin(0);
+    if (dirtyCount > 0) changeDirty.mutate({ delta: -Math.min(LAUNDRY_LOAD, dirtyCount) });
+    say("關門，滾筒轉起來，泡沫冒出來");
+  };
+  const hangClothes = () => { begin({ kind: "laundry" }); setLaundry("hanging"); say("把衣服晾到陽台晾衣架上"); };
+  const dryClothes = () => { begin({ kind: "laundry" }); setLaundry("drying"); setLaundryMin(0); say("衣服隨風擺動，慢慢晾乾"); };
+  const laundryNext: { label: string; run: () => void; after?: number } | null =
+    laundry === "open" ? { label: "關門開洗", run: washClothes, after: 6 }
+    : laundry === "done" ? { label: "去晾", run: hangClothes }
+    : laundry === "hanging" ? { label: "晾好了", run: dryClothes, after: 11 }
+    : null;
+  const doLaundry = () => {
+    if (laundryFree) loadWasher();
+    else if (laundryNext) laundryNext.run();
+    else say(laundryText[laundry]);
+  };
+  const takeFood = () => {
+    setMicrowave("off");
+    bump({ hunger: 42, mood: 8 });
+    goActivity("eat", "取餐開吃，飽腹恢復");
+  };
+  const heatFood = () => {
+    if (microwave === "done") return takeFood();
+    if (microwave === "on") return say("還在加熱，等一下下");
+    begin({ kind: "microwave" });
+    setMicrowave("on");
+    say("把飯放進微波爐加熱");
+  };
+  /** `after`: seconds until it goes on by itself, counted from when they are there. */
+  const nextStep = ((): { label: string; run: () => void; after?: number } | null => {
+    switch (doing?.kind) {
+      case "cook": {
+        const next = doing.dish && COOK_STEPS[doing.step + 1];
+        return next ? { label: next.label, run: () => startCook(doing.dish, doing.step + 1), after: COOK_SECONDS[doing.step] } : null;
+      }
+      case "groom":
+        return doing.mode === "toner" ? { label: "面霜", run: () => groom("cream"), after: 9 } : doing.mode === "cream" ? { label: "面膜", run: () => groom("mask"), after: 9 } : null;
+      case "toilet":
+        return doing.stage === "sit" ? { label: "擦擦", run: () => begin({ kind: "toilet", stage: "wipe" }), after: 14 }
+          : doing.stage === "wipe" ? { label: "沖水", run: () => begin({ kind: "toilet", stage: "flush" }), after: 5 }
+          : doing.stage === "flush" ? { label: "洗手", run: () => begin({ kind: "toilet", stage: "wash" }), after: 4 } : null;
+      case "shower":
+        return doing.stage === "undress" ? { label: "沖澡", run: () => setShower("scrub"), after: 5 }
+          : doing.stage === "scrub" ? { label: "擦乾", run: () => setShower("dry"), after: 22 }
+          : { label: bedtime ? "換睡衣" : "穿好衣服", run: finishBath, after: 8 };
+      case "laundry": return laundryNext;
+      case "microwave": return microwave === "done" ? { label: "拿去吃", run: takeFood } : null;
+      case "outing":
+        if (tcmTreating) return { label: TCM_STAGES[2], run: () => goTcm(2) };
+        if (tcmThere) return tcmStage < TCM_STAGES.length - 1 ? { label: TCM_STAGES[tcmStage + 1]!, run: () => goTcm(tcmStage + 1) } : { label: "再來一副", run: () => goTcm(0) };
+        if (doing.place !== "market") return null;
+        return out ? { label: MARKET_STEPS[doing.step + 1]!.label, run: () => marketGo(doing.step + 1), after: MARKET_SECONDS[doing.step] } : null;
+      default: return null;
+    }
+  })();
+  const groom = (mode: (typeof GROOM_STEPS)[number]["id"]) => {
+    begin({ kind: "groom", mode });
+    say(GROOM_STEPS.find((g) => g.id === mode)!.say);
+  };
+  const stepRef = useRef(nextStep);
+  stepRef.current = nextStep;
+  const stepKey = nextStep?.after ? `${doing?.kind} ${nextStep.label}` : "";
+  useEffect(() => {
+    // What they do on their own meanwhile, or a moment with each other, comes first.
+    if (INSPECT_MODE || !stepKey || !settled || moment || libieAction) return;
+    const t = window.setTimeout(() => stepRef.current?.run(), (stepRef.current?.after ?? 10) * 1000);
+    return () => window.clearTimeout(t);
+  }, [stepKey, settled, moment, libieAction]);
+
   /* Short things end by themselves a moment after they are finished, once
      their sheet is closed, so nobody stands at the washer or the basin
      for the rest of the day. */
-  const over = settled && (
-    soakDone || doing?.kind === "groom" || doing?.kind === "nap" || (doing?.kind === "snack" && doing.got) ||
+  const over = settled && !moment && !libieAction && (
+    soakDone || (doing?.kind === "groom" && nextStep === null) || doing?.kind === "nap" || (doing?.kind === "snack" && doing.got) ||
     (doing?.kind === "toilet" && doing.stage === "wash") ||
     (doing?.kind === "cook" && doing.step === COOK_STEPS.length - 1) ||
     (doing?.kind === "laundry" && laundry !== "open" && laundry !== "hanging") ||
@@ -1870,7 +2050,7 @@ export function App() {
     (doing?.kind === "outing" && !out));
   const endRef = useRef(endDoing);
   endRef.current = endDoing;
-  const overUnwatched = over && (doingPanel === null || panel !== doingPanel);
+  const overUnwatched = over && panel !== "soak";
   const lingers = doing?.kind === "nap" ? 45_000 : 9000;
   useEffect(() => {
     if (!overUnwatched || INSPECT_MODE) return;
@@ -1885,10 +2065,30 @@ export function App() {
   }, [doing, settled]);
   useEffect(() => {
     // A moment with libie lasts ten seconds from when they are there, longer while the sheet is open.
-    if (!libieAction || !settled || panel === "libie") return;
+    if (!libieAction || !settled) return;
     const t = window.setTimeout(() => setLibieAction(null), 10_000);
     return () => window.clearTimeout(t);
   }, [libieAction, settled, panel]);
+  useEffect(() => {
+    if (!libieComes) return;
+    const t = window.setTimeout(() => setLibieComes(false), 16_000);
+    return () => window.clearTimeout(t);
+  }, [libieComes]);
+  useEffect(() => {
+    // A hug is a hug from when they are really there.
+    if (!moment || !settled) return;
+    const t = window.setTimeout(() => setMoment(null), COUPLE[moment].seconds * 1000);
+    return () => window.clearTimeout(t);
+  }, [moment, settled]);
+  useEffect(() => {
+    // Someone sent to a bare piece of floor, a door or a window goes back to what they were doing after a while.
+    const timers = (["tuan", "shu"] as const).map((who) => {
+      const to = walk[who];
+      const stays = to === undefined || (typeof to === "string" && !/^(door|window):/.test(to));
+      return stays ? 0 : window.setTimeout(() => leaveWalk(who), typeof to === "string" ? 22_000 : 120_000);
+    });
+    return () => timers.forEach((t) => window.clearTimeout(t));
+  }, [walk]);
   useEffect(() => {
     if (INSPECT_MODE) return;
     const timers = (["tuan", "shu"] as const).map((who) => {
@@ -1915,11 +2115,11 @@ export function App() {
         mood: percent(st.mood + (now === "sofa" || now === "cat" || now === "balcony" || busy?.kind === "tv" ? 2 : -1)),
       };
       setStats(next);
-      if (st.energy >= 35 && next.energy < 35) say("睏了，喝杯咖啡或小睡一下", { open: "status" });
-      if (st.hunger >= 35 && next.hunger < 35) say("餓了，做飯或熱隔夜飯吃", { open: "fridge" });
+      if (st.energy >= 35 && next.energy < 35) say("睏了，喝杯咖啡或小睡一下", "nap");
+      if (st.hunger >= 35 && next.hunger < 35) say("餓了，吃點東西吧", "snack");
       if (!ill && now !== "sleep" && next.energy < 30 && Math.random() < 0.25) {
         setSick(true);
-        say("有點不舒服，量體溫休息一下", { open: "status" });
+        say("有點不舒服，喝杯養生茶休息一下", "medicine");
       }
       setLibieStats((cat) => ({
         hunger: percent(cat.hunger - 3),
@@ -1938,7 +2138,7 @@ export function App() {
       if (saved === "sleep" && routine.activity !== "sleep") saveActivity("auto");
       else setSolo((all) => ({ ...all, [who]: "sofa" }));
     }
-    say(`${NAME[who]}起床啦，${NAME[who === "tuan" ? "shu" : "tuan"]}手機收到通知`, { greet: true });
+    say(`${NAME[who]}起床啦，${NAME[who === "tuan" ? "shu" : "tuan"]}手機收到通知`, "greet");
   };
   const wakeRef = useRef(wakeUp);
   wakeRef.current = wakeUp;
@@ -1967,6 +2167,7 @@ export function App() {
     dayPart.current = routine.label;
     // The day moves on: nobody stays out, on the round chair or where they were sent. Work in hand is finished first.
     setWalk({});
+    setOwn({});
     setSolo({});
     if (doing && ["outing", "roundSofa", "tv"].includes(doing.kind)) begin(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1975,17 +2176,18 @@ export function App() {
   /* ---- where everyone is ---- */
   /* Looking into the fridge or the wardrobe: whoever is operated goes there, and comes back when the sheet is closed. */
   /* Office and clinic during working hours count as out too: the way home shows there as well. */
-  const atWork = workday && doing === null && !solo[controlWho] && !libieAction && isOfficeDay(clock.weekday);
+  const atWork = workday && doing === null && !solo[controlWho] && !own[controlWho] && !libieAction && isOfficeDay(clock.weekday);
   const errand: SpotId | null =
-    out || atWork || doing?.kind === "cupping" ? null
-    : panel === "fridge" ? `fridge.${controlWho}` : panel === "wardrobe" ? `wardrobe.${controlWho}` : null;
+    panel === "npc" && npcId && (out || atWork) ? `visitor:${npcId}` as SpotId
+    : out || atWork || doing?.kind === "cupping" ? null
+    : panel === "snack" ? `fridge.${controlWho}` as SpotId : panel === "clothes" ? `wardrobe.${controlWho}` as SpotId : null;
   const going: typeof walk = errand ? { ...walk, [controlWho]: errand } : walk;
-  const scene = useStable<Scene3D>(sceneFor({
+  const situation: Situation = {
     activity: resolved,
     workday: workday ? { tuan: isOfficeDay(clock.weekday) ? "office" : "desk", shu: isOfficeDay(clock.weekday) ? "clinic" : "sofa" } : null,
     doing, solo, catCare: libieAction, walk: going,
     hour: clock.hour,
-    beat: INSPECT_MODE ? 0 : Math.floor(Date.now() / 60000),
+    beat: INSPECT_MODE ? 0 : Math.floor(Date.now() / 28000),
     tv: tvPlaying,
     gaming: pcMode === "game",
     /* Meals follow the clock: breakfast (07:00-09:00) is always milk
@@ -2000,30 +2202,74 @@ export function App() {
     drink: making ? { variant: CUP[making.kind], ready: cupReady } : null,
     kettleOn: kettleHeating,
     microwaveOn: microwave === "on" && heaterThere,
-    fridgeOpen: panel === "fridge" && !out,
+    fridgeOpen: panel === "snack" && !out,
     laundry,
     sweating: soaking?.kind === "foot" && soaking.min >= sweatAt,
     soakDone, cupCount, cupPart, dirtyCount,
     litterClean: libieStats.litter >= 80,
-  }));
+  };
+  /** What they do by the tables, and over it what a tap asked of one of them or of both for a while. */
+  const scene = useStable<Scene3D>(((): Scene3D => {
+    const base = sceneFor(situation);
+    const next: Scene3D = { ...base, again };
+    if (libieComes && !libieAction) next.cat = sceneFor({ ...situation, doing: null, solo: {}, catCare: "come" }).cat;
+    if (doing?.kind === "outing" && doing.place === "gym" && !GYM_STEPS[doing.step] && next.tuan.spot.startsWith("gym/") && !next.tuan.spot.startsWith("gym/rest")) {
+      const act = PLACE_ACTS.gym[doing.step];
+      if (act) for (const who of ["tuan", "shu"] as const) next[who] = { spot: `gym/${act.step}.${who}` as SpotId, ...act[who], action: act[who].action ?? null };
+    }
+    if (libieAction && catBy) {
+      const mate = other(catBy);
+      const doer = CAT_DOER[libieAction];
+      const does = base[doer ?? catBy];
+      next[catBy] = { ...does, spot: does.spot.replace(/^cat\.\w+$/, `cat.${catBy}`) as SpotId, ...(libieAction === "come" && { action: "callCat" as const }) };
+      next[mate] = sceneFor({ ...situation, catCare: null })[mate];
+    }
+    for (const who of ["tuan", "shu"] as const) {
+      const mine = own[who];
+      if (mine) next[who] = mine.scene;
+    }
+    if (moment) {
+      const { action } = COUPLE[moment];
+      const [a, b] = [base.tuan, base.shu];
+      const beside = a.spot.slice(0, a.spot.lastIndexOf(".")) === b.spot.slice(0, b.spot.lastIndexOf("."));
+      if (moment === "talk" && beside && !walk.tuan && !walk.shu) {
+        next.tuan = { ...a, action };
+        next.shu = { ...b, action };
+      } else {
+        next.tuan = { spot: "mate.tuan", action, needs: "mate" };
+        next.shu = { spot: "mate.shu", action, needs: "mate" };
+      }
+    } else if (panel === "phone") {
+      const me = next[controlWho];
+      if (LIGHT.has(me.action) && !me.effects?.zzz && !["spa", "swim", "prone", "sleep"].includes(me.pose ?? "") && !/^(spa|bed)\./.test(me.spot)) next[controlWho] = { ...me, action: "phone" };
+    }
+    return next;
+  })());
   const drink = useStable(making ? { kind: making.kind, phase: making.phase } : null);
 
-  /* Arrived: the 3D home reports each of them; without a report 14 s are
-     enough for the longest way. Someone who went elsewhere is not waited for. */
+  /* Arrived: the 3D home reports each of them; without a report 30 s are
+     enough for the longest way, errands included. Someone who went elsewhere is not waited for. */
   const [arrived, setArrived] = useState<Partial<Record<Who, SpotId>>>({});
   const places = `${scene.tuan.spot} ${scene.shu.spot}`;
   const [waitedFor, setWaitedFor] = useState("");
   useEffect(() => {
     if (INSPECT_MODE) return;
-    const t = window.setTimeout(() => setWaitedFor(places), 14_000);
+    const t = window.setTimeout(() => setWaitedFor(places), 30_000);
     return () => window.clearTimeout(t);
   }, [places]);
   const there = waitedFor === places ||
-    (["tuan", "shu"] as const).every((who) => Boolean(solo[who] || going[who]) || arrived[who] === scene[who].spot);
+    (["tuan", "shu"] as const).every((who) => (!moment && Boolean(solo[who] || going[who] || own[who])) || arrived[who] === scene[who].spot);
   useEffect(() => setSettled(there), [there]);
+  const ownThere = (["tuan", "shu"] as const).filter((who) => own[who]?.seconds && arrived[who] === own[who]!.scene.spot).join();
+  useEffect(() => {
+    if (!ownThere) return;
+    const timers = (ownThere.split(",") as Who[]).map((who) => window.setTimeout(() => leaveWalk(who), (own[who]?.seconds ?? 10) * 1000));
+    return () => timers.forEach((t) => window.clearTimeout(t));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownThere]);
 
-  /* The place the operated character is in, for the title and the order
-     of the actions. It stands still while that sheet is open: the buttons
+  /* The place the operated character is in, for the title and what can be
+     done there. It stands still while that sheet is open: the buttons
      must not change under the finger because someone walks by a door. */
   const heading = walk[controlWho];
   const bound: Here | null = Array.isArray(heading) ? roomAt(heading[0], heading[1]) : roomOfSpot(heading ?? scene[controlWho].spot);
@@ -2034,179 +2280,256 @@ export function App() {
   if (panel !== "do" || hereRef.current.who !== controlWho) hereRef.current = { who: controlWho, room: roomNow };
   const here = hereRef.current.room;
   const homeRoom = HOME_ROOMS.find((r) => r.id === here)?.id ?? null; // null when out
+  const place = homeRoom === null ? (here as PlaceId) : null;
   const hereLabel = homeRoom ? ROOM_LABEL[homeRoom] : OUTINGS.find((o) => o.id === here)?.at ?? "外面";
 
-  /* ---- buttons that appear in more than one place ---- */
-  interface Act { label: string; on?: boolean; sub?: string; run: () => void }
+  /* ---- everything that can be started, by its name in interact.ts ---- */
   const plain = doing === null && libieAction === null;
-  const pick = (id: ActivityId): Act => ({
-    label: activityOf(id).label, on: plain && saved === id, run: () => choose(id),
-  });
-  /** Work means work on the screen as well, whatever was open there before. */
-  const desk: Act = { ...pick("work"), run: () => { setPcMode("work"); choose("work"); } };
-  const ACT = {
-    tv: { label: "看電視", on: doing?.kind === "tv", run: () => (doing?.kind === "tv" ? openPanel("tv") : watchTv()) },
-    phone: { label: "刷手機", on: plain && saved === "phone", run: usePhone },
-    computer: { label: "用電腦", run: useComputer },
-    foot: { label: "泡腳", on: doing?.kind === "foot", run: () => (doing?.kind === "foot" ? openPanel("wellness") : startWellness("foot")) },
-    cupping: { label: "拔罐", on: doing?.kind === "cupping", run: () => (doing?.kind === "cupping" ? openPanel("wellness") : startWellness("cupping")) },
-    guasha: { label: "刮痧", on: doing?.kind === "guasha", run: () => (doing?.kind === "guasha" ? openPanel("wellness") : startWellness("guasha")) },
-    acupuncture: { label: "針灸", on: doing?.kind === "acupuncture", run: () => (doing?.kind === "acupuncture" ? openPanel("wellness") : startWellness("acupuncture")) },
-    wellness: {
-      label: "養生套餐",
-      run: () => {
-        if (!soaking) goActivity("wellness");
-        openPanel("wellness");
-      },
-    },
-    roundSofa: { label: "坐圓沙發", on: doing?.kind === "roundSofa", run: () => (doing?.kind === "roundSofa" ? openPanel("roundSofa") : sitRoundSofa()) },
-    cook: { label: "選菜做飯", on: doing?.kind === "cook", run: openCook },
-    dishes: { label: "洗碗", run: () => (doing?.kind === "cook" ? openPanel("cook") : startCook(null, COOK_STEPS.length - 1)) },
-    drink: { label: "泡飲品", on: making !== null, run: () => openPanel("drink") },
-    kettle: { label: "燒水泡茶", on: kettle !== null, run: () => openDrink("kettle") },
-    fridge: { label: "開冰箱", run: () => openPanel("fridge") },
-    microwave: { label: "微波爐", on: microwave !== "off", run: () => openPanel("microwave") },
-    recipes: { label: "一周菜譜", run: () => openPanel("recipes") },
-    calendar: { label: "冰箱日曆", run: () => openPanel("calendar") },
-    wardrobe: { label: "換衣服", run: () => openPanel("wardrobe") },
-    laundry: { label: "洗衣服", on: !laundryFree, run: () => openPanel("laundry") },
-    groom: { label: "洗漱護膚", on: doing?.kind === "groom", run: () => openPanel("groom") },
-    toilet: { label: "上廁所", on: doing?.kind === "toilet", run: () => openPanel("toilet") },
-    shower: { label: "洗澡", on: doing?.kind === "shower", run: () => openPanel("shower") },
-    dumbbell: { label: "舉啞鈴", on: plain && saved === "workout" && fitnessMode === "dumbbell", run: () => startFitness("dumbbell") },
-    hoop: { label: "搖呼啦圈", on: plain && saved === "workout" && fitnessMode === "hoop", run: () => startFitness("hoop") },
-    scale: { label: "站體重秤", on: plain && saved === "workout" && fitnessMode === "scale", run: () => startFitness("scale") },
-    libie: { label: "照顧貓咪", run: () => openPanel("libie") },
-    outing: { label: homeRoom ? "出門" : "去別處", on: out, run: () => openPanel("outing") },
-    vacuum: { label: "掃拖機", on: vacuum.mode !== "docked", run: () => openPanel("vacuum") },
-  } satisfies Record<string, Act>;
-
-  /* What can be done in each room. Someone at the other end of the house
-     walks over by themselves. */
-  const roomActs: Record<RoomId, Act[]> = {
-    livingRoom: [pick("sofa"), ACT.tv, ACT.phone, ACT.foot, ACT.wellness],
-    kitchen: [ACT.cook, pick("cook"), pick("eat"), ACT.dishes, ACT.fridge, ACT.microwave, ACT.drink, ACT.recipes],
-    master: [{ ...pick("sleep"), label: "睡大床" }, ACT.roundSofa, ACT.cupping],
-    wardrobe: [ACT.wardrobe, ACT.laundry],
-    masterBath: [ACT.groom, ACT.toilet, ACT.shower, pick("spa"), ACT.laundry],
-    leisure: [pick("cat"), ACT.libie, ACT.dumbbell, ACT.hoop, ACT.scale],
-    guest: [desk, { ...ACT.computer, label: "打折遊戲" }],
-    guestBath: [ACT.toilet, ACT.groom, ACT.shower],
-    hall: [ACT.outing, ACT.vacuum, ACT.wardrobe],
-    balcony: [{ ...pick("balcony"), label: "喝飲品" }, ACT.laundry],
-  };
-  /* The same for the operated one alone: things for one person, and pieces to go to. */
-  const alone = (id: SoloId): Act => ({
-    label: SOLO[id].label, on: solo[controlWho] === id && !walk[controlWho],
-    run: () => goAlone(controlWho, id),
-  });
-  const visit = (label: string, target: SpotId, line: string): Act => ({
-    label, on: walk[controlWho] === target,
-    run: () => {
-      sendTo(target, line);
-      if (out) requestFollow(controlWho);
-      closePanel();
-    },
-  });
-  const soloActs: Record<RoomId, Act[]> = {
-    livingRoom: [
-      alone("sofa"), alone("phone"),
-      visit("單人沙發", "item:armchair.use", "坐到單人沙發上"), visit("看書架", "item:bookshelf.use", "去書架前挑本書"),
-    ],
-    kitchen: [alone("cook"), alone("eat"), ACT.fridge],
-    master: [alone("sleep"), alone("book")],
-    wardrobe: [ACT.wardrobe, visit("照鏡子", "item:standing-mirror.use", "去照照鏡子"), visit("坐更衣凳", "item:dressing-bench.use", "坐在更衣凳上")],
-    masterBath: [alone("groom"), alone("toilet"), alone("shower"), alone("spa")],
-    leisure: [alone("cat"), alone("dumbbell"), alone("hoop"), alone("scale")],
-    guest: [alone("work"), visit("躺客床", `guestBed.${controlWho}`, "去客床躺一會")],
-    guestBath: [alone("toilet"), alone("groom"), alone("shower")],
-    hall: [visit("坐穿鞋凳", "item:shoe-bench.use", "坐在玄關的凳子上"), ACT.vacuum],
-    balcony: [alone("balcony"), visit("看花草", "item:planter-1.use", "去陽台看花草")],
-  };
-  /** The place outside they are in, unless it has a sheet of its own. */
-  const place = homeRoom === null && here !== "market" && here !== "gym" ? (here as PlaceId) : null;
-  const outActs: Act[] = [
-    ...(place === null ? [] : PLACE_ACTS[place].flatMap((act, i): Act[] => (act.step === "entry" ? [] : [{
-      label: act.label, on: (doing?.kind === "outing" ? doing.step : 0) === i, run: () => doThere(place, i),
-    }]))),
-    { label: "回小屋", run: goHome },
-    ...(doingPanel === "market" ? [{ label: "繼續買菜", run: () => openPanel("market") } as Act] : []),
-    ...(doingPanel === "gym" ? [{ label: "換個項目", run: () => openPanel("gym") } as Act] : []),
-    { ...ACT.outing, on: false },
-  ];
-
-  /* Everything that is going on now, machines included. */
-  const backToIt = (id: PanelId | null) => {
-    setWalk({});
-    setSolo({});
-    if (id) openPanel(id);
+  /** Both of them; the whole of it from the start. */
+  const all = (run: () => void) => () => { run(); closePanel(); };
+  const screen = (mode: typeof pcMode, line: string, page?: PanelId) => () => {
+    setPcMode(mode);
+    goActivity("work", line);
+    if (page) openPanel(page);
     else closePanel();
   };
-  const running: { key: string; label: string; detail: string; open?: () => void; end?: { label: string; onClick: () => void } }[] = [];
-  if (doingText) {
-    running.push({
-      key: "doing", label: doingText.label, detail: doingText.detail,
-      open: () => backToIt(doingPanel), end: { label: doingText.end, onClick: endDoing },
-    });
-  } else if (saved !== "auto" && manualFresh && (plain || libieAction)) {
-    running.push({
-      key: "activity", label: activityOf(saved).label, detail: "",
-      open: () => backToIt(saved === "phone" ? "phone" : saved === "workout" ? "fitness" : saved === "wellness" ? "wellness" : null),
-      end: { label: "結束", onClick: () => goActivity("auto") },
-    });
-  }
-  for (const who of ["tuan", "shu"] as const) {
-    const id = solo[who];
-    if (walk[who]) {
-      const spot = walk[who];
-      const room = Array.isArray(spot) ? roomAt(spot[0], spot[1]) : null;
-      running.push({
-        key: `walk-${who}`, label: NAME[who], detail: room ? `在${ROOM_LABEL[room]}走走` : "在旁邊待一會",
-        end: { label: "回去", onClick: () => leaveWalk(who) },
-      });
-    } else if (id) {
-      running.push({
-        key: `solo-${who}`, label: NAME[who], detail: SOLO[id].label,
-        end: { label: "結束", onClick: () => endSolo(who) },
-      });
+  const couple = (id: CoupleId) => () => {
+    stepAway("tuan");
+    stepAway("shu");
+    setMoment(id);
+    bump({ mood: 8 });
+    say(COUPLE[id].line);
+    closePanel();
+  };
+  /** Tapped at libie, or by one alone: the other is left in peace. */
+  const care = (id: CatCare) => (t?: TapTarget) => { careForLibie(id, t || onlyOne ? controlWho : null); closePanel(); };
+  const takePicture = () => {
+    closePanel();
+    unlockHomeAudio();
+    onPhoneEvent({ kind: "photo", name: "相機" });
+    window.setTimeout(() => { playShutter(); savePhoto(controlWho, "couple", "小團小鼠合照"); }, 1400);
+    say("茄子！合照存進相冊了");
+  };
+  const callHome = () => {
+    closePanel();
+    const mate = NAME[other(controlWho)];
+    setCallState({ phase: "talking", video: false });
+    window.setTimeout(() => setCallState(null), 9000);
+    say(`打給${mate}：下班一起吃飯呀`);
+  };
+  /** Which step of cooking belongs to the piece that was tapped. */
+  const COOK_AT: Record<string, number> = { "kitchen-run": 0, "chopping-board": 1, island: 1, pan: 2, pot: 2, "rice-cooker": 3 };
+  const takeMedicine = () => {
+    makeDrink("wellness-tea", "紅棗枸杞菊花養生茶");
+    setSick(false);
+    bump({ energy: 15, mood: 10 });
+    say("喝養生茶吃藥，舒服多了");
+    closePanel();
+  };
+  const deepSleep = () => {
+    setStats((st) => ({ ...st, energy: 100 }));
+    setSick(false);
+    choose("sleep", "深睡一夜，精神滿格");
+  };
+  const standUp = () => {
+    closePanel();
+    if (solo[controlWho] || own[controlWho] || walk[controlWho]) { endSolo(controlWho); leaveWalk(controlWho); }
+    else if (doing) endDoing();
+    else if (saved !== "auto") goActivity("auto");
+    else goAlone(controlWho, "sofa");
+  };
+  const chair = (patch: Partial<Extract<Doing, { kind: "roundSofa" }>>, line: string) => () => {
+    if (doing?.kind === "roundSofa") begin({ ...doing, ...patch });
+    say(line);
+    closePanel();
+  };
+  const RUN: Record<DeedId, (t?: TapTarget) => void> = {
+    sofaOne: () => goAlone(controlWho, "sofa"), sofa: () => choose("sofa"),
+    tv: () => { closePanel(); watchTv(); }, remote: () => openPanel("tv"),
+    phoneOne: () => goAlone(controlWho, "phone"), phone: () => choose("phone"),
+    bookOne: () => goAlone(controlWho, "book"), book: all(() => sitRoundSofa("book")), roundSofa: all(() => sitRoundSofa("phone")),
+    chairBook: chair({ mode: "book" }, "靠著圓沙發一起看書"), chairPhone: chair({ mode: "phone" }, "靠著圓沙發一起刷手機"),
+    spin: chair({ fast: true }, "圓沙發轉快一點，抓穩啦"), slow: chair({ fast: false }, "圓沙發慢慢轉"),
+    chairCat: () => { bumpLibie({ mood: 10 }); chair({ cat: true }, "libie 跳上圓沙發趴旁邊")(); }, chairNoCat: chair({ cat: false }, "libie 跳下沙發去玩了"),
+    up: standUp, stop: standUp,
+    balconyOne: () => goAlone(controlWho, "balcony"), balcony: () => choose("balcony"),
+    nap: all(() => { begin({ kind: "nap" }); bump({ energy: 40 }); say("小睡一下，恢復精力"); }),
+    sleepOne: () => goAlone(controlWho, "sleep"), sleep: deepSleep, wake: all(() => wakeUp(controlWho)),
+    work: screen("work", "兩人去客房書桌並排工作"), game: screen("game", "一起打英雄聯盟"),
+    deals: screen("deals", "電腦打開了：本週特價遊戲", "deals"), web: screen("browser", "電腦打開了，上網看看", "web"),
+    workOne: () => { setPcMode("work"); goAlone(controlWho, "work"); },
+    cookToday: all(() => startCook(dishToday())), cookOne: () => goAlone(controlWho, "cook"), dish: () => openPanel("dish"),
+    cookStep: all(() => { if (doing?.kind === "cook") startCook(doing.dish, bubbleItem.current ? COOK_AT[bubbleItem.current] ?? doing.step : doing.step); }),
+    eatOne: () => goAlone(controlWho, "eat"), eat: () => { bump({ hunger: 45, mood: 8 }); choose("eat"); },
+    heat: all(heatFood), dishes: all(() => startCook(null, COOK_STEPS.length - 1)),
+    snack: () => openPanel("snack"), drink: () => openPanel("drink"),
+    latte: all(() => makeCoffee("latte")), americano: all(() => makeCoffee("americano")), plainMilktea: all(() => makeMilktea(false)), pearl: all(() => makeMilktea(true)), sweetness: () => openPanel("drink"),
+    coffee: all(() => makeCoffee(coffeeType)), milktea: all(() => makeMilktea(true)), tea: all(() => makeTea("tea")), wellnessTea: all(() => makeTea("wellness-tea")),
+    brushOne: () => goAlone(controlWho, "groom"), brush: all(() => groom("brush")), washFace: all(() => groom("wash")), washHands: all(() => groom("hands")), skin: all(() => groom("toner")),
+    toiletOne: () => goAlone(controlWho, "toilet"), toilet: all(() => { begin({ kind: "toilet", stage: "sit" }); say(TOILET_STEPS[0]!.say); }),
+    showerOne: () => goAlone(controlWho, "shower"), shower: all(() => setShower("undress")), spaOne: () => goAlone(controlWho, "spa"), spa: () => choose("spa"),
+    clothes: () => openPanel("clothes"),
+    dumbbellOne: () => goAlone(controlWho, "dumbbell"), dumbbell: all(() => startFitness("dumbbell")), hoopOne: () => goAlone(controlWho, "hoop"), hoop: all(() => startFitness("hoop")),
+    scaleOne: () => { goAlone(controlWho, "scale"); say(`${weights()}，一共鍛煉了 ${fitness[controlWho]} 次`); }, scale: all(() => startFitness("scale")),
+    foot: all(() => startWellness("foot")), cupping: all(() => startWellness("cupping")), guasha: all(() => startWellness("guasha")), acupuncture: all(() => startWellness("acupuncture")),
+    laundry: all(doLaundry),
+    sweep: all(() => {
+      const near = VACUUM_ROOMS.find((r) => r.room === homeRoom);
+      if (vacuum.mode === "paused" || !near) { setVacuum.mutate({ ...vacuum, mode: "cleaning" }); say("掃拖機開始打掃"); }
+      else sweep(near);
+    }),
+    pause: all(() => { pauseVacuum(); say("掃拖機停下來等你"); }), dock: all(() => { setSteer(false); dockVacuum(); say("掃拖機回去充電"); }),
+    sweepRoom: () => openPanel("sweep"), steer: all(() => { setSteer(true); say("點地板，掃拖機就跟著去"); }),
+    water: all(() => goTo({ to: "item:planter-1.use", label: "澆花", icon: "can", line: "給陽台的花草澆澆水", scene: { action: "waterPlant" }, seconds: 11 })),
+    restock: all(() => { setFridgeStock({ leftover: 2, fruit: 3, yogurt: 2, drink: 4, ingredient: 3 }); sendTo(`fridge.${controlWho}` as SpotId, "補貨完成，冰箱滿啦"); }),
+    calendar: () => openPhone("calendar"), recipes: () => openPhone("recipes"),
+    hug: couple("hug"), holdHands: couple("holdHands"), talk: couple("talk"), highFive: couple("highFive"), photo: takePicture, call: callHome, goHome,
+    pet: care("pet"), comb: care("brush"), wand: care("wand"), feed: care("feed"), scoop: care("scoop"), come: care("come"), tunnel: care("tunnel"), scratch: care("scratch"), knead: care("knead"),
+    chat: (t) => { if (t?.kind === "visitor") { setNpcId(t.id); openPanel("npc"); } },
+    treat: (t) => { if (t?.kind === "visitor") goTcm(0, Math.max(0, TCM_PATIENTS.findIndex((p) => patientId(p.name) === t.id))); closePanel(); },
+    nurse: () => doThere("clinic", 0),
+  };
+
+  /* ---- taps ---- */
+  /** The piece the open bubble, or the last tap, belongs to. */
+  const bubbleItem = useRef<string | null>(null);
+  const sceneOf = (who: Who): ActorScene => scene[who];
+  const areaOf = (who: Who): string | null => (going[who] ? null : placeOf(sceneOf(who).spot));
+  const nowFor = (me: Who): Moment => ({
+    me, switched: me !== controlWho,
+    together: areaOf("tuan") === areaOf("shu"),
+    out: areaOf(me) as PlaceId | null,
+    asleep: !walk[me] && Boolean(sceneOf(me).effects?.zzz),
+    tiedUp: /^(cupping|shower|towel|toilet|flush|spa)\./.test(sceneOf(me).spot) && !walk[me],
+    on: walk[me] ? "" : String(sceneOf(me).spot),
+    tvOn: doing?.kind === "tv",
+    cooking: doing?.kind === "cook" && doing.dish !== null,
+    chair: doing?.kind === "roundSofa" ? { fast: doing.fast, cat: doing.cat, mode: doing.mode } : null,
+    vacuum: vacuum.mode, cat: libieStats, patients: PATIENT_IDS,
+  });
+  const run = (use: Use, target: TapTarget) => {
+    setBubble(null);
+    if (isVisit(use)) goTo(use);
+    else RUN[use.deed](target);
+  };
+  const onTarget = (t: TapTarget, at: ScreenPoint) => {
+    const open = bubble !== null || panel !== null;
+    closePanel();
+    bubbleItem.current = t.kind === "item" ? t.id : null;
+    const line = "line" in t && typeof t.line === "string" ? t.line : "";
+    if (t.kind === "floor") {
+      if (steer) return driveVacuum(t.x, t.z);
+      return open ? undefined : sendTo([t.x, t.z]);
     }
-  }
-  if (making) {
-    running.push({
-      key: "drink", label: making.label, detail: cupReady ? "做好了" : brewText(), open: () => backToIt("drink"),
-      end: { label: cupReady ? "喝完了" : "不做了", onClick: () => (doing?.kind === "drink" ? endDoing() : setMaking(null)) },
-    });
-  }
-  if (kettle !== null) {
-    running.push({
-      key: "kettle", label: "燒水器", detail: kettleReady ? "水開了" : "燒水中",
-      open: () => { setDrinkPage("kettle"); backToIt("drink"); },
-      end: { label: "關掉", onClick: () => { setKettle(null); if (doing?.kind === "drink" && !making) begin(null); } },
-    });
-  }
-  if (microwave !== "off") {
-    running.push({
-      key: "microwave", label: "微波爐", detail: microwave === "on" ? "加熱中" : "熱好了，取餐吃", open: () => backToIt("microwave"),
-      end: { label: "關掉", onClick: () => { setMicrowave("off"); if (doing?.kind === "microwave") begin(null); } },
-    });
-  }
+    if (t.kind === "thing") {
+      const step = t.step ? PLACE_ACTS[t.place].findIndex((a) => a.step === t.step) : -1;
+      if (step >= 0) return doThere(t.place, step);
+      return line ? say(line) : undefined;
+    }
+    if (bubble && sameTarget(bubble.target, t)) return; // the same thing again: only shut
+    if (t.kind === "person" && t.who !== controlWho) requestFollow(t.who);
+    if (t.kind === "cat") {
+      unlockHomeAudio();
+      if (Math.random() < 0.5) playMeow("greet");
+      else playPurr(2.4, true);
+    }
+    const answer = usesOf(t, nowFor(t.kind === "person" ? t.who : controlWho));
+    if (!answer) {
+      const word = line || ("label" in t ? t.label : "");
+      return word ? say(word) : undefined;
+    }
+    const only = answer.uses[0];
+    if (answer.uses.length === 1 && only && !answer.ask) return run(only, t);
+    setBubble({ target: t, title: answer.title, uses: answer.uses, at, nonce: (bubble?.nonce ?? 0) + 1 });
+  };
+  /** For the check tools and for hosts whose view only knows the old callbacks. */
+  const fingerRef = useRef<ScreenPoint>({ x: 0, y: 0 });
+  const oldTap = useRef(0);
+  const tapped = (t: TapTarget) => {
+    oldTap.current = performance.now();
+    onTarget(t, fingerRef.current);
+  };
+  const piece = (id: string, label = "", line = "") => tapped({ kind: "item", id, label, line });
+  const pointOf = (t: TapTarget, fallback: ScreenPoint | null) => (): ScreenPoint | null => {
+    const view = viewRef.current as (HomeViewControls & { project?: (t: TapTarget) => ScreenPoint | null }) | null;
+    return view?.project ? view.project(t) : fallback;
+  };
+
+  /** Heads that a bubble must leave in view. */
+  const facesBut = (who: Who | null): ScreenPoint[] => (["tuan", "shu"] as const).flatMap((w) => (w === who ? [] : pointOf({ kind: "person", who: w }, null)() ?? []));
+
+  /* ---- everything that is going on now, machines included ---- */
+  const running: (NowDoing & { key: string })[] = [];
   const stopLaundry = () => {
     setLaundry("idle");
     if (doing?.kind === "laundry") begin(null);
     say(laundry === "open" ? "衣服放回髒衣籃了" : "衣服收好了");
   };
-  if (!laundryFree) {
+  const press = (s: { label: string; run: () => void } | null) => (s ? { label: s.label, onClick: s.run } : undefined);
+  if (moment) running.push({ key: "moment", label: DEEDS[moment][0], end: { label: "好了", onClick: () => setMoment(null) } });
+  if (libieAction) running.push({ key: "libie", label: LIBIE_CARE.find((c) => c.id === libieAction)!.label, end: { label: "好了", onClick: () => setLibieAction(null) } });
+  const mine = (who: Who) => {
+    const id = solo[who];
+    if (own[who]) running.push({ key: `own-${who}`, label: NAME[who], detail: own[who]!.label, end: { label: "好了", onClick: () => leaveWalk(who) } });
+    else if (id) running.push({ key: `solo-${who}`, label: NAME[who], detail: SOLO[id].label, end: { label: "結束", onClick: () => endSolo(who) } });
+  };
+  mine(controlWho);
+  if (doingText) {
     running.push({
-      key: "laundry", label: "洗衣機", detail: laundryText[laundry], open: () => backToIt("laundry"),
-      end: { label: "結束", onClick: stopLaundry },
+      key: "doing", label: doingText.label, detail: doingText.detail, next: press(nextStep), end: { label: doingText.end, onClick: endDoing },
+      onOpen: doing?.kind === "tv" ? () => openPanel("tv") : soaking ? () => openPanel("soak") : tcmThere ? () => openPanel("patient")
+        : doing?.kind === "cook" && doing.dish ? () => openPanel("dish")
+        : doing?.kind === "roundSofa" ? () => openPanel("roundSofa")
+        : doing?.kind === "groom" ? () => openPanel("groom")
+        : doing?.kind === "toilet" ? () => openPanel("toilet")
+        : doing?.kind === "shower" ? () => openPanel("shower")
+        : doing?.kind === "laundry" ? () => openPanel("laundry")
+        : doing?.kind === "microwave" ? () => openPanel("microwave")
+        : doing?.kind === "drink" ? () => openPanel("drink")
+        : doing?.kind === "snack" ? () => openPanel("snack")
+        : doing?.kind === "outing" && doing.place === "market" ? () => openPanel("market")
+        : doing?.kind === "outing" && doing.place === "gym" ? () => openPanel("gym")
+        : doing?.kind === "outing" ? () => openPanel("outing") : undefined,
+    });
+  } else if (atWork) {
+    running.push({ key: "work", label: "上班中", end: { label: "回家", onClick: goHome } });
+  } else if (saved !== "auto" && plain) {
+    running.push({ key: "activity", label: saved === "work" && pcMode !== "work" ? DEEDS[pcMode === "browser" ? "web" : pcMode][0] : activityOf(saved).label, end: { label: "結束", onClick: () => goActivity("auto") } });
+  }
+  mine(other(controlWho));
+  if (making) {
+    running.push({
+      key: "drink", label: making.label, detail: brewText(),
+      end: { label: cupReady ? "喝完了" : "不做了", onClick: () => (doing?.kind === "drink" ? endDoing() : setMaking(null)) },
     });
   }
-  if (vacuum.mode !== "docked") {
+  if (kettle !== null) {
     running.push({
-      key: "vacuum", label: "掃拖機", detail: vacuumText, open: () => openPanel("vacuum"),
-      end: { label: "回充", onClick: dockVacuum },
+      key: "kettle", label: "燒水", detail: kettleReady ? "水開了" : teaNext ? `好了就泡${teaNext.label}` : "",
+      end: { label: "關掉", onClick: () => { setKettle(null); setTeaNext(null); if (doing?.kind === "drink" && !making) begin(null); } },
     });
   }
+  if (microwave !== "off") {
+    running.push({
+      key: "microwave", label: "微波爐", detail: microwave === "on" ? "加熱中" : "熱好了", next: microwave === "done" ? { label: "拿去吃", onClick: takeFood } : undefined,
+      end: { label: "關掉", onClick: () => { setMicrowave("off"); if (doing?.kind === "microwave") begin(null); } },
+    });
+  }
+  if (!laundryFree) running.push({ key: "laundry", label: "洗衣機", detail: laundryText[laundry], next: press(laundryNext), end: { label: "結束", onClick: stopLaundry } });
+  if (vacuum.mode !== "docked") running.push({ key: "vacuum", label: "掃拖機", detail: vacuumText, end: { label: "回充", onClick: dockVacuum } });
+  for (const who of ["tuan", "shu"] as const) {
+    const spot = walk[who];
+    if (!spot || own[who]) continue;
+    const room = Array.isArray(spot) ? roomAt(spot[0], spot[1]) : null;
+    running.push({ key: `walk-${who}`, label: NAME[who], detail: room ? `在${ROOM_LABEL[room]}走走` : "在旁邊待一會", end: { label: "回去", onClick: () => leaveWalk(who) } });
+  }
+  /* One line of it over the buttons: the first that is about them, or a machine that waits for them. */
+  const loud = running.filter((r) => !r.key.startsWith("walk-"));
+  const first = loud.find((r) => r.key !== "laundry" && r.key !== "vacuum") ?? loud.find((r) => r.next) ?? loud[0];
+  const now: NowDoing | null =
+    steer ? { label: "帶掃拖機走", detail: "點地板它就去", end: { label: "好了", onClick: () => setSteer(false) } }
+    : focus === "all" ? { label: "點一個房間去看看" }
+    : first ? { ...first, more: loud.length - 1 } : null;
 
   const nowText =
     doingText ? `${doingText.label}${doingText.detail ? ` · ${doingText.detail}` : ""}`
@@ -2240,6 +2563,15 @@ export function App() {
     setHistoryIndex(next);
     setBrowserUrl(url);
     setAddress(url);
+  };
+  const doNotice = (n: Notice) => {
+    setNotice(null);
+    if (n.act !== "greet") setNotices((list) => list.map((q) => (q.id === n.id ? { ...q, act: undefined } : q)));
+    if (n.act === "greet") greetBack(n.id);
+    else if (n.act === "laundry") { closePanel(); if (laundry === "done") hangClothes(); }
+    else if (n.act === "heat") { closePanel(); if (microwave === "done") takeFood(); }
+    else if (n.act === "medicine") takeMedicine();
+    else if (n.act) RUN[n.act]();
   };
 
   /* ---------------- the pages of the sheet ---------------- */
@@ -2456,197 +2788,293 @@ export function App() {
       )}
     </>
   );
-  const pages: Record<PanelId, () => { title: string; note?: string; aside?: ReactNode; tall?: boolean; body: ReactNode }> = {
+  type Act = { label: string; sub?: string; on?: boolean; run: () => void };
+  const ACT = {
+    tv: { label: "電視", run: () => openPanel("tv") },
+    roundSofa: { label: "圓沙發", run: () => openPanel("roundSofa") },
+    phone: { label: "手機", run: () => openPhone() },
+    computer: { label: "電腦", run: () => openPanel("pc") },
+    wardrobe: { label: "衣櫃", run: () => openPanel("wardrobe") },
+    groom: { label: "洗漱護膚", run: () => openPanel("groom") },
+    toilet: { label: "上廁所", run: () => openPanel("toilet") },
+    shower: { label: "洗澡", run: () => openPanel("shower") },
+    fridge: { label: "冰箱", run: () => openPanel("fridge") },
+    calendar: { label: "日曆", run: () => openPanel("calendar") },
+    recipes: { label: "菜譜", run: () => openPanel("recipes") },
+    cook: { label: "做飯", run: () => openPanel("cook") },
+    microwave: { label: "微波爐", run: () => openPanel("microwave") },
+    outing: { label: "出門", run: () => openPanel("outing") },
+    wellness: { label: "養生套餐", run: () => openPanel("wellness") },
+    foot: { label: "泡腳", run: () => startWellness("foot") },
+    cupping: { label: "拔罐", run: () => startWellness("cupping") },
+    guasha: { label: "刮痧", run: () => startWellness("guasha") },
+    acupuncture: { label: "針灸", run: () => startWellness("acupuncture") },
+    dumbbell: { label: "啞鈴", run: () => startFitness("dumbbell") },
+    hoop: { label: "呼啦圈", run: () => startFitness("hoop") },
+    scale: { label: "量體重", run: () => startFitness("scale") },
+    vacuum: { label: "掃拖機", run: () => openPanel("vacuum") },
+    laundry: { label: "洗衣機", run: () => openPanel("laundry") },
+  } satisfies Record<string, Act>;
+  const [selectedSale, setSelectedSale] = useState<string | null>(null);
+  const [consoleTab, setConsoleTab] = useState<"life" | "fun" | "wellness" | "fitness" | "home" | "view">("life");
+  /** The sheet that belongs to what is going on now, if it has one. */
+  const doingPanel: PanelId | null = doing?.kind === "outing"
+    ? doing.place === "market" ? "market" : doing.place === "gym" ? "gym" : "outing"
+    : doing ? DOING_PANEL[doing.kind] : null;
+  const tcmSection = () => (
+    <>
+        <Section title="中醫院">
+          <p className="text-sm text-dim">獨立的中醫院：候診區等護士喊名字，進中醫診室把脈，拿藥方在候診區等抓藥，付錢進小團小鼠錢包。療程：初診 → 複診好轉（體質改善、藥方調整）→ 鞏固複診 → 完全好結案，病人道謝離開、從名單除掉，新病人補上候診。</p>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="中醫院候診名單">
+            {tcmWaiting.map((pt, i) => {
+              const done = tcmVisits[pt.name] ?? 0;
+              return (
+                <button key={pt.name} type="button" aria-label={`病人${pt.name}，${tcmVisit(pt, done).constitution}，療程${tcmCourseStage(done)}`}
+                  onClick={() => { setTcmPatient(i); setTcmStage(0); }}
+                  className={`min-h-11 rounded-full px-3 text-sm ${i === Math.min(tcmPatient, tcmWaiting.length - 1) ? "bg-sage text-white" : "bg-tile text-ink"}`}>
+                  {pt.name} · {tcmCourseStage(done)}
+                </button>
+              );
+            })}
+          </div>
+          {tcmRoster.cured.length > 0 && (
+            <p className="mt-1.5 text-[13px] text-sage-deep">已完全好結案：{tcmRoster.cured.join("、")}（道謝離開，名單已更新）</p>
+          )}
+          {(() => {
+            const pt = tcmWaiting[Math.min(tcmPatient, tcmWaiting.length - 1)] ?? TCM_PATIENTS[0]!;
+            const done = tcmVisits[pt.name] ?? 0;
+            const visit = tcmVisit(pt, done);
+            const total = visit.herbs.reduce((a, h) => a + h.grams, 0);
+            const stageLines = [
+              `${pt.name}在候診區坐著等，叫號牌顯示下一位。`,
+              `護士阿玲喊：「請${pt.name}進中醫診室！」${pt.name}站起來走進去。`,
+              `陳醫師把脈：${pt.name}手放桌上脈枕，陳醫師三指搭手腕。${visit.pulse}，是${visit.constitution}。${visit.better ?? ""}`,
+              `按體質開「${visit.formula}」，治療：${visit.treatment}。${done > 0 ? "和初診的藥方不一樣，已經調整過。" : "和別的病人不一樣。"}`,
+              `${pt.name}拿著藥方回候診區坐著等，藥師小青在抓藥部幫忙抓藥材。`,
+              `抓藥部抓藥稱藥：${visit.herbs.map((h) => `${h.name}${h.grams}克`).join("、")}，一副共${total}克，包成${pt.packet}。`,
+              done + 1 >= TCM_COURSE_VISITS
+                ? `${pt.name}付診金和藥錢 $${pt.fee} 取藥，收入 +$${pt.fee} 進小團小鼠錢包。陳醫師說完全好了，${pt.name}道謝離開，結案從候診名單除掉，新病人補上。`
+                : `${pt.name}付診金和藥錢 $${pt.fee} 取藥，收入 +$${pt.fee} 進小團小鼠錢包，餘額變成 $${Math.round((tcmStage >= 6 ? money : money + pt.fee) * 10) / 10}。下次複診再看脈，體質會更好。`,
+            ];
+            return (
+            <div className="rounded-2xl bg-tile p-3">
+              <p className="text-base font-semibold text-ink">{pt.name}：{visit.constitution}（療程：{tcmCourseStage(done)}，第 {Math.min(done + 1, TCM_COURSE_VISITS)}/{TCM_COURSE_VISITS} 次）</p>
+              <ol className="mt-1 flex flex-wrap gap-1" aria-label="病人療程階段">
+                {["初診", "複診好轉", "鞏固複診", "完全好結案"].map((stage, i) => (
+                  <li key={stage} aria-current={i === Math.min(done, 3) ? "step" : undefined}
+                    className={`rounded-full px-2 py-1 text-xs ${i === Math.min(done, 3) ? "bg-sage font-semibold text-white" : i < done ? "bg-sage-soft text-sage-deep" : "bg-white text-dim"}`}>
+                    {stage}
+                  </li>
+                ))}
+              </ol>
+              <p className="text-sm text-dim">症狀：{visit.symptoms}。{visit.pulse}。</p>
+              {visit.better && <p className="text-sm text-sage-deep">陳醫師：{visit.better}</p>}
+              <p className="text-sm text-ink">藥方：{visit.formula}；治療：{visit.treatment}；診金藥費 ${pt.fee}</p>
+              <div className="mt-2 flex flex-wrap gap-2" aria-label="藥材和份量">
+                {visit.herbs.map((h) => (
+                  <span key={h.name} className="flex items-center gap-1 rounded-full bg-white px-2 py-1 text-sm text-ink">
+                    <span aria-hidden="true" className="inline-block rounded-full" style={{ width: 8 + h.grams / 3, height: 8 + h.grams / 3, background: h.color }} />
+                    {h.name} {h.grams}克
+                  </span>
+                ))}
+              </div>
+              <ol className="mt-3 flex flex-wrap gap-1" aria-label="中醫院看診流程">
+                {TCM_STAGES.map((stage, i) => (
+                  <li key={stage} aria-current={i === tcmStage ? "step" : undefined}
+                    className={`rounded-full px-2 py-1 text-xs ${i === tcmStage ? "bg-sage font-semibold text-white" : i < tcmStage ? "bg-sage-soft text-sage-deep" : "bg-white text-dim"}`}>
+                    {i + 1}. {stage}
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-2 text-sm text-dim" role="status">{stageLines[tcmStage]}</p>
+              {tcmStage >= 5 && (
+                <div aria-hidden="true" className="mt-2 flex h-14 w-24 items-center justify-center rounded-md text-sm font-semibold text-ink shadow" style={{ background: pt.packetColor }}>
+                  {pt.name} · {visit.formula}
+                </div>
+              )}
+              <p className="mt-2 text-sm text-dim">小團小鼠錢包餘額 ${money}</p>
+              <div className="mt-3 flex gap-2">
+                <button type="button" className="min-h-11 flex-1 rounded-full bg-sage px-3 text-sm font-semibold text-white"
+                  aria-label={tcmStage >= 6 ? `${pt.name}下次複診` : `中醫院下一步：${TCM_STAGES[tcmStage + 1]}`}
+                  onClick={() => {
+                    unlockAudio();
+                    if (tcmStage >= 6) { setTcmStage(0); say(`${pt.name}下次複診會再好轉，體質改善、藥方跟著調整`); return; }
+                    const next = tcmStage + 1;
+                    if (next === 6) {
+                      earn(pt.fee, `${pt.name}診金和藥錢`, "中醫院", "小鼠");
+                      const doneNow = done + 1;
+                      setTcmVisits((v) => ({ ...v, [pt.name]: doneNow }));
+                      if (doneNow >= TCM_COURSE_VISITS) {
+                        // fully cured: discharged off the list, new patient joins
+                        const remaining = tcmRoster.names.filter((n) => n !== pt.name);
+                        let cured = [...tcmRoster.cured, pt.name];
+                        let joining = TCM_POOL.find((x) => !remaining.includes(x.name) && !cured.includes(x.name));
+                        if (!joining) {
+                          // everyone has been cured once: a fresh round joins
+                          cured = [pt.name];
+                          joining = TCM_POOL.find((x) => !remaining.includes(x.name) && x.name !== pt.name);
+                          if (joining) setTcmVisits((v) => ({ ...v, [joining!.name]: 0 }));
+                        }
+                        const names = joining ? [...remaining, joining.name] : remaining;
+                        setTcmRoster({ names, cured });
+                        setTcmPatient(joining ? names.length - 1 : 0);
+                        setTcmStage(0);
+                        const line = `${pt.name}完全好了！付診金和藥錢 $${pt.fee}，道謝離開中醫院，結案從候診名單除掉。${joining ? `新病人${joining.name}加入候診名單，護士阿玲喊名字啦。` : ""}`;
+                        speak(line, { pitch: 1.1, emotion: "calm" });
+                        say(line);
+                        return;
+                      }
+                    }
+                    setTcmStage(next);
+                    speak(stageLines[next]!, { pitch: next === 1 || next === 4 || next === 5 ? 1.2 : 0.85, emotion: "calm" });
+                    say(stageLines[next]!);
+                  }}>
+                  {tcmStage >= 6 ? "下一位病人" : `下一步：${TCM_STAGES[tcmStage + 1]}`}
+                </button>
+                <button type="button" className="min-h-11 rounded-full bg-white px-3 text-sm text-ink" aria-label="去中醫院"
+                  onClick={() => goOut("tcm")}>去中醫院</button>
+              </div>
+            </div>
+            );
+          })()}
+        </Section>    </>
+  );
+  const isOn = (id: DeedId): boolean =>
+    CARE[id] ? libieAction === CARE[id]
+    : id === "tv" ? doing?.kind === "tv" : id === "book" ? doing?.kind === "roundSofa" : id === "foot" || id === "cupping" || id === "guasha" || id === "acupuncture" ? doing?.kind === id
+    : id === "cookToday" ? doing?.kind === "cook" && doing.dish !== null : id === "dishes" ? doing?.kind === "cook" && doing.dish === null
+    : id === "toilet" || id === "shower" || id === "nap" ? doing?.kind === id : id === "laundry" ? !laundryFree : id === "sweep" ? vacuum.mode === "cleaning"
+    : id === "game" || id === "work" ? plain && saved === "work" && (pcMode === "game") === (id === "game")
+    : id === "dumbbell" || id === "hoop" || id === "scale" ? plain && saved === "workout" && fitnessMode === id
+    : plain && saved === id;
+  const take = (item: keyof typeof fridgeStock) => setFridgeStock((st) => ({ ...st, [item]: Math.max(0, st[item] - 1) }));
+  const left = (item: keyof typeof fridgeStock) => ({ sub: `剩 ${fridgeStock[item]}`, disabled: fridgeStock[item] <= 0 });
+  const canClaim = isWorkday && !wageClaimed;
+
+  const pages: Record<PanelId, () => { title: string; note?: string; aside?: ReactNode; tall?: boolean; back?: () => void; body: ReactNode }> = {
     do: () => {
-      const tab = homeRoom === null || (doTab && doTab !== homeRoom) ? doTab : homeRoom;
-      const acts = tab === null ? outActs : onlyOne ? soloActs[tab] : roomActs[tab];
+      if (place) {
+        return {
+          title: `在${hereLabel}`,
+          note: place === "clinic" ? undefined : "也可以直接點人和東西",
+          aside: place === "clinic" ? <Segments label="種類" options={[["care", "看病"], ["break", "歇會"]] as const} value={clinicPart} onChange={setClinicPart} /> : undefined,
+          body: (
+            <Picks>
+              {PLACE_ACTS[place].flatMap((act, i) => (act.step === "entry" || ((place === "market" || place === "gym") && act.step === "main") || act.step === "回家補貨"
+                || (place === "clinic" && CLINIC_BREAK.has(act.step) !== (clinicPart === "break")) ? [] : [
+                <Pick key={act.step} icon={PLACE_ICON[act.label] ?? "star"} label={SHORT[act.label] ?? act.label.slice(0, 5)} aria={act.label} tint={place === "clinic" ? "body" : place === "market" ? "food" : "home"}
+                  on={doing?.kind === "outing" && (place === "market" ? MARKET_STEPS[doing.step]?.label === act.step : place === "gym" ? (GYM_STEPS[doing.step]?.label ?? PLACE_ACTS.gym[doing.step]?.step) === act.step : doing.step === i)}
+                  onClick={() => doThere(place, i)} />,
+              ]))}
+            </Picks>
+          ),
+        };
+      }
+      const list = WISHES.find((w) => w.id === wish) ?? WISHES[0]!;
       return {
-        title: NAME[controlWho],
-        note: running.length === 0 ? `在${hereLabel} · ${routine.label}` : `在${hereLabel}`,
+        title: "想做什麼",
         aside: (
-          <Switch
-            label="誰去做"
-            options={[["both", "一起"], ["one", `只有${NAME[controlWho]}`]]}
-            value={onlyOne ? "one" : "both"}
-            onChange={(value) => setOnlyOne(value === "one")}
-          />
+          <Segments label="誰去做" options={[["both", "一起"], ["one", `只有${NAME[controlWho]}`]] as const} value={onlyOne ? "one" : "both"} onChange={(v) => setOnlyOne(v === "one")} />
         ),
         body: (
           <>
-            {running.length > 0 && (
-              <div className="mb-1 grid gap-1.5">
-                {running.map((r) => <RunningRow key={r.key} label={r.label} detail={r.detail} onOpen={r.open} end={r.end} />)}
-              </div>
-            )}
-            <Chips
-              label="房間"
-              value={tab ?? "out"}
-              onChange={(id) => setDoTab(id === "out" ? null : (id as RoomId))}
-              items={[
-                ...(homeRoom === null ? [["out", hereLabel] as const] : []),
-                ...[...HOME_ROOMS]
-                  .sort((a, b) => Number(b.id === homeRoom) - Number(a.id === homeRoom))
-                  .filter((r) => r.id !== "guestBath" || r.id === homeRoom)
-                  .map((r) => [r.id, r.label] as const),
-              ]}
-            />
-            <Grid cols={4}>{acts.map((a) => <Tile key={a.label} label={a.label} on={a.on} onClick={a.run} />)}</Grid>
+            <Tabs label="種類" value={list.id} onChange={setWish} items={WISHES.map((w) => [w.id, w.label] as const)} />
+            <div className="min-h-[170px]">
+              <Picks>
+                {list.wishes.flatMap(([both, one]) => {
+                  const id = onlyOne ? one : both;
+                  if (!id) return [];
+                  const face = faceOf({ deed: id });
+                  return [<Pick key={id} icon={DEEDS[both][1]} label={onlyOne ? face.label : DEEDS[both][0]} tint={face.tint} on={onlyOne ? false : isOn(both)} onClick={() => RUN[id]()} />];
+                })}
+              </Picks>
+              {list.id === "body" && (
+                <div className="mt-2"><SettingRow label="運動強度">
+                  <Segments label="運動強度" options={[[1, "輕鬆"], [2, "標準"], [3, "高強度"]] as const} value={intensity} onChange={setIntensity} />
+                </SettingRow></div>
+              )}
+              {list.id === "cat" && (
+                <p className="mt-3 text-center text-[13px] text-dim">
+                  {libieStats.hunger < 35 ? "libie 餓了，圍著食碗喵喵叫" : libieStats.litter < 35 ? "貓砂盆該鏟了" : libieStats.coat < 40 ? "長毛有點打結，要梳梳"
+                    : libieStats.mood < 40 ? "libie 想玩，逗逗牠吧" : "libie 尾巴搖搖，心情不錯"}
+                </p>
+              )}
+            </div>
           </>
         ),
       };
     },
 
-    rooms: () => ({
-      title: "去哪",
-      tall: true,
-      aside: (
-        <div className="flex shrink-0" role="group" aria-label="轉動和縮放">
-          {([["left", "向左轉", () => viewRef.current?.rotate(30)], ["right", "向右轉", () => viewRef.current?.rotate(-30)],
-            ["plus", "放大", () => viewRef.current?.zoom(1.25)], ["minus", "縮小", () => viewRef.current?.zoom(0.8)]] as const).map(([icon, name, run]) => (
-            <button key={name} type="button" aria-label={name} onClick={run}
-              className="flex h-11 w-11 items-center justify-center rounded-full text-sage-deep active:bg-tile">
-              <Icon name={icon} />
-            </button>
-          ))}
-        </div>
-      ),
+    outing: () => ({
+      title: "去哪裡",
+      note: `錢包 ${moneyText(money)} · 去旅遊要 $120`,
+      tall: out,
       body: (
         <>
-          <Section title="出門去">
-            <Grid cols={4}>
-              {OUTINGS.map((o) => (
-                <Tile key={o.id} label={o.label}
-                  on={out && doing?.kind === "outing" && doing.place === o.id} onClick={() => goOut(o.id)} />
-              ))}
-              {(out || atWork) && <Tile label="回小屋" tone="main" onClick={goHome} />}
-            </Grid>
-          </Section>
+          <Picks>
+            {OUTINGS.map((o) => (
+              <Pick key={o.id} icon={PLACE_ICON[o.label] ?? "door"} label={o.label} sub={o.id === "travel" ? "$120" : undefined} tint={PLACE_TINT[o.id]}
+                on={out && doing?.kind === "outing" && doing.place === o.id} onClick={() => goOut(o.id)} />
+            ))}
+          </Picks>
+          <div className="mt-2 grid gap-1.5">
+            {(out || atWork) && <MainButton label="回小屋" onClick={goHome} />}
+            <ListRow label={wageLabel} detail={`錢包 ${moneyText(money)}`}
+              action={canClaim ? { label: "領工資", onClick: claimWage } : undefined} />
+          </div>
+          {out && doing?.kind === "outing" && NPC_CONTACTS.some((x) => x.id.startsWith(`npc-${doing.place}-`)) && (
+            <div className="mt-3">
+              <p className="mb-1.5 text-[13px] font-semibold text-dim">這裡的人，點名字打招呼、加微信好友</p>
+              <div className="flex flex-wrap gap-1.5">
+                {NPC_CONTACTS.filter((x) => x.id.startsWith(`npc-${doing.place}-`)).map((x) => (
+                  <button key={x.id} type="button" aria-label={`和${x.name}聊天`}
+                    onClick={() => { setNpcId(x.id); openPanel("npc"); }}
+                    className="min-h-11 rounded-full bg-tile px-3.5 text-[14px] font-semibold">
+                    {x.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {shopSection()}
           {suppliesSection()}
-          <Section title="中醫院">
-            <p className="text-sm text-dim">獨立的中醫院：候診區等護士喊名字，進中醫診室把脈，拿藥方在候診區等抓藥，付錢進小團小鼠錢包。療程：初診 → 複診好轉（體質改善、藥方調整）→ 鞏固複診 → 完全好結案，病人道謝離開、從名單除掉，新病人補上候診。</p>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="中醫院候診名單">
-              {tcmWaiting.map((pt, i) => {
-                const done = tcmVisits[pt.name] ?? 0;
-                return (
-                  <button key={pt.name} type="button" aria-label={`病人${pt.name}，${tcmVisit(pt, done).constitution}，療程${tcmCourseStage(done)}`}
-                    onClick={() => { setTcmPatient(i); setTcmStage(0); }}
-                    className={`min-h-11 rounded-full px-3 text-sm ${i === Math.min(tcmPatient, tcmWaiting.length - 1) ? "bg-sage text-white" : "bg-tile text-ink"}`}>
-                    {pt.name} · {tcmCourseStage(done)}
-                  </button>
-                );
-              })}
-            </div>
-            {tcmRoster.cured.length > 0 && (
-              <p className="mt-1.5 text-[13px] text-sage-deep">已完全好結案：{tcmRoster.cured.join("、")}（道謝離開，名單已更新）</p>
-            )}
-            {(() => {
-              const pt = tcmWaiting[Math.min(tcmPatient, tcmWaiting.length - 1)] ?? TCM_PATIENTS[0]!;
-              const done = tcmVisits[pt.name] ?? 0;
-              const visit = tcmVisit(pt, done);
-              const total = visit.herbs.reduce((a, h) => a + h.grams, 0);
-              const stageLines = [
-                `${pt.name}在候診區坐著等，叫號牌顯示下一位。`,
-                `護士阿玲喊：「請${pt.name}進中醫診室！」${pt.name}站起來走進去。`,
-                `陳醫師把脈：${pt.name}手放桌上脈枕，陳醫師三指搭手腕。${visit.pulse}，是${visit.constitution}。${visit.better ?? ""}`,
-                `按體質開「${visit.formula}」，治療：${visit.treatment}。${done > 0 ? "和初診的藥方不一樣，已經調整過。" : "和別的病人不一樣。"}`,
-                `${pt.name}拿著藥方回候診區坐著等，藥師小青在抓藥部幫忙抓藥材。`,
-                `抓藥部抓藥稱藥：${visit.herbs.map((h) => `${h.name}${h.grams}克`).join("、")}，一副共${total}克，包成${pt.packet}。`,
-                done + 1 >= TCM_COURSE_VISITS
-                  ? `${pt.name}付診金和藥錢 $${pt.fee} 取藥，收入 +$${pt.fee} 進小團小鼠錢包。陳醫師說完全好了，${pt.name}道謝離開，結案從候診名單除掉，新病人補上。`
-                  : `${pt.name}付診金和藥錢 $${pt.fee} 取藥，收入 +$${pt.fee} 進小團小鼠錢包，餘額變成 $${Math.round((tcmStage >= 6 ? money : money + pt.fee) * 10) / 10}。下次複診再看脈，體質會更好。`,
-              ];
-              return (
-              <div className="rounded-2xl bg-tile p-3">
-                <p className="text-base font-semibold text-ink">{pt.name}：{visit.constitution}（療程：{tcmCourseStage(done)}，第 {Math.min(done + 1, TCM_COURSE_VISITS)}/{TCM_COURSE_VISITS} 次）</p>
-                <ol className="mt-1 flex flex-wrap gap-1" aria-label="病人療程階段">
-                  {["初診", "複診好轉", "鞏固複診", "完全好結案"].map((stage, i) => (
-                    <li key={stage} aria-current={i === Math.min(done, 3) ? "step" : undefined}
-                      className={`rounded-full px-2 py-1 text-xs ${i === Math.min(done, 3) ? "bg-sage font-semibold text-white" : i < done ? "bg-sage-soft text-sage-deep" : "bg-white text-dim"}`}>
-                      {stage}
-                    </li>
-                  ))}
-                </ol>
-                <p className="text-sm text-dim">症狀：{visit.symptoms}。{visit.pulse}。</p>
-                {visit.better && <p className="text-sm text-sage-deep">陳醫師：{visit.better}</p>}
-                <p className="text-sm text-ink">藥方：{visit.formula}；治療：{visit.treatment}；診金藥費 ${pt.fee}</p>
-                <div className="mt-2 flex flex-wrap gap-2" aria-label="藥材和份量">
-                  {visit.herbs.map((h) => (
-                    <span key={h.name} className="flex items-center gap-1 rounded-full bg-white px-2 py-1 text-sm text-ink">
-                      <span aria-hidden="true" className="inline-block rounded-full" style={{ width: 8 + h.grams / 3, height: 8 + h.grams / 3, background: h.color }} />
-                      {h.name} {h.grams}克
-                    </span>
-                  ))}
-                </div>
-                <ol className="mt-3 flex flex-wrap gap-1" aria-label="中醫院看診流程">
-                  {TCM_STAGES.map((stage, i) => (
-                    <li key={stage} aria-current={i === tcmStage ? "step" : undefined}
-                      className={`rounded-full px-2 py-1 text-xs ${i === tcmStage ? "bg-sage font-semibold text-white" : i < tcmStage ? "bg-sage-soft text-sage-deep" : "bg-white text-dim"}`}>
-                      {i + 1}. {stage}
-                    </li>
-                  ))}
-                </ol>
-                <p className="mt-2 text-sm text-dim" role="status">{stageLines[tcmStage]}</p>
-                {tcmStage >= 5 && (
-                  <div aria-hidden="true" className="mt-2 flex h-14 w-24 items-center justify-center rounded-md text-sm font-semibold text-ink shadow" style={{ background: pt.packetColor }}>
-                    {pt.name} · {visit.formula}
-                  </div>
-                )}
-                <p className="mt-2 text-sm text-dim">小團小鼠錢包餘額 ${money}</p>
-                <div className="mt-3 flex gap-2">
-                  <button type="button" className="min-h-11 flex-1 rounded-full bg-sage px-3 text-sm font-semibold text-white"
-                    aria-label={tcmStage >= 6 ? `${pt.name}下次複診` : `中醫院下一步：${TCM_STAGES[tcmStage + 1]}`}
-                    onClick={() => {
-                      unlockAudio();
-                      if (tcmStage >= 6) { setTcmStage(0); say(`${pt.name}下次複診會再好轉，體質改善、藥方跟著調整`); return; }
-                      const next = tcmStage + 1;
-                      if (next === 6) {
-                        earn(pt.fee, `${pt.name}診金和藥錢`, "中醫院", "小鼠");
-                        const doneNow = done + 1;
-                        setTcmVisits((v) => ({ ...v, [pt.name]: doneNow }));
-                        if (doneNow >= TCM_COURSE_VISITS) {
-                          // fully cured: discharged off the list, new patient joins
-                          const remaining = tcmRoster.names.filter((n) => n !== pt.name);
-                          let cured = [...tcmRoster.cured, pt.name];
-                          let joining = TCM_POOL.find((x) => !remaining.includes(x.name) && !cured.includes(x.name));
-                          if (!joining) {
-                            // everyone has been cured once: a fresh round joins
-                            cured = [pt.name];
-                            joining = TCM_POOL.find((x) => !remaining.includes(x.name) && x.name !== pt.name);
-                            if (joining) setTcmVisits((v) => ({ ...v, [joining!.name]: 0 }));
-                          }
-                          const names = joining ? [...remaining, joining.name] : remaining;
-                          setTcmRoster({ names, cured });
-                          setTcmPatient(joining ? names.length - 1 : 0);
-                          setTcmStage(0);
-                          const line = `${pt.name}完全好了！付診金和藥錢 $${pt.fee}，道謝離開中醫院，結案從候診名單除掉。${joining ? `新病人${joining.name}加入候診名單，護士阿玲喊名字啦。` : ""}`;
-                          speak(line, { pitch: 1.1, emotion: "calm" });
-                          say(line);
-                          return;
-                        }
-                      }
-                      setTcmStage(next);
-                      speak(stageLines[next]!, { pitch: next === 1 || next === 4 || next === 5 ? 1.2 : 0.85, emotion: "calm" });
-                      say(stageLines[next]!);
-                    }}>
-                    {tcmStage >= 6 ? "下一位病人" : `下一步：${TCM_STAGES[tcmStage + 1]}`}
-                  </button>
-                  <button type="button" className="min-h-11 rounded-full bg-white px-3 text-sm text-ink" aria-label="去中醫院"
-                    onClick={() => goOut("tcm")}>去中醫院</button>
-                </div>
-              </div>
-              );
-            })()}
-          </Section>
-          <Section title="看家裡">
+          {estateSection()}
+          {hospitalSection()}
+          {out && doing?.kind === "outing" && doing.place === "tcm" && tcmSection()}
+        </>
+      ),
+    }),
+
+    status: () => ({
+      title: MOOD_LABEL[mood],
+      note: nowText,
+      body: (
+        <>
+          {sick && <div className="mb-2"><MainButton label="喝茶吃藥，休息一下" onClick={takeMedicine} /></div>}
+          <MeterRow label="精力" value={stats.energy} color="#e0b341" help={{ label: "小睡", onClick: () => RUN.nap() }} />
+          <MeterRow label="飽腹" value={stats.hunger} color="#d98452" help={{ label: "吃飯", onClick: () => RUN.eat() }} />
+          <MeterRow label="清潔" value={stats.clean} color="#5a9fbb" help={{ label: "洗澡", onClick: () => RUN.shower() }} />
+          <MeterRow label="心情" value={stats.mood} color="#d3829b" help={{ label: "摸 libie", onClick: () => RUN.pet() }} />
+          <div className="mt-2 grid gap-1.5">
+            <ListRow label={`錢包 $${money}`} detail={!isWorkday ? "週末沒有工資" : wageClaimed ? "今天的工資到帳了" : `今天的工資 $${dailyWage}`}
+              action={canClaim ? { label: "領工資", onClick: claimWage } : undefined} />
+            {running.map((r) => (
+              <ListRow key={r.key} label={r.label} detail={r.detail} action={r.end && { label: r.end.label, tone: "end", aria: `${r.end.label}：${r.label}`, onClick: r.end.onClick }} />
+            ))}
+          </div>
+          <div className="mt-3">
             <Grid cols={4}>
-              <Tile label="全屋" on={focus === "all"} onClick={() => { closePanel(); lookAt("all"); }} />
-              {HOME_ROOMS.map((r) => (
-                <Tile key={r.id} label={r.label} on={focus === r.id} onClick={() => { closePanel(); lookAt(r.id as Focus3D); }} />
-              ))}
-              <Tile label={`回${NAME[controlWho]}`} tone="main" onClick={() => { closePanel(); requestFollow(); }} />
+              <Tile label="喝咖啡" onClick={() => { makeCoffee("latte"); closePanel(); }} />
+              <Tile label="深睡" onClick={() => { setStats((st) => ({ ...st, energy: 100 })); setSick(false); choose("sleep", "深睡一夜，精神滿格"); }} />
+              <Tile label="小團起床" onClick={() => wakeUp("tuan")} />
+              <Tile label="小鼠起床" onClick={() => wakeUp("shu")} />
+              <Tile label="錢包明細" onClick={() => openPanel("wallet")} />
+              <Tile label="更多" onClick={() => openPanel("more")} />
+              <Tile label="控制台" onClick={() => openPanel("console")} />
+              <Tile label="看家裡" onClick={() => openPanel("rooms")} />
             </Grid>
-          </Section>
+            <p className="mt-2 text-[13px] text-dim">現在住所：{residenceName}{residence.owned.length > 0 ? `（名下 ${residence.owned.length} 間房，去地產商切換住所）` : ""}</p>
+          </div>
         </>
       ),
     }),
@@ -2655,16 +3083,21 @@ export function App() {
       const items: [string, () => void][] = [
         ["libie", () => openPanel("libie")],
         ["出門", () => openPanel("outing")],
+        ["看家裡", () => openPanel("rooms")],
         ["日曆", () => openPanel("calendar")],
         ["菜譜", () => openPanel("recipes")],
-        ["電腦", useComputer],
-        ["手機", usePhone],
-        ["電視", ACT.tv.run],
+        ["電腦", () => openPanel("pc")],
+        ["手機", () => openPhone()],
+        ["電視", () => RUN.tv()],
         ["掃拖機", () => openPanel("vacuum")],
         ["洗衣機", () => openPanel("laundry")],
         ["衣櫃", () => openPanel("wardrobe")],
+        ["換衣服", () => openPanel("clothes")],
         ["冰箱", () => openPanel("fridge")],
         ["微波爐", () => openPanel("microwave")],
+        ["養生", () => openPanel("wellness")],
+        ["健身", () => openPanel("fitness")],
+        ["圓沙發", () => openPanel("roundSofa")],
         ["待售", () => openPanel("sale")],
         ["錢包", () => openPanel("wallet")],
         ["通知", () => openPanel("notices")],
@@ -2683,44 +3116,142 @@ export function App() {
       };
     },
 
-    status: () => ({
-      title: "狀態",
-      note: MOOD_LABEL[mood],
+    rooms: () => ({
+      title: "看家裡",
+      tall: true,
+      aside: (
+        <div className="flex shrink-0" role="group" aria-label="轉動和縮放">
+          {([["left", "向左轉", () => viewRef.current?.rotate(30)], ["right", "向右轉", () => viewRef.current?.rotate(-30)],
+            ["plus", "放大", () => viewRef.current?.zoom(1.25)], ["minus", "縮小", () => viewRef.current?.zoom(0.8)]] as const).map(([icon, name, run]) => (
+            <button key={name} type="button" aria-label={name} onClick={run}
+              className="flex h-11 w-11 items-center justify-center rounded-full text-sage-deep active:bg-tile">
+              <Icon name={icon} />
+            </button>
+          ))}
+        </div>
+      ),
       body: (
         <>
-          <p className="mb-2.5 flex items-baseline justify-between gap-3 text-[14px]">
-            <span className="min-w-0 truncate font-semibold">{nowText}</span>
-            <span className="shrink-0 text-dim tabular-nums">{`餘額 $${money}`}</span>
-          </p>
-          <div className="mb-3 grid grid-cols-2 gap-x-5 gap-y-2.5">
-            <Meter label="精力" value={stats.energy} color="#e0b341" />
-            <Meter label="飽腹" value={stats.hunger} color="#d98452" />
-            <Meter label="清潔" value={stats.clean} color="#5a9fbb" />
-            <Meter label="心情" value={stats.mood} color="#d3829b" />
-          </div>
-          <Section>
+          <Section title="看家裡">
             <Grid cols={4}>
-              <Tile label="喝咖啡" onClick={() => { makeDrink("coffee-latte", "拿鐵咖啡"); openPanel("drink"); }} />
-              <Tile label="小睡" onClick={() => { begin({ kind: "nap" }); bump({ energy: 40 }); say("小睡一下，恢復精力"); closePanel(); }} />
-              <Tile label="深睡" onClick={() => { setStats((st) => ({ ...st, energy: 100 })); setSick(false); choose("sleep", "深睡一夜，精神滿格"); }} />
-              <Tile label="吃飯" onClick={() => { bump({ hunger: 45, mood: 8 }); choose("eat", "吃飽啦"); }} />
-              <Tile label="喝茶吃藥" onClick={() => {
-                makeDrink("wellness-tea", "紅棗枸杞菊花養生茶");
-                setSick(false);
-                bump({ energy: 15, mood: 10 });
-                say("喝養生茶吃藥，舒服多了");
-                closePanel();
-              }} />
-              <Tile label="擼 libie" onClick={() => { bump({ mood: 20 }); choose("cat", "擼 libie，心情變好"); }} />
-              <Tile label="小團起床" onClick={() => wakeUp("tuan")} />
-              <Tile label="小鼠起床" onClick={() => wakeUp("shu")} />
+              <Tile label="全屋" on={focus === "all"} onClick={() => { closePanel(); lookAt("all"); }} />
+              {HOME_ROOMS.map((r) => (
+                <Tile key={r.id} label={r.label} on={focus === r.id} onClick={() => { closePanel(); lookAt(r.id as Focus3D); }} />
+              ))}
+              <Tile label={`回${NAME[controlWho]}`} tone="main" onClick={() => { closePanel(); requestFollow(); }} />
             </Grid>
-            <div className="mt-2"><Tile wide label={wageLabel} disabled={wageClaimed || !isWorkday} onClick={claimWage} /></div>
-            <div className="mt-2">
-              <Tile wide label={`錢包明細 · 餘額 ${moneyText(money)}`} onClick={() => openPanel("wallet")} />
-            </div>
-            <p className="mt-2 text-[13px] text-dim">現在住所：{residenceName}{residence.owned.length > 0 ? `（名下 ${residence.owned.length} 間房，去地產商切換住所）` : ""}</p>
           </Section>
+          {tcmSection()}
+        </>
+      ),
+    }),
+
+    phone: () => ({
+
+
+      title: phoneApp === "wechat" && chat ? contactById(chat.id)?.name ?? "微信" : phoneApp ? APP_LABEL[phoneApp] : "手機",
+      note: phoneApp === "wechat" && chat ? contactById(chat.id)?.role : undefined,
+      tall: phoneApp !== null,
+      back: phoneApp ? () => {
+        if (phoneApp === "wechat" && chat) setChat(null);
+        else if (!phoneBack.current?.()) setPhoneApp(phoneApp === "album" ? "camera" : null);
+      } : undefined,
+      aside: phoneApp === "wechat" && chat ? <CallButtons chat={chat} onChat={setChat} /> : phoneApp === null ? (
+        <button type="button" aria-label="設置" onClick={() => setPhoneApp("settings")} className="press flex h-11 w-11 items-center justify-center rounded-full text-dim active:bg-tile">
+          <Icon name="settings" />
+        </button>
+      ) : undefined,
+      body: (
+        <PhonePage key={controlWho} owner={controlWho}
+          onEarn={(amount, label) => { earn(amount, label, "小紅書", NAME[controlWho]); say(`收入 +$${amount}（${label}），已進小團小鼠錢包，錢包明細看得到`); }}
+          app={phoneApp} onApp={setPhoneApp} chat={chat} onChat={setChat} back={phoneBack} onPhoneEvent={onPhoneEvent} notices={notices.filter((n) => n.act).length}
+          slots={{
+            calendar: (
+              <Suspense fallback={<PanelLoading />}>
+                <CalendarPanel
+                  data={syncData.data}
+                  onRefresh={(person) => refreshCalendar.mutate(person)}
+                  refreshing={refreshCalendar.isPending}
+                  onAdd={(args) => addCalendarEvent.mutate(args)}
+                  onDelete={(id) => deleteCalendarEvent.mutate(id)}
+                />
+              </Suspense>
+            ),
+            recipes: (
+              <Suspense fallback={<PanelLoading />}>
+                <RecipesPanel
+                  data={syncData.data}
+                  onRefresh={() => refreshRecipes.mutate()}
+                  refreshing={refreshRecipes.isPending}
+                  onSaveDay={(dayIndex, dishName, detail) => setRecipeDay.mutate({ dayIndex, dish: dishName, detail })}
+                  onCook={(name, detail) => { closePanel(); startCook(recipeDish(name, detail)); }}
+                />
+              </Suspense>
+            ),
+            notices: notices.length === 0 ? <p className="py-10 text-center text-[14px] text-dim">暫時沒有通知，狀態變化會出現在這裡</p> : (
+              <div className="grid gap-1.5">
+                {notices.map((n) => (
+                  <ListRow key={n.id} label={n.text} lead={<span className="shrink-0 text-[13px] text-dim tabular-nums">{n.time}</span>}
+                    action={n.act && { label: NOTICE_ACT[n.act], onClick: () => doNotice(n) }} />
+                ))}
+                <div className="mt-2"><MainButton tone="plain" label="清空通知" onClick={() => setNotices([])} /></div>
+              </div>
+            ),
+          }}
+        />
+      ),
+    }),
+
+    dish: () => {
+      const cook = (dish: Dish) => { closePanel(); startCook(dish); };
+      const week = syncData.data?.recipes.filter((r) => r.dish) ?? [];
+      return {
+        title: doing?.kind === "cook" ? "換一道菜" : "今天煮什麼",
+        body: (
+          <>
+            <Picks>{DISHES.map((d) => <Pick key={d.id} icon={DISH_ICON[d.id] ?? "cook"} label={d.name} tint="food" on={doing?.kind === "cook" && doing.dish?.id === d.id} onClick={() => cook(d)} />)}</Picks>
+            {week.length > 0 && (
+              <div className="mt-3"><Section title="這週菜譜">
+                <div className="grid gap-1.5">
+                  {week.map((r) => (
+                    <ListRow key={r.dayIndex} label={r.dish} lead={<span className="w-7 shrink-0 text-[13px] text-dim">{WEEK[r.dayIndex] === clock.weekday ? "今天" : `週${"一二三四五六日"[r.dayIndex]}`}</span>}
+                      action={{ label: "煮", tone: WEEK[r.dayIndex] === clock.weekday ? "main" : "soft", aria: `煮${r.dish}`, onClick: () => cook(recipeDish(r.dish, r.detail)) }} />
+                  ))}
+                </div>
+              </Section></div>
+            )}
+          </>
+        ),
+      };
+    },
+
+    drink: () => ({
+      title: "泡一杯",
+      body: (
+        <>
+          <Picks>
+            <Pick icon="latte" label="拿鐵" tint="food" onClick={() => { makeCoffee("latte"); closePanel(); }} />
+            <Pick icon="coffee" label="美式" tint="food" onClick={() => { makeCoffee("americano"); closePanel(); }} />
+            <Pick icon="milktea" label="奶茶" tint="food" onClick={() => { makeMilktea(false); closePanel(); }} />
+            <Pick icon="milktea" label="珍珠奶茶" tint="food" onClick={() => { makeMilktea(true); closePanel(); }} />
+            <Pick icon="tea" label="熱茶" tint="food" onClick={() => RUN.tea()} />
+            <Pick icon="wellnessTea" label="養生茶" tint="food" onClick={() => RUN.wellnessTea()} />
+          </Picks>
+          <div className="mt-2"><SettingRow label="奶茶甜度">
+            <Segments label="奶茶甜度" options={[["無糖", "無糖"], ["半糖", "半糖"], ["全糖", "全糖"]] as const} value={sweetness} onChange={setSweetness} />
+          </SettingRow></div>
+
+          {(making || kettle !== null) && (
+            <div className="mt-3 rounded-[18px] bg-tile px-3.5 py-3">
+              <Progress value={making ? making.phase : kettle ?? 0} />
+              <p className="mt-2 text-[14px]" role="status">{making ? brewText() : kettleReady ? "水開啦，自動跳停" : "燒水中，水開了會自動跳停"}</p>
+              <div className="mt-2 flex gap-2">
+                {cupReady && <Tile label="喝完了" tone="main" onClick={() => (doing?.kind === "drink" ? endDoing() : setMaking(null))} />}
+                {making && !cupReady && <Tile label="不做了" tone="end" onClick={() => setMaking(null)} />}
+                {kettleReady && !making && <Tile label="泡養生茶" tone="main" onClick={() => makeDrink("wellness-tea", "紅棗枸杞菊花養生茶")} />}
+              </div>
+            </div>
+          )}
         </>
       ),
     }),
@@ -2786,16 +3317,11 @@ export function App() {
                 <span className="min-w-0 flex-1 text-[14px] leading-snug">{n.text}</span>
               </>
             );
-            return n.greet ? (
+            return n.act === "greet" ? (
               <div key={n.id} className="flex min-h-12 items-center gap-2.5 rounded-[14px] bg-tile pl-3">
                 {text}
                 <button type="button" onClick={() => greetBack(n.id)} className="min-h-12 rounded-[14px] bg-sage px-3.5 text-[14px] font-semibold text-white">回早安</button>
               </div>
-            ) : n.open ? (
-              <button key={n.id} type="button" onClick={() => openPanel(n.open!)} className="flex min-h-12 items-center gap-2.5 rounded-[14px] bg-tile px-3 py-2 text-left active:bg-line">
-                {text}
-                <span className="shrink-0 text-dim"><Icon name="next" size={16} /></span>
-              </button>
             ) : (
               <p key={n.id} className="flex min-h-10 items-center gap-2.5 px-3">{text}</p>
             );
@@ -2805,7 +3331,6 @@ export function App() {
       ),
     }),
 
-    /* The old console: the same tabs and entries, as a second way in. */
     console: () => ({
       title: "eclipse 控制台",
       body: (
@@ -2819,23 +3344,25 @@ export function App() {
             ))}
           </div>
           <Grid cols={4}>
-            {consoleTab === "life" && (
-              <>
-                {actTiles([
-                  ...ACTIVITIES.filter((a) => !["phone", "workout", "wellness"].includes(a.id)).map((a) => (a.id === "work" ? desk : pick(a.id))),
-                  { ...ACT.wardrobe, label: "衣櫃換衣服" }, ACT.groom, ACT.toilet, ACT.shower,
-                  { label: "人物狀態", run: () => openPanel("status") },
-                  { ...ACT.fridge, label: "冰箱食物" }, ACT.calendar, ACT.recipes,
-                  { ...ACT.cook, label: "做飯流程" }, ACT.microwave, ACT.outing,
-                  { label: "通知中心", run: () => openPanel("notices") }, { label: "待售", run: () => openPanel("sale") },
-                ])}
-              </>
-            )}
+            {consoleTab === "life" && actTiles([
+              { label: "窩沙發", run: () => RUN.sofa() }, { label: "刷手機", run: () => RUN.phone() },
+              { label: "睡覺", run: () => RUN.sleep() }, { label: "吃飯", run: () => RUN.eat() },
+              { label: "工作", run: () => RUN.work() }, { ...ACT.wardrobe, label: "衣櫃換衣服" },
+              ACT.groom, ACT.toilet, ACT.shower,
+              { label: "人物狀態", run: () => openPanel("status") },
+              { ...ACT.fridge, label: "冰箱食物" }, ACT.calendar, ACT.recipes,
+              { ...ACT.cook, label: "做飯流程" }, ACT.microwave, ACT.outing,
+              { label: "通知中心", run: () => openPanel("notices") }, { label: "待售", run: () => openPanel("sale") },
+              { label: "錢包", run: () => openPanel("wallet") }, { label: "看家裡", run: () => openPanel("rooms") },
+            ])}
             {consoleTab === "fun" && actTiles([
-              { ...ACT.tv, label: "電視頻道" }, { ...ACT.computer, label: "打折遊戲" }, ACT.roundSofa, { ...ACT.phone, label: "手機微信" },
+              { ...ACT.tv, label: "電視頻道" }, { ...ACT.computer, label: "打折遊戲" },
+              { label: "上網", run: () => openPanel("web") }, ACT.roundSofa, { ...ACT.phone, label: "手機微信" },
             ])}
             {consoleTab === "wellness" && actTiles([
-              ACT.wellness, ACT.foot, ACT.cupping, ACT.guasha, ACT.acupuncture, { ...ACT.kettle, label: "養生茶" }, { ...ACT.kettle, label: "燒水泡飲品" },
+              ACT.wellness, ACT.foot, ACT.cupping, ACT.guasha, ACT.acupuncture,
+              { label: "養生茶", run: () => { makeTea("wellness-tea"); closePanel(); } },
+              { label: "燒水泡飲品", run: () => openPanel("drink") },
             ])}
             {consoleTab === "fitness" && (
               <>
@@ -2844,26 +3371,16 @@ export function App() {
               </>
             )}
             {consoleTab === "home" && actTiles([
-              ACT.vacuum, { ...ACT.laundry, label: "洗衣機" }, { ...ACT.wardrobe, label: "衣櫃" },
+              ACT.vacuum, { label: "掃哪間", run: () => openPanel("sweep") },
+              { ...ACT.laundry, label: "洗衣機" }, { ...ACT.wardrobe, label: "衣櫃" },
+              { label: "換衣服", run: () => openPanel("clothes") },
             ])}
             {consoleTab === "view" && actTiles(
               ([["all", "全屋"], ["master", "主人房"], ["livingRoom", "客廳"], ["kitchen", "廚房"], ["leisure", "休閒室"]] as [Focus3D, string][])
-                .map(([id, label]) => ({ label, on: focus === id, run: () => lookAt(id) })),
+                .map(([id, label]) => ({ label, on: focus === id, run: () => { closePanel(); lookAt(id); } })),
             )}
           </Grid>
           {setActivity.isPending && <p role="status" className="mt-2 text-center text-[13px] text-dim">保存中…</p>}
-        </>
-      ),
-    }),
-
-    dish: () => ({
-      title: "今天煮什麼",
-      body: (
-        <>
-          <Grid cols={2}>
-            {DISHES.map((d) => <Tile key={d.id} label={d.name} onClick={() => startCook(d)} />)}
-          </Grid>
-          <div className="mt-2"><Tile wide tone="main" label="從一周菜譜選" onClick={() => openPanel("recipes")} /></div>
         </>
       ),
     }),
@@ -2894,84 +3411,7 @@ export function App() {
       };
     },
 
-    drink: () => {
-      const tabs = (
-        <div className="mb-3">
-          <Grid>
-            <Tile label="咖啡" on={drinkPage === "coffee"} onClick={() => setDrinkPage("coffee")} />
-            <Tile label="奶茶" on={drinkPage === "milktea"} onClick={() => setDrinkPage("milktea")} />
-            <Tile label="熱水泡茶" on={drinkPage === "kettle"} onClick={() => openDrink("kettle")} />
-          </Grid>
-        </div>
-      );
-      if (making) {
-        return {
-          title: making.label,
-          note: cupReady ? undefined : "製作中",
-          body: (
-            <>
-              <Progress value={making.phase} />
-              <p className="my-3 text-[14px]">{brewText()}</p>
-              {!cupReady && <Tile wide tone="end" label="不做了" onClick={() => setMaking(null)} />}
-              {cupReady && (
-                <Grid>
-                  <Tile label="再做一杯" onClick={() => makeDrink(making.kind, making.label)} />
-                  <Tile label="換一種" onClick={() => setMaking(null)} />
-                  {doing?.kind === "drink"
-                    ? <Tile tone="main" label="喝完了" onClick={endDoing} />
-                    : <Tile tone="main" label="過去喝" onClick={() => begin({ kind: "drink" })} />}
-                </Grid>
-              )}
-            </>
-          ),
-        };
-      }
-      return {
-        title: "泡飲品",
-        body: drinkPage === "kettle" ? (
-          <>
-            {tabs}
-            {kettleReady ? (
-              <Grid cols={2}>
-                <Tile label="泡茶" onClick={() => makeDrink("tea", "熱茶")} />
-                <Tile label="紅棗枸杞養生茶" onClick={() => makeDrink("wellness-tea", "紅棗枸杞菊花養生茶")} />
-              </Grid>
-            ) : (
-              <>
-                <Progress value={kettle ?? 0} />
-                <p className="mt-3 text-[14px]">燒水中，水開了會自動跳停</p>
-              </>
-            )}
-          </>
-        ) : (
-          <>
-            {tabs}
-            <div className="mb-3">
-              {drinkPage === "coffee" ? (
-                <Grid cols={2}>
-                  <Tile label="美式" on={coffeeType === "americano"} onClick={() => setCoffeeType("americano")} />
-                  <Tile label="拿鐵" on={coffeeType === "latte"} onClick={() => setCoffeeType("latte")} />
-                </Grid>
-              ) : (
-                <Grid cols={4}>
-                  {(["無糖", "半糖", "全糖"] as const).map((level) => (
-                    <Tile key={level} label={level} on={sweetness === level} onClick={() => setSweetness(level)} />
-                  ))}
-                  <Tile label="加珍珠" on={pearls} onClick={() => setPearls((v) => !v)} />
-                </Grid>
-              )}
-            </div>
-            {drinkPage === "coffee"
-              ? <Tile wide tone="main" label="開始泡咖啡" onClick={() => makeDrink(coffeeType === "latte" ? "coffee-latte" : "coffee-americano", coffeeType === "latte" ? "拿鐵咖啡" : "美式咖啡")} />
-              : <Tile wide tone="main" label="開始做奶茶" onClick={() => makeDrink(pearls ? "milktea-pearl" : "milktea", `${sweetness}${pearls ? "珍珠" : ""}奶茶`)} />}
-          </>
-        ),
-      };
-    },
-
     fridge: () => {
-      const take = (item: keyof typeof fridgeStock) => setFridgeStock((st) => ({ ...st, [item]: Math.max(0, st[item] - 1) }));
-      const left = (item: keyof typeof fridgeStock) => ({ sub: `剩${fridgeStock[item]}`, disabled: fridgeStock[item] <= 0 });
       return {
         title: "冰箱",
         body: (
@@ -3010,110 +3450,6 @@ export function App() {
           </Grid>
         </>
       ),
-    }),
-
-    tv: () => {
-      const ch = TV_CHANNELS[tvFilm] ?? TV_CHANNELS[0]!;
-      const episode = tvEpisode(tvFilm, clock.dateKey);
-      const segment = Math.min(5, Math.floor(tvSeconds / 300));
-      const mmss = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
-      const together = {
-        laugh: "兩人一起笑倒，拍腿抱肚子",
-        cry: "小團遞紙巾，抱抱小鼠",
-        scared: "小團抱著小鼠，幫她遮眼睛",
-        love: "靠肩牽手，心跳砰砰",
-        star: "靠肩牽手，一起追星心動",
-        moved: "小團遞紙巾，抱抱小鼠",
-        excited: "緊張抓手，一起歡呼",
-        smile: "並排坐著，開心看",
-        calm: "靠在一起，放鬆看",
-        focus: "專心看，緊張時抓手",
-      }[ch.mood];
-      return {
-        title: "看電視",
-        note: `CH ${tvFilm + 1} · ${ch.name} · 《${ch.show}》第 ${episode.episode} 集${tvPlaying ? "" : " · 暫停"}`,
-        tall: true,
-        body: (
-          <>
-            <ScreenCanvas kind="tv" film={tvFilm} playing={tvPlaying} pcMode={pcMode === "deals" ? "game" : pcMode} />
-            <div className="mt-2 rounded-[14px] bg-tile px-3 py-2">
-              <p className="text-[15px] font-semibold">
-                第 {episode.episode} 集《{episode.title}》
-                <span className="ml-2 text-[13px] font-normal text-dim">{episode.dateLabel}更新 · 每集 30 分鐘</span>
-              </p>
-              <p className="mt-0.5 text-[13px] leading-snug text-dim">{episode.synopsis}</p>
-              <p className="mt-1 text-[13px] text-sage-deep">
-                第 {segment + 1} 幕：{episode.segments[segment]} · {together}
-              </p>
-            </div>
-            <div className="mt-2 flex items-center gap-2">
-              <span className="text-[13px] tabular-nums text-dim">{mmss(tvSeconds)}</span>
-              <input
-                type="range" min={0} max={TV_EPISODE_SECONDS} step={5} value={tvSeconds}
-                aria-label="電視播放進度" className="tv-volume min-w-0 flex-1"
-                onChange={(e) => seekTv(Number(e.target.value))}
-              />
-              <span className="text-[13px] tabular-nums text-dim">30:00</span>
-            </div>
-            {tvSeconds >= TV_EPISODE_SECONDS && (
-              <p role="status" className="text-[14px] text-sage-deep">這一集播完了，明天更新第 {episode.episode + 1} 集。可以從頭再看一次。</p>
-            )}
-            <div className="my-2 grid grid-cols-4 gap-2">
-              <Tile icon="prev" label="上一台" aria="上一台" onClick={() => tuneTv(tvFilm - 1)} />
-              <Tile icon={tvPlaying ? "pause" : "play"} label={tvPlaying ? "暫停" : "播放"} aria={tvPlaying ? "暫停電視" : "播放電視"}
-                onClick={() => {
-                  unlockHomeAudio();
-                  if (tvPlaying) persistTv(tvFilm, tvSeconds);
-                  if (!tvPlaying && tvSeconds >= TV_EPISODE_SECONDS) seekTv(0);
-                  setTvPlaying((v) => !v);
-                }} />
-              <Tile icon="next" label="下一台" aria="下一台" onClick={() => tuneTv(tvFilm + 1)} />
-              <Tile label="關掉" tone="end" aria="關閉電視" onClick={endDoing} />
-            </div>
-            <div className="mb-2 grid grid-cols-4 gap-2">
-              <Tile label="後退1分鐘" aria="後退一分鐘" onClick={() => seekTv(tvSeconds - 60)} />
-              <Tile label="快進1分鐘" aria="快進一分鐘" onClick={() => seekTv(tvSeconds + 60)} />
-              <Tile label="快進5分鐘" aria="快進五分鐘" onClick={() => seekTv(tvSeconds + 300)} />
-              <Tile label="從頭看" aria="從頭看這一集" onClick={() => { seekTv(0); setTvPlaying(true); }} />
-            </div>
-            <div className="mb-3 flex items-center gap-2">
-              <button type="button" aria-label={tvVolume === 0 ? "打開電視聲音" : "電視靜音"}
-                aria-pressed={tvVolume === 0}
-                className="min-h-11 shrink-0 rounded-[12px] bg-tile px-3 text-[14px] font-semibold"
-                onClick={() => { unlockHomeAudio(); setTvVolume(tvVolume === 0 ? 70 : 0); }}>
-                {tvVolume === 0 ? "開聲音" : "靜音"}
-              </button>
-              <label htmlFor="tv-volume" className="shrink-0 text-[14px]">音量</label>
-              <input
-                id="tv-volume" type="range" min={0} max={100} step={5} value={tvVolume}
-                aria-label="電視音量" className="tv-volume min-w-0 flex-1"
-                onChange={(e) => { unlockHomeAudio(); setTvVolume(Number(e.target.value)); }}
-              />
-              <span className="w-10 shrink-0 text-right text-[13px] tabular-nums text-dim">{tvVolume}%</span>
-            </div>
-            <Grid cols={3}>
-              {TV_CHANNELS.map((c, i) => (
-                <Tile key={c.name} label={`${i + 1} ${c.name}`} sub={`${c.show} 第${tvEpisode(i, clock.dateKey).episode}集`} dot={c.color}
-                  aria={`第 ${i + 1} 台 ${c.name}，${c.show}第 ${tvEpisode(i, clock.dateKey).episode} 集`} on={tvFilm === i} onClick={() => tuneTv(i)} />
-              ))}
-            </Grid>
-          </>
-        ),
-      };
-    },
-
-    phone: () => ({ title: `${NAME[controlWho]}的手機`, tall: true, body: <PhonePage key={controlWho} owner={controlWho} wechatChat={wechatChat} wechatNonce={wechatNonce} onPhoneEvent={onPhoneEvent}
-        onEarn={(amount, label) => { earn(amount, label, "小紅書", NAME[controlWho]); say(`收入 +$${amount}（${label}），已進小團小鼠錢包，錢包明細看得到`); }} /> }),
-
-    npc: () => ({
-      title: npcId ? contactById(npcId)?.name ?? "聊天" : "聊天",
-      note: npcId ? contactById(npcId)?.role : undefined,
-      tall: true,
-      body: npcId ? (
-        <div className="flex h-full min-h-0 flex-col">
-          <NpcPanel id={npcId} owner={controlWho} onPhoneEvent={onPhoneEvent} onOpenWeChat={(id) => { setWechatChat(id); setWechatNonce((n) => n + 1); openPanel("phone"); }} />
-        </div>
-      ) : null,
     }),
 
     pc: () => ({
@@ -3195,7 +3531,7 @@ export function App() {
     }),
 
     roundSofa: () => {
-      if (doing?.kind !== "roundSofa") return { title: "圓沙發", body: <Tile wide tone="main" label="坐下" onClick={sitRoundSofa} /> };
+      if (doing?.kind !== "roundSofa") return { title: "圓沙發", body: <Tile wide tone="main" label="坐下" onClick={() => sitRoundSofa("phone")} /> };
       const set = (patch: Partial<typeof doing>, text: string) => { begin({ ...doing, ...patch }); say(text); };
       return {
         title: "主人房圓沙發",
@@ -3285,7 +3621,7 @@ export function App() {
               </p>
             </Section>
             <Section title="養生茶">
-              <Tile wide label="先燒水，泡紅棗枸杞菊花茶" onClick={() => openDrink("kettle")} />
+              <Tile wide label="先燒水，泡紅棗枸杞菊花茶" onClick={() => { makeTea("wellness-tea"); closePanel(); }} />
             </Section>
           </>
         ),
@@ -3450,8 +3786,7 @@ export function App() {
             )}
             {laundry === "done" && (
               <Tile wide tone="main" label="晾到陽台"
-                onClick={() => { begin({ kind: "laundry" }); setLaundry("hanging"); say("把衣服晾到陽台晾衣架上"); }} />
-            )}
+                onClick={() => { begin({ kind: "laundry" }); setLaundry("hanging"); say("把衣服晾到陽台晾衣架上"); }} />            )}
             {laundry === "hanging" && (
               <Tile wide tone="main" label="開始晾乾"
                 onClick={() => { begin({ kind: "laundry" }); setLaundry("drying"); setLaundryMin(0); say("衣服隨風擺動，慢慢晾乾"); }} />
@@ -3461,7 +3796,6 @@ export function App() {
         ),
       };
     },
-
     vacuum: () => ({
       title: "掃拖機",
       note: vacuumText,
@@ -3513,48 +3847,299 @@ export function App() {
           )}
           <Grid cols={4}>
             {LIBIE_CARE.map((care) => (
-              <Tile key={care.id} label={care.label} on={libieAction === care.id} onClick={() => careForLibie(care.id)} />
+              <Tile key={care.id} label={care.label} on={libieAction === care.id} onClick={() => careForLibie(care.id, null)} />
             ))}
           </Grid>
         </>
       ),
     }),
 
-    outing: () => ({
-      title: "出門",
-      note: `錢包 $${money} · 去旅遊要 $120`,
+    sale: () => ({
+      title: "待售物品",
+      note: "放在休閒室角落",
+      body: (
+        <div className="grid gap-2">
+          {SALE_ITEMS.map((item) => <Tile key={item} wide label={item} on={selectedSale === item} onClick={() => showSale(item)} />)}
+        </div>
+      ),
+    }),
+
+    snack: () => ({
+      title: "冰箱",
       body: (
         <>
-        <p className="mb-2 text-[14px] text-dim">到了地方，點一點身邊的人，就能聊天、加微信好友。</p>
-        {out && doing?.kind === "outing" && (
-          <div className="mb-3">
-            <p className="mb-1.5 text-[13px] font-semibold text-dim">這裡的人，點名字打招呼</p>
-            <div className="flex flex-wrap gap-1.5">
-              {NPC_CONTACTS.filter((x) => x.id.startsWith(`npc-${doing.place}-`)).map((x) => (
-                <button key={x.id} type="button" aria-label={`和${x.name}聊天`}
-                  onClick={() => { setNpcId(x.id); openPanel("npc"); }}
-                  className="rounded-full bg-tile px-3.5 text-[14px] font-semibold">
-                  {x.name}
-                </button>
+        <Picks>
+          <Pick icon="fruit" label="水果" tint="food" {...left("fruit")} onClick={() => { take("fruit"); bump({ hunger: 18, mood: 6 }); takeOut("eat"); say("吃水果，清爽"); }} />
+          <Pick icon="yogurt" label="酸奶" tint="food" {...left("yogurt")} onClick={() => { take("yogurt"); bump({ hunger: 15 }); takeOut("drink"); say("喝酸奶"); }} />
+          <Pick icon="drink" label="飲料" tint="food" {...left("drink")} onClick={() => { take("drink"); bump({ energy: 12, mood: 5 }); takeOut("drink"); say("喝飲料提神"); }} />
+          <Pick icon="leftover" label="隔夜飯" tint="food" {...left("leftover")} onClick={() => { take("leftover"); closePanel(); heatFood(); say("隔夜飯拿去微波爐熱"); }} />
+          <Pick icon="cook" label="一起下廚" tint="food" {...left("ingredient")} onClick={() => { take("ingredient"); choose("cook", "拿食材一起做飯"); }} />
+          <Pick icon="restock" label="補貨" tint="home" onClick={() => RUN.restock()} />
+        </Picks>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <Tile label="冰箱日曆" onClick={() => openPanel("calendar")} />
+          <Tile label="一周菜譜" onClick={() => openPanel("recipes")} />
+        </div>
+        </>
+      ),
+    }),
+
+    clothes: () => ({
+      title: "換衣服",
+      note: `髒衣籃 ${dirtyCount} 件`,
+      aside: <Segments label="誰換衣服" options={[["tuan", "小團"], ["shu", "小鼠"]] as const} value={controlWho} onChange={(who) => requestFollow(who)} />,
+      body: (
+        <>
+          <Picks>
+            {OUTFITS.map((outfit) => (
+              <Pick key={outfit.id} icon={OUTFIT_ICON[outfit.id]} label={outfit.label} dot={outfit[controlWho]} on={worn[controlWho] === outfit.id}
+                onClick={() => {
+                  const person = controlWho;
+                  setOutfit.mutate({ person, outfit: outfit.id });
+                  if (worn[person] === outfit.id) {
+                    say(`${NAME[person]}已經穿著${outfit.label}`);
+                  } else {
+                    changeDirty.mutate({ delta: 1 });
+                    say(`${NAME[person]}換上${outfit.label}，髒衣籃現在 ${dirtyCount + 1} 件`);
+                  }
+                }} />
+            ))}
+            <Pick icon="autoOutfit" label="自動換" on={!handPickedDistinct(controlWho)} onClick={() => setOutfit.mutate({ person: controlWho, outfit: "auto" })} />
+          </Picks>
+          <p className="mt-3 text-center text-[13px] text-dim">{handPickedDistinct(controlWho) ? "自己選的，這個時段都穿這套" : "跟著時段自動換"}</p>
+          <div className="mt-2"><Tile wide label="打開衣櫃（疊穿 · 生活用品）" onClick={() => openPanel("wardrobe")} /></div>
+        </>
+      ),
+    }),
+
+    sweep: () => ({
+      title: "掃哪間",
+      note: vacuumText,
+      body: (
+        <>
+        <Picks>
+          {VACUUM_ROOMS.map((r) => (
+            <Pick key={r.id} icon={r.icon} label={ROOM_LABEL[r.room]} on={vacuum.room === r.id && vacuum.mode === "cleaning"} onClick={() => { sweep(r); closePanel(); }} />
+          ))}
+        </Picks>
+        <div className="mt-2"><Tile wide label="掃拖機控制（暫停 · 回充 · 遙控）" onClick={() => openPanel("vacuum")} /></div>
+        </>
+      ),
+    }),
+
+    tv: () => {
+      const ch = TV_CHANNELS[tvFilm] ?? TV_CHANNELS[0]!;
+      const episode = tvEpisode(tvFilm, clock.dateKey);
+      const segment = Math.min(5, Math.floor(tvSeconds / 300));
+      const mmss = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+      const together = {
+        laugh: "兩人一起笑倒，拍腿抱肚子",
+        cry: "小團遞紙巾，抱抱小鼠",
+        scared: "小團抱著小鼠，幫她遮眼睛",
+        love: "靠肩牽手，心跳砰砰",
+        star: "靠肩牽手，一起追星心動",
+        moved: "小團遞紙巾，抱抱小鼠",
+        excited: "緊張抓手，一起歡呼",
+        smile: "並排坐著，開心看",
+        calm: "靠在一起，放鬆看",
+        focus: "專心看，緊張時抓手",
+      }[ch.mood];
+      const round = "press flex h-14 w-14 items-center justify-center rounded-full bg-tile active:bg-line";
+      return {
+        title: ch.name,
+        note: `《${ch.show}》第 ${episode.episode} 集${tvPlaying ? "" : " · 暫停"}`,
+        tall: true,
+        body: (
+          <>
+            <ScreenCanvas kind="tv" film={tvFilm} playing={tvPlaying} pcMode={pcMode === "deals" ? "game" : pcMode} />
+            <div className="mt-2 flex items-center gap-2">
+              <span className="w-10 text-[13px] text-dim tabular-nums">{mmss(tvSeconds)}</span>
+              <input
+                type="range" min={0} max={TV_EPISODE_SECONDS} step={5} value={tvSeconds}
+                aria-label="電視播放進度" className="tv-volume min-w-0 flex-1"
+                onChange={(e) => seekTv(Number(e.target.value))}
+              />
+              <span className="w-10 text-right text-[13px] text-dim tabular-nums">30:00</span>
+            </div>
+            <div className="mt-1 flex items-center justify-center gap-5">
+              <button type="button" aria-label="上一台" className={round} onClick={() => tuneTv(tvFilm - 1)}><Icon name="prev" /></button>
+              <button type="button" aria-label={tvPlaying ? "暫停電視" : "播放電視"}
+                className="press flex h-16 w-16 items-center justify-center rounded-full bg-sage text-white active:bg-sage-deep"
+                onClick={() => {
+                  unlockHomeAudio();
+                  if (tvPlaying) persistTv(tvFilm, tvSeconds);
+                  if (!tvPlaying && tvSeconds >= TV_EPISODE_SECONDS) seekTv(0);
+                  setTvPlaying((v) => !v);
+                }}><Icon name={tvPlaying ? "pause" : "play"} size={28} /></button>
+              <button type="button" aria-label="下一台" className={round} onClick={() => tuneTv(tvFilm + 1)}><Icon name="next" /></button>
+            </div>
+            <div className="mt-3 flex items-center gap-3">
+              <span className="shrink-0 text-[14px] font-semibold">音量</span>
+              <input
+                type="range" min={0} max={100} step={5} value={tvVolume}
+                aria-label="電視音量" className="tv-volume min-w-0 flex-1"
+                onChange={(e) => { unlockHomeAudio(); setTvVolume(Number(e.target.value)); }}
+              />
+              <span className="w-10 shrink-0 text-right text-[13px] text-dim tabular-nums">{tvVolume === 0 ? "靜音" : `${tvVolume}%`}</span>
+            </div>
+            <div className="mt-2 rounded-[18px] bg-tile px-3.5 py-2.5 text-[14px] leading-snug">
+              <p className="font-semibold">《{episode.title}》<span className="font-normal text-dim">{episode.dateLabel}更新</span></p>
+              <p className="mt-0.5 text-dim">{episode.synopsis}</p>
+              <p className="mt-1 text-sage-deep">
+                {tvSeconds >= TV_EPISODE_SECONDS ? `播完了，明天更新第 ${episode.episode + 1} 集` : `第 ${segment + 1} 幕：${episode.segments[segment]} · ${together}`}
+              </p>
+            </div>
+            <div className="mt-4"><Section title="所有頻道">
+              <div className="grid gap-1.5">
+                {TV_CHANNELS.map((c, i) => (
+                  <button key={c.name} type="button" aria-pressed={tvFilm === i} onClick={() => tuneTv(i)}
+                    aria-label={`第 ${i + 1} 台 ${c.name}，${c.show}第 ${tvEpisode(i, clock.dateKey).episode} 集`}
+                    className="flex h-12 items-center gap-3 rounded-[18px] bg-tile px-3.5 text-left text-[14px] active:bg-line aria-pressed:bg-sage-soft aria-pressed:text-sage-deep">
+                    <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full" style={{ background: c.color }} />
+                    <span className="shrink-0 font-semibold">{c.name}</span>
+                    <span className="min-w-0 flex-1 truncate text-dim">《{c.show}》第 {tvEpisode(i, clock.dateKey).episode} 集</span>
+                    {tvFilm === i && <Icon name="play" size={16} />}
+                  </button>
+                ))}
+              </div>
+            </Section></div>
+          </>
+        ),
+      };
+    },
+
+    deals: () => ({
+      title: "本週特價遊戲",
+      tall: true,
+      body: (
+        <Suspense fallback={<PanelLoading />}>
+          <GameDealsPanel
+            data={syncData.data}
+            onRefresh={() => refreshGameDeals.mutate()}
+            refreshing={refreshGameDeals.isPending}
+            onMarkOwned={(appId, owned) => markGameOwned.mutate({ appId, owned })}
+          />
+        </Suspense>
+      ),
+    }),
+
+    web: () => ({
+      title: "上網",
+      tall: true,
+      body: (
+        <>
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              navigate(address);
+            }}
+          >
+            <input
+              aria-label="地址欄或搜索欄"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="搜索或輸入網址"
+              className="field min-w-0 flex-1"
+            />
+            <button type="submit" className="press shrink-0 rounded-full bg-sage px-5 text-[14px] font-semibold text-white">前往</button>
+          </form>
+          {browserUrl ? (
+            <>
+              <div className="my-2 flex items-center justify-between gap-2">
+                <span className="flex gap-1">
+                  {([["prev", "瀏覽器後退", historyIndex <= 0, () => goHistory(-1)], ["next", "瀏覽器前進", historyIndex >= history.length - 1, () => goHistory(1)],
+                    ["refresh", "瀏覽器刷新", false, () => setFrameKey((k) => k + 1)]] as const).map(([icon, name, off, go]) => (
+                    <button key={name} type="button" aria-label={name} disabled={off} onClick={go} className="press flex h-11 w-11 items-center justify-center rounded-full bg-tile disabled:opacity-40"><Icon name={icon} size={20} /></button>
+                  ))}
+                </span>
+                <a href={browserUrl} target="_blank" rel="noreferrer" className="flex h-11 items-center gap-1.5 rounded-full bg-tile px-4 text-[14px] font-semibold"><Icon name="external" size={18} />新分頁打開</a>
+              </div>
+              <iframe
+                key={`${browserUrl}-${frameKey}`}
+                title="接管的電腦瀏覽器"
+                src={browserUrl}
+                sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                className="h-[46dvh] w-full rounded-[18px] bg-white"
+              />
+              <p className="mt-2 text-[13px] text-dim">有些網站不許嵌入顯示，畫面空白時用「新分頁打開」。</p>
+            </>
+          ) : (
+            <div className="mt-3 grid gap-1.5">
+              {([["維基百科", "https://zh.wikipedia.org"], ["OpenStreetMap", "https://www.openstreetmap.org"], ["Example", "https://example.com"]] as const).map(([label, url]) => (
+                <ListRow key={url} label={label} action={{ label: "打開", tone: "soft", aria: `打開${label}`, onClick: () => navigate(url) }} />
               ))}
             </div>
-          </div>
-        )}
-        <Grid cols={4}>
-          {OUTINGS.map((o) => (
-            <Tile key={o.id} label={o.label}
-              on={out && doing?.kind === "outing" && doing.place === o.id} onClick={() => goOut(o.id)} />
-          ))}
-          <Tile label="回小屋" tone={out || atWork ? "main" : "plain"} disabled={!out && !atWork} onClick={goHome} />
-          <div className="col-span-4">
-            <Tile wide label={wageLabel} disabled={wageClaimed || !isWorkday} onClick={claimWage} />
-          </div>
-        </Grid>
-        {shopSection()}
-        {suppliesSection()}
-        {estateSection()}
-        {hospitalSection()}
+          )}
         </>
+      ),
+    }),
+
+    soak: () => {
+      const foot = soaking?.kind === "foot";
+      return {
+        title: foot ? "泡腳" : soaking?.kind === "guasha" ? "刮痧" : soaking?.kind === "acupuncture" ? "針灸" : "拔罐",
+        note: !soaking ? undefined : soakDone ? "好了" : onTheWay ? "走過去…" : `${soaking.min}/${soakTotal} 分`,
+        body: (
+          <>
+            <Progress value={(soaking?.min ?? 0) / soakTotal} />
+            <p className="my-2 text-[14px] text-dim">
+              {!soaking ? "這次做完了"
+                : foot ? (soaking.min >= sweatAt ? "泡出汗啦，臉紅紅的" : "熱氣騰騰，慢慢泡")
+                : soaking.kind === "guasha" ? (soakDone ? "刮好了，紅紫痧痕慢慢顯出來，多喝溫水。痧痕越深，淤堵越重" : "刮痧板一下一下往下刮，紅紫痧痕慢慢顯出來")
+                : soaking.kind === "acupuncture" ? (soakDone ? "針都扎好了，留針休息，穴位有酸脹感" : "找準大椎、肺俞、心俞、膈俞、腎俞，慢慢扎針，輕輕捻轉")
+                : soakDone ? "罐取下了，每個罐印顏色不同，看看身體在說什麼" : "罐子一個個吸住，皮膚被吸起來，顏色慢慢變深"}
+            </p>
+            {foot ? (
+              <>
+                <SettingRow label="水溫"><Segments label="水溫" options={[["溫熱", "溫熱"], ["熱", "熱"], ["很熱", "很熱"]] as const} value={footTemp} onChange={setFootTemp} /></SettingRow>
+                <SettingRow label="藥包"><Segments label="藥包" options={[["無", "不加"], ["艾草", "艾草"], ["生薑", "生薑"]] as const} value={herbPack} onChange={setHerbPack} /></SettingRow>
+              </>
+            ) : (
+              <SettingRow label="部位"><Segments label="部位" options={CUP_PARTS.map((p) => [p.id, p.label] as const)} value={cupPart} onChange={setCupPart} /></SettingRow>
+            )}
+            {(!soaking || soaking.kind === "cupping") && (
+              <>
+                <SettingRow label="個數"><Segments label="罐的個數" options={[[3, "3 個"], [5, "5 個"], [7, "7 個"]] as const} value={cupCount} onChange={setCupCount} /></SettingRow>
+                {soakDone && (
+                  <ul className="mt-2 grid gap-1.5" aria-label="罐印顏色代表的問題">
+                    {CUP_MARKS.slice(0, cupCount).map((mark) => (
+                      <li key={mark.name} className="flex min-h-11 items-center gap-2.5 rounded-[18px] bg-tile px-3 text-[14px]">
+                        <span aria-hidden="true" className="h-6 w-6 shrink-0 rounded-full border-2 border-white" style={{ background: mark.color }} />
+                        <span className="font-semibold">{mark.name}</span>
+                        <span className="text-dim">{mark.meaning}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </>
+        ),
+      };
+    },
+
+    patient: () => ({
+      title: `${patient.name} · ${patientVisit.constitution}`,
+      note: `${tcmStage + 1}/${TCM_STAGES.length} ${TCM_STAGES[tcmStage]}`,
+      body: (
+        <div className="text-[14px] leading-relaxed">
+          <p className="text-dim">症狀：{patientVisit.symptoms}。{patientVisit.pulse}。</p>
+          <p className="mt-1"><span className="font-semibold">{patientVisit.formula}</span>，配合{patientVisit.treatment}</p>
+          <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="藥材和份量">
+            {patientVisit.herbs.map((h) => (
+              <span key={h.name} className="flex h-8 items-center gap-1.5 rounded-full bg-tile px-3 text-[13px]">
+                <span aria-hidden="true" className="inline-block rounded-full" style={{ width: 8 + h.grams / 3, height: 8 + h.grams / 3, background: h.color }} />
+                {h.name} {h.grams} 克
+              </span>
+            ))}
+          </div>
+          <div className="mt-3 flex items-center gap-3">
+            <span aria-hidden="true" className="flex h-14 w-[92px] shrink-0 items-center justify-center rounded-[10px] text-[13px] font-semibold shadow-sm transition-opacity"
+              style={{ background: patient.packetColor, opacity: tcmStage >= 4 ? 1 : 0.35 }}>{patientVisit.formula}</span>
+            <p className="text-dim">{tcmLine(tcmStage)}</p>
+          </div>
+        </div>
       ),
     }),
 
@@ -3611,8 +4196,7 @@ export function App() {
 
     recipes: () => ({
       title: "一周菜譜",
-      note: "小團 同步",
-      tall: true,
+      note: "小團 同步",      tall: true,
       body: (
         <Suspense fallback={<PanelLoading />}>
           <RecipesPanel
@@ -3620,36 +4204,39 @@ export function App() {
             onRefresh={() => refreshRecipes.mutate()}
             refreshing={refreshRecipes.isPending}
             onSaveDay={(dayIndex, dishName, detail) => setRecipeDay.mutate({ dayIndex, dish: dishName, detail })}
-            onCook={cookRecipeDish}
+            onCook={(name, detail) => { closePanel(); startCook(recipeDish(name, detail)); }}
           />
         </Suspense>
       ),
     }),
 
-    sale: () => ({
-      title: "待售物品",
-      note: "放在休閒室角落",
-      body: (
-        <div className="grid gap-2">
-          {SALE_ITEMS.map((item) => <Tile key={item} wide label={item} on={selectedSale === item} onClick={() => showSale(item)} />)}
+    npc: () => ({
+      title: npcId ? contactById(npcId)?.name ?? "聊天" : "聊天",
+      note: npcId ? contactById(npcId)?.role : undefined,
+      tall: true,
+      body: npcId ? (
+        <div className="flex h-full min-h-0 flex-col">
+          <NpcPanel id={npcId} owner={controlWho} onPhoneEvent={onPhoneEvent} onOpenWeChat={(id) => { setChat({ id }); setPhoneApp("wechat"); openPanel("phone"); }} />
         </div>
-      ),
+      ) : null,
     }),
   };
 
   const page = panel ? pages[panel]() : null;
-  const view: ViewId = focus === "follow" ? controlWho : "free";
-  const operate = (who: Who) => {
-    requestFollow(who);
-    setMenu(null);
-    setDoTab(null);
-    setPanel("do");
+  const following = focus === "follow";
+  const seeHouse = () => {
+    closePanel();
+    if (focus === "all") requestFollow();
+    else lookAt("all");
   };
+  /* The view tells every tap once, by what was hit. The callbacks below it are for a view that does not know that yet. */
+  const taps = { onTarget };
 
   return (
     <div className="home relative h-[100dvh] w-full overflow-hidden text-ink">
-      <div className="absolute inset-0">
+      <div className="absolute inset-0" onPointerUpCapture={(e) => { const box = e.currentTarget.getBoundingClientRect(); fingerRef.current = { x: e.clientX - box.left, y: e.clientY - box.top }; }}>
         <House3D
+          {...taps}
           scene={scene}
           focus={focus}
           controlWho={controlWho}
@@ -3657,104 +4244,64 @@ export function App() {
           onFocusChange={setFocus}
           bottomInset={sheetHeight}
           viewRef={viewRef}
-          onPersonTap={operate}
-          onBackgroundTap={() => {
-            if (panel === null) return false;
-            closePanel();
-            return true;
-          }}
+          onPersonTap={(who) => tapped({ kind: "person", who })}
           onRoomChange={(room) => setSceneRoom({ who: controlWho, room })}
           night={night}
           vacuum={vacuum}
-          onVacuumClick={() => openPanel("vacuum")}
-          onSaleClick={showSale}
-          onGroundClick={(x, z) => sendTo([x, z])}
-          onItemTap={(itemId, label) => {
-            const { at: when, did } = tapRef.current;
-            const same = performance.now() - when < 100; // the tap onInteract has just answered
-            if (same && did === "began") return;
-            sendTo(itemId === "kitchen-run" ? "item:kitchen-run.doors2-use" : `item:${itemId}.use`, same && did === "spoke" ? undefined : ITEM_LINE[itemId] ?? (label ? `走到${label}旁邊` : undefined));
-          }}
-          onArrive={(who, spot) => setArrived((all) => (all[who] === spot ? all : { ...all, [who]: spot }))}
-          onInteract={(label, message) => {
-            tapRef.current = { at: performance.now(), did: BEGINS.has(label) ? "began" : "spoke" };
-            const cookStep: Record<string, number> = {
-              "洗菜": 0, "水槽水龍頭": 0, "切菜區": 1, "煮飯區": 2, "電飯煲": 3, "洗碗": 6, "洗碗機": 6,
-            };
-            const step = cookStep[label];
-            const gymStep = ["跑步機", "瑜伽區", "啞鈴區", "動感單車"].indexOf(label);
-            const marketStep: Record<string, number> = {
-              "購物推車": 0, "蔬菜水果區": 1, "肉類海鮮區": 2, "零食區": 2, "零食飲料麵包區": 2, "收銀付錢": 3, "收銀付錢區": 3,
-            };
-            const goods = marketStep[label];
-            // the piece they tapped in a place outside knows what is done there
-            const use = place && placeIfBuilt(place)?.taps.find((q) => q.label === label)?.step;
-            if (label.startsWith("npc:")) { setNpcId(label.slice(4)); openPanel("npc"); }
-            else if (label === "小團" || label === "小鼠") operate(label === "小團" ? "tuan" : "shu");
-            else if (label === "libie") {
-              unlockHomeAudio();
-              showLibieBubble(Math.random() < 0.5 ? "affection" : "greet");
-              if (!out) setLibieAction("meow"); // sits up looking at them, little mouth opening
-              window.setTimeout(() => playPurr(2.4, true), 1100);
-              openPanel("libie");
-              say(LIBIE_LINES[Math.floor(Math.random() * LIBIE_LINES.length)] ?? message);
-            } else if (step !== undefined) {
-              // While cooking the appliance jumps to its step; otherwise the dish is chosen first.
-              if (doing?.kind === "cook" && doing.dish) startCook(doing.dish, step);
-              else if (step === COOK_STEPS.length - 1) startCook(null, step);
-              else openPanel("dish");
-            } else if (gymStep >= 0 && doingPanel === "gym") {
-              gymUse(gymStep);
-              openPanel("gym");
-            } else if (goods !== undefined && doingPanel === "market") {
-              marketGo(goods);
-              openPanel("market");
-            } else if (place && use) doThere(place, PLACE_ACTS[place].findIndex((act) => act.step === use));
-            else if (label === "大圓真皮轉椅") ACT.roundSofa.run();
-            else if (label === "大沙發") choose("sofa");
-            else if (label === "特大雙人床") choose("sleep");
-            else if (label === "客床") sendTo(`guestBed.${controlWho}`, "去客床躺一會");
-            else if (LIBIE_THINGS[label]) careForLibie(LIBIE_THINGS[label]);
-            else if (label === "擼 libie") choose("cat");
-            else if (label === "SPA") choose("spa");
-            else if (label === "淋浴" || label === "站立式淋浴") openPanel("shower");
-            else if (label === "馬桶沖水") openPanel("toilet");
-            else if (label === "衛浴鏡子") openPanel("groom");
-            else if (label === "陽台休閒椅") choose("balcony");
+          onVacuumClick={() => tapped({ kind: "vacuum" })}
+          onSaleClick={(item) => piece("sale-", item, `待售：${item}`)}
+          onGroundClick={(x, z) => tapped({ kind: "floor", x, z })}
+          onItemTap={(id, label) => { if (performance.now() - oldTap.current > 100) piece(id, label); }}
+          onArrive={(who, spot) => setArrived((prev) => (prev[who] === spot ? prev : { ...prev, [who]: spot }))}
+          onInteract={(label, line) => {
+            if (label.startsWith("npc:")) tapped({ kind: "visitor", id: label.slice(4) });
+            else if (label === "libie") tapped({ kind: "cat" });
+            else if (place) tapped({ kind: "thing", place, label, line } as TapTarget);
+            else if (label === "小團" || label === "小鼠") tapped({ kind: "person", who: label === "小團" ? "tuan" : "shu" });
             else if (label === "冰箱日曆") openPanel("calendar");
             else if (label === "一周菜譜") openPanel("recipes");
             else if (label === "巨大冰箱") openPanel("fridge");
             else if (label === "微波爐") openPanel("microwave");
+            else if (label === "淋浴" || label === "站立式淋浴") openPanel("shower");
+            else if (label === "馬桶沖水") openPanel("toilet");
+            else if (label === "衛浴鏡子") openPanel("groom");
+            else if (label === "大圓真皮轉椅") openPanel("roundSofa");
+            else if (label === "libie 食碗") careForLibie("feed", null);
+            else if (label === "貓砂盆") careForLibie("scoop", null);
+            else if (label === "貓隧道") careForLibie("tunnel", null);
+            else if (label === "貓抓柱") careForLibie("scratch", null);
             else if (label === "正門") openPanel("outing");
-            else if (message !== label) say(message);
-            else tapRef.current.did = "nothing";
+            else if (itemOf(label)) piece(itemOf(label), label, line);
+            else if (line !== label) say(line);
           }}
-          onTvClick={ACT.tv.run}
-          onPcClick={useComputer}
+          onTvClick={() => piece("tv-stand")}
+          onPcClick={() => piece("desk")}
           tvFilm={tvFilm}
           tvPlaying={tvPlaying}
           callState={callState}
           pcMode={pcMode === "deals" ? "browser" : pcMode}
           fitness={fitness}
-          onFitnessClick={startFitness}
-          onDrinkClick={openDrink}
+          onFitnessClick={(mode) => piece(mode === "dumbbell" ? "dumbbell-rack" : mode === "hoop" ? "hoop-stand" : "scale")}
+          onDrinkClick={() => piece("drinks-cart")}
           drink={drink}
-          onWellnessClick={(kind) => ACT[kind].run()}
+          onWellnessClick={(kind) => piece(kind === "foot" ? "foot-basin-tuan" : "cupping-tray")}
           outfits={worn}
           looks={looks}
-          onWardrobeClick={() => openPanel("wardrobe")}
-          onLaundryClick={() => openPanel("laundry")}
+          onWardrobeClick={() => piece("wardrobe-tuan")}
+          onLaundryClick={() => piece("washer")}
         />
       </div>
 
       <TopBar
         time={clock.time}
         date={clock.date}
-        view={view}
-        onView={(id) => (id === "free" ? focus === "follow" && setFocus("free") : requestFollow(id))}
         mood={mood}
-        moodOpen={panel === "status"}
         onMood={() => (panel === "status" ? closePanel() : openPanel("status"))}
+        who={controlWho}
+        following={following}
+        onWho={(who) => { setBubble(null); requestFollow(who); }}
+        house={!following}
+        onHouse={seeHouse}
       />
       <VersionBadge />
       {dirtyCount > 16 && panel !== "laundry" && (
@@ -3778,48 +4325,57 @@ export function App() {
         </p>
       )}
       {libieBubble && (
-        <p key={libieBubble.id} role="status"
-          className="libie-bubble glass pointer-events-none absolute home-libie left-3 z-20 max-w-[72vw] rounded-full px-3 py-2 text-[14px] font-semibold text-ink">
-          {libieBubble.text}
-        </p>
+        <Beside key={`cat-${libieBubble.id}`} at={pointOf({ kind: "cat" }, null)} faces={() => facesBut(null)} gap={32} tail>
+          <p role="status" className="glass relative max-w-[62vw] rounded-[18px] bg-[#fffdf8] px-3 py-2 text-[13px] font-semibold">{libieBubble.text}</p>
+        </Beside>
       )}
       {phoneReaction && (
-        <p key={phoneReaction.id} role="status"
-          className="glass pointer-events-none absolute home-libie right-3 z-20 flex max-w-[72vw] items-center gap-2 rounded-full px-3 py-2 text-[14px] font-semibold text-ink">
-          <span aria-hidden="true" className={phoneReaction.ringing ? "phone-ringing" : undefined}>
-            <Icon name="phoneCall" size={18} />
-          </span>
-          {phoneReaction.text}
-        </p>
+        <Beside key={`call-${phoneReaction.id}`} at={pointOf({ kind: "person", who: controlWho }, null)} gap={34} tail bottom={Math.max(96, sheetHeight + 8)}>
+          <p role="status" className="glass relative flex max-w-[62vw] items-center gap-2 rounded-[18px] bg-[#fffdf8] px-3 py-2 text-[13px] font-semibold">
+            <span aria-hidden="true" className={phoneReaction.ringing ? "phone-ringing" : undefined}><Icon name="phoneCall" size={18} /></span>
+            {phoneReaction.text}
+          </p>
+        </Beside>
       )}
-      {notice && (
+      {bubble && (
+        <ChoiceBubble
+          key={`choice-${bubble.nonce}`}
+          name={bubble.target.kind === "person" ? NAME[bubble.target.who] : "label" in bubble.target ? bubble.target.label || "選一個" : bubble.target.kind === "cat" ? "libie" : "選一個"}
+          title={bubble.title}
+          at={pointOf(bubble.target, bubble.at)}
+          gap={bubble.target.kind === "person" || bubble.target.kind === "cat" ? 34 : 14}
+          faces={() => facesBut(bubble.target.kind === "person" ? bubble.target.who : null)}
+          onGone={() => setBubble(null)}
+          choices={bubble.uses.map((use) => ({ ...faceOf(use), onClick: () => run(use, bubble.target) }))}
+        />
+      )}
+      {notice && !phoneReaction && (
         <NoticeLine
-          key={notice.id}
+          key={`notice-${notice.id}`}
           text={notice.text}
-          action={notice.greet ? { label: "回早安", onClick: () => greetBack(notice.id) } : undefined}
+          action={notice.act ? { label: NOTICE_ACT[notice.act], onClick: () => doNotice(notice) } : undefined}
         />
       )}
       {panel && page ? (
         <Sheet
-          id={panel}
+          id={panel === "phone" ? `phone-${phoneApp ?? "home"}${phoneApp === "wechat" && chat ? "-chat" : ""}` : panel}
           title={page.title}
           note={page.note}
           aside={page.aside}
           tall={page.tall}
           onClose={closePanel}
-          onBack={backTo ? () => setPanel(backTo) : undefined}
+          onBack={page.back}
           onHeight={setSheetHeight}
         >
           {page.body}
         </Sheet>
       ) : (
         <BottomBar
+          now={now}
           items={[
             { icon: "do", label: "做事", onClick: () => openPanel("do") },
-            { icon: "rooms", label: "去哪", onClick: () => openPanel("rooms") },
-            // out of the house the way back is always in sight
-            ...(out || atWork ? [{ icon: "home" as const, label: "回家", onClick: goHome }] : []),
-            { icon: "more", label: "更多", onClick: () => openPanel("more") },
+            { icon: "door", label: "出門", onClick: () => openPanel("outing") },
+            { icon: "phone", label: "手機", phone: true, onClick: () => openPhone() },
           ]}
         />
       )}

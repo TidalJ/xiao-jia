@@ -1,7 +1,7 @@
 /* Glass-walled meeting room: the big table (label 會議室開會) and its upholstered chairs. */
 import * as THREE from "three";
 import { C, mat, put, cyl, sph, lathe, piece, type Anchor, type ColorName, type Piece } from "./lod";
-import { anchor, ease, finish, FONT, leg, own, pad, sheet, tube, upright } from "./util";
+import { anchor, ease, finish, FONT, leg, mover, own, pad, sheet, tube, upright } from "./util";
 
 type P3 = [number, number, number];
 const smooth = (a: number, b: number, x: number) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
@@ -177,7 +177,7 @@ export function buildMeetingTable(field: ColorName = "walnut"): Piece {
   put(Q, flat(0.15, 0.205, 0.005, 0.014, 0.002), sage, { at: [0, 0.004, 0] }); put(Q, flat(0.14, 0.195, 0.016, 0.006, 0.002, 1), cream, { at: [0.002, 0.013, 0] });
   put(Q, flat(0.15, 0.205, 0.008, 0.014, 0.0025), sage, { at: [0, 0.0235, 0] }); put(Q, flat(0.012, 0.209, 0.03, 0.002, 0.002, 1), dark, { at: [0.052, 0.0165, 0] });
   leg(Q, accent, [-0.02, 0.0345, 0.075], [-0.045, 0.0345, -0.06], 0.0075, 0.0045, 7);
-  mug(g, "cream", -0.33, -0.5, -1.25); mug(g, "sky", -0.35, 0.49, -1.75);
+  mug(g, "cream", -0.33, -0.5, -1.25); mug(mover(g, "mug", [-0.35, 0, 0.49]), "sky", 0, 0, -1.75);
   // tray with carafe and glasses
   put(g, lathe([[0.17, 0.003], [0.185, 0.026], [0.178, 0.028], [0.168, 0.0145], [0, 0.0145]], 24), dark, { at: [-0.04, T, 1.09] });
   const ty = T + 0.0145; put(g, lathe([[0.06, 0.002], [0.072, 0.024], [0.068, 0.085], [0.041, 0.15], [0.035, 0.18], [0.044, 0.214]], 18), mat("glass", "glass"), { at: [-0.11, ty, 1.07] });

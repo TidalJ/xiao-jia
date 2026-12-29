@@ -13,13 +13,14 @@ import { HomeLamps } from "./lamps";
 import type { Body } from "./mover";
 import type { Look, OutfitId } from "./parts/characters/types";
 import { logPerfSummary, markSettled, markStage } from "./perf";
-import { getPlace, prepareAhead, visitors, type PlaceBuild, type PlaceView } from "./places";
+import { getPlace, prepareAhead, visitors, type PlaceBuild, type PlaceTap, type PlaceView } from "./places";
 import { HOME, HOME_ROOMS, WALLS, roomAt, type Point, type Rect, type RoomId } from "./plan";
 import { Robot } from "./robot";
-import type { PlaceId, Scene3D, SpotId, Who } from "./sceneTypes";
+import type { PlaceId, Scene3D, SpotId, TapTarget, Using, Who } from "./sceneTypes";
 import { buildShell } from "./shell";
 import { TV_CHANNELS, type PcMode } from "./screens";
 import { createStage, SKY, type Stage } from "./stage";
+import { createTaps } from "./taps";
 import { bestYaw, type Subject } from "./viewpoint";
 
 export type { Scene3D } from "./sceneTypes";
@@ -131,6 +132,9 @@ export interface HomeViewControls {
   zoom: (factor: number) => void;
   /** Where the robot vacuum is right now, and whether it is on its way somewhere. */
   vacuum: () => { x: number; z: number; running: boolean } | null;
+  /** Where something is on screen right now: CSS px from the top left corner of the view, just above it. Null when it is not on
+      screen (behind the camera, well outside, or somewhere else). Cheap enough for every frame. */
+  project: (t: TapTarget) => { x: number; y: number } | null;
 }
 
 export const OUTFITS: { id: OutfitId; label: string; tuan: string; shu: string; legs: string }[] = [
@@ -166,6 +170,10 @@ export interface House3DProps {
   /** Height of the panel over the bottom of the view, CSS px. */
   bottomInset?: number;
   viewRef?: RefObject<HomeViewControls | null>;
+  /** Called once for every tap, with what the finger landed on and where (CSS px from the top left corner of the view). When it is
+      given, none of the other tap callbacks is called and nothing opens or switches by itself. Two things stay with the view: in
+      the whole view a tap zooms into the room, and a double tap on a person brings the opening view back. */
+  onTarget?: (t: TapTarget, screen: { x: number; y: number }) => void;
   onPersonTap: (who: Who) => void;
   /** Called first for every tap that is not on a person. True: the tap only closed a panel. */
   onBackgroundTap?: () => boolean;
@@ -219,7 +227,7 @@ const TOGETHER = 3.1;
 /** After turning the view themselves people keep their angle for this long, whatever starts meanwhile. */
 const OWN_ANGLE_MS = 60_000;
 /** Spots where the inside or the front of the piece is what counts. */
-const LOOKS_INTO = /^(laundry|fridge|wardrobe)\.|^item:(washer|fridge|standing-mirror|wardrobe-\w+|guest-wardrobe|vanity-table|guest-vanity-table|dresser-master|guest-dresser|linen-cabinet|bath-cabinet|guest-cabinet|shoe-cabinet|bookshelf|bookshelf-master|leisure-shelf|buffet|sideboard|dressing-island)\./;
+const LOOKS_INTO = /^(door|window):|^(laundry|fridge|wardrobe)\.|^item:(washer|fridge|standing-mirror|wardrobe-\w+|guest-wardrobe|vanity-table|guest-vanity-table|dresser-master|guest-dresser|linen-cabinet|bath-cabinet|guest-cabinet|shoe-cabinet|bookshelf|bookshelf-master|leisure-shelf|buffet|sideboard|dressing-island)\./;
 const FADE_MS = 170;
 /** A place waits this long behind the veil for the other people there. */
 const PEOPLE_MS = 700;
@@ -231,6 +239,7 @@ interface HomeView {
   rotate(deg: number): void;
   zoom(factor: number): void;
   vacuum(): { x: number; z: number; running: boolean } | null;
+  project(t: TapTarget): { x: number; y: number } | null;
   tapNear(): void;
   dispose(): void;
 }
@@ -366,15 +375,19 @@ function openHomeView(
   /** Materials the home uses. */
   const atHome = new Set<THREE.Material>();
   const clearings = new WeakMap<PlaceBuild, Clearing>();
+  /** Which piece of the place each of its tap boxes belongs to. */
+  const blockOfTap = new WeakMap<PlaceTap, Block | null>();
   const clearingOf = (p: PlaceBuild): Clearing => {
     let c = clearings.get(p);
     if (!c) {
-      clearings.set(p, (c = new Clearing(placeBlocks(p.group), p.walls)));
+      const blocks = placeBlocks(p.group);
+      clearings.set(p, (c = new Clearing(blocks, p.walls)));
+      for (const tap of p.taps) blockOfTap.set(tap, under(tap.box, blocks));
       cuts(p.group, atHome);
     }
     return c;
   };
-  const eyes = [0, 1].map((): Seen => ({ x: 0, z: 0, head: 1.2, middle: 0.7 }));
+  const eyes = [0, 1, 2].map((): Seen => ({ x: 0, z: 0, head: 1.2, middle: 0.7 }));
   const inView: Seen[] = [];
   const clearView: ClearView = { cam: camera.position, target: rig.target, whole: false, room: null, rects: [], people: inView, users: [], using: [] };
   const users: THREE.Vector3[] = [];
@@ -395,6 +408,15 @@ function openHomeView(
       q.z = v.z;
       q.head = top - 0.3;
       q.middle = p.pos.y + (top - p.pos.y) * 0.5;
+      inView.push(q);
+    }
+    if (area === "home" && me.goal?.chase === "cat" && actors.cat.pos.distanceTo(me.pos) < TOGETHER) {
+      const q = eyes[2]!;
+      const { x, y, z } = actors.cat.pos;
+      q.x = x;
+      q.z = z;
+      q.head = y + 0.34;
+      q.middle = y + 0.16;
       inView.push(q);
     }
     return inView;
@@ -451,15 +473,19 @@ function openHomeView(
     const home = me.goal.area === "home";
     let far = 0;
     for (const p of mate ? [me, mate] : [me]) {
-      const { spot, pose } = p.goal!;
+      const { spot } = p.goal!;
+      // down beside libie, though the place itself is one to stand at
+      const pose = p.goal!.chase === "cat" && p.goal!.pose === "stand" && actors.cat.pos.y < 0.35 ? "crouch" : p.goal!.pose;
       const lying = isLying(pose) && pose !== "spa"; // in the tub they lean back and look over their feet
-      const top = isLying(pose) ? spot.y + 0.35 : pose === "stand" ? spot.y + 1.2 : spot.y + 0.66;
+      const top = isLying(pose) ? spot.y + 0.35 : pose === "stand" ? spot.y + 1.2 : spot.y + (p.goal!.chase === "cat" ? 0.82 : 0.66);
       subjects.push({ x: spot.x, z: spot.z, head: top, facing: spot.facing, lying, into: home && LOOKS_INTO.test(p.goal!.key) });
       if (works(pose)) using.push({ x: spot.x + Math.sin(spot.facing) * 0.55, z: spot.z + Math.cos(spot.facing) * 0.55 });
       // busy with something in front, the head comes forward and down
       const lean = works(pose) && home ? (pose === "crouch" ? 0.28 : 0.14) : 0;
       seen.push({ x: spot.x + Math.sin(spot.facing) * lean, z: spot.z + Math.cos(spot.facing) * lean, head: top - lean * 0.6, middle: spot.y + (top - spot.y) * 0.6 });
     }
+    const cat = home && me.goal.chase === "cat" ? actors.cat.rest() : null;
+    if (cat) seen.push({ x: cat.x, z: cat.z, head: cat.y + 0.34, middle: cat.y + 0.16 });
     const [a, b] = subjects;
     if (b) far = Math.hypot(a!.x - b.x, a!.z - b.z);
     lookOut.set(b ? (a!.x + b.x) / 2 : a!.x, WAIST, b ? (a!.z + b.z) / 2 : a!.z);
@@ -469,7 +495,7 @@ function openHomeView(
     rig.setFollowDistance(reach * (known?.dist ?? 1), known?.pitchDeg);
     if (known?.yawDeg !== undefined) return known.yawDeg;
     const lens = { dist: FOLLOW_DIST * reach, pitchDeg: FOLLOW_PITCH_DEG, fov: FOLLOW_FOV, aspect: width / Math.max(1, height) };
-    return bestYaw(subjects, lookOut, lens, now, home ? homeClearing : place ? clearingOf(place) : null, { home, seen, using, prefer: home ? undefined : OPEN_YAW }).yaw;
+    return bestYaw(subjects, lookOut, lens, now, home ? homeClearing : place ? clearingOf(place) : null, { home, seen, using, prefer: home ? undefined : OPEN_YAW, small: cat }).yaw;
   };
   /** A fresh follow view. */
   const openOn = (): void => {
@@ -529,7 +555,7 @@ function openHomeView(
     const p = props();
     const f = rig.focus;
     const walk = p.scene.walk?.[p.controlWho];
-    const mine = typeof walk === "object" ? null : areaOf(walk ?? p.scene[p.controlWho].spot);
+    const mine = typeof walk === "object" || walk?.startsWith("visitor:") ? null : areaOf(walk ?? p.scene[p.controlWho].spot);
     const next = f === "follow" ? (mine ?? area) : isPlace(f) ? f : f === "free" ? area : "home";
     return next !== area;
   };
@@ -694,6 +720,10 @@ function openHomeView(
     for (let q = o; q; q = q.parent) if (q.userData[key] !== undefined) return q;
     return null;
   };
+  const floorPointAt = (px: number, py: number): Point | null => {
+    ray.setFromCamera(ndc.set((px / width) * 2 - 1, 1 - (py / height) * 2), camera);
+    return floorPoint();
+  };
   const floorPoint = (): Point | null => {
     const { origin, direction } = ray.ray;
     if (direction.y > -0.01) return null;
@@ -753,14 +783,114 @@ function openHomeView(
       visitorLeft = 2.4;
     }
   };
-  const lastTap: { who: Who | null; at: number } = { who: null, at: 0 };
+  const lastTap: { who: Who | null; at: number; x: number; y: number } = { who: null, at: 0, x: 0, y: 0 };
   const tapPerson = (who: Who): void => {
     actors?.[who].char.hop();
     props().onPersonTap(who);
   };
+
+  /* What was touched, for an interface that wants one answer for every tap. */
+  const taps = createTaps({
+    camera,
+    get width() { return width; },
+    get height() { return height; },
+    get area() { return area; },
+    get actors() { return actors; },
+    get home() { return home; },
+    shell,
+    get place() { return place; },
+    get clearing() { return clearing; },
+    get robot() { return robot?.pose ?? null; },
+    stays: BODY,
+    goneOutside: (tap) => {
+      const b = blockOfTap.get(tap);
+      // of a parasol only the top goes
+      return !!b && clearing?.isGone(b.id) === true && (b.above === undefined || tap.box.min.y > b.above - 0.3);
+    },
+    lineOf: (item, key, label) => {
+      const says = (state as (HomeState & { line?(id: string): string | undefined }) | null)?.line;
+      return (key !== item.id && says?.call(state, key)) || says?.call(state, item.id) || item.line || item.opens?.[0] || label;
+    },
+  });
+  /** For tests: listens as if the interface had given onTarget. */
+  let probe: House3DProps["onTarget"] | null = null;
+  const listener = (): House3DProps["onTarget"] => probe ?? props().onTarget;
+  /** The floor a tap sends someone to. A tap on the garden means the nearest edge of the room one looks into, not a room
+      that happens to lie closer. */
+  const floorTarget = (px: number, py: number): Extract<TapTarget, { kind: "floor" }> | null => {
+    if (!actors) return null;
+    const at = taps.floor(px, py) ?? [rig.target.x, rig.target.z];
+    let rects: readonly Rect[] = [areaBounds()];
+    if (area === "home" && !roomAt(at[0], at[1])) {
+      const looked = roomAt(rig.target.x, rig.target.z);
+      rects = HOME_ROOMS.find((r) => r.id === looked)?.rects ?? rects;
+    }
+    let near: Point = at;
+    let best = Infinity;
+    for (const [x1, z1, x2, z2] of rects) {
+      const q: Point = [THREE.MathUtils.clamp(at[0], x1, x2), THREE.MathUtils.clamp(at[1], z1, z2)];
+      const d = Math.hypot(q[0] - at[0], q[1] - at[1]);
+      if (d < best) { best = d; near = q; }
+    }
+    const [x, z] = actors.world.area(area).nav.nearestOpen(near) ?? near;
+    return { kind: "floor", x, z };
+  };
+  const targetAt = (px: number, py: number, keep = false): TapTarget | null => {
+    const named = labels.personAt(px, py); // names lie on top of everything
+    if (named !== null && actors) return { kind: "person", who: actors.people[named]!.who };
+    return taps.at(px, py, keep) ?? floorTarget(px, py);
+  };
+  let zoomedAt = -Infinity;
+  const tapTarget = (px: number, py: number): void => {
+    if (!ready || !actors || veiled !== "no") return; // nothing to be seen that could be meant
+    const now = performance.now();
+    const t = targetAt(px, py, true);
+    // the first tap may have moved the view already: the same place counts, not the same body
+    const again = now - lastTap.at < 380 && Math.hypot(px - lastTap.x, py - lastTap.y) < 30;
+    const who = t?.kind === "person" ? t.who : again ? lastTap.who : null;
+    const twice = who !== null && who === lastTap.who && now - lastTap.at < 380;
+    lastTap.who = twice ? null : who;
+    lastTap.at = now;
+    lastTap.x = px;
+    lastTap.y = py;
+    if (twice) {
+      rig.enterFollow(false, true, true, chooseYaw(rig.yaw));
+      rig.glideTo(rig.yaw);
+      return;
+    }
+    if (rig.isWhole) {
+      const at = floorPointAt(px, py);
+      const body = t?.kind === "person" ? actors[t.who].pos : null;
+      const room = labels.roomAt(px, py) ?? (body && roomAt(body.x, body.z)) ?? (at && roomAt(at[0], at[1]));
+      if (room) applyFocus(room, false, true);
+      zoomedAt = now;
+      return;
+    }
+    if (!t || now - zoomedAt < 380) return; // the second half of a double tap on a room
+    if (t.kind === "person") (actors as Actors & { greet?(who: Who): void }).greet?.(t.who);
+    else if (t.kind === "cat") {
+      const { char, pos } = actors.cat;
+      if (!char.action && pos.y < 0.05) char.hop();
+      catNamed = 2.5;
+    } else if (t.kind === "floor") markFloor(t.x, t.z);
+    // the door they stand at already: the other way round
+    if ((t.kind === "door" || t.kind === "window") && actors) actors.tapAgain(t.id);
+    listener()?.(t, { x: px, y: py });
+  };
   const useItem = (id: string): void => {
     const item = home?.items[id];
     if (!item) return;
+    const tell = listener();
+    if (tell) {
+      const t = taps.item(id);
+      if (!t) return;
+      // the button stays in view when its piece is not
+      const button = near.getBoundingClientRect();
+      const box = canvas.getBoundingClientRect();
+      const at = button.width ? { x: button.left + button.width / 2 - box.left, y: button.top + button.height / 2 - box.top } : { x: width / 2, y: height / 2 };
+      tell(t, taps.project(t) ?? at);
+      return;
+    }
     const p = props();
     const { label } = item;
     const line = state?.tap(id) ?? label;
@@ -788,6 +918,10 @@ function openHomeView(
     const box = canvas.getBoundingClientRect();
     const px = x - box.left;
     const py = y - box.top;
+    if (listener()) {
+      tapTarget(px, py);
+      return;
+    }
     // names lie on top of everything
     const named = labels.personAt(px, py);
     let who: Who | null = named === null || !actors ? null : actors.people[named]!.who;
@@ -863,8 +997,8 @@ function openHomeView(
   const movers: THREE.Vector3[] = [];
   const bodies: Body[] = [];
   const shellInput = { camera: camera.position, target: rig.target, mode: rig.mode, movers, night: props().night, snap: false };
-  const stateInput: HomeStateInput = {
-    scene: props().scene, arrived: { tuan: false, shu: false, cat: false }, visiting: { tuan: null, shu: null }, night: props().night,
+  const stateInput: HomeStateInput & { using: Record<Who, Using | null> } = {
+    using: { tuan: null, shu: null }, scene: props().scene, arrived: { tuan: false, shu: false, cat: false }, visiting: { tuan: null, shu: null }, night: props().night,
     tvFilm: 0, tvPlaying: false, pcMode: "work", fitness: props().fitness, drink: null, vacuum: null, camera: camera.position,
   };
   let t = 0;
@@ -879,6 +1013,7 @@ function openHomeView(
     const p = props();
     actors.setTvMood(p.tvPlaying && p.scene.things.tv ? TV_CHANNELS[p.tvFilm]?.mood ?? null : null);
     actors.setCall(p.callState ?? null);
+    actors.leading = p.controlWho;
     for (let i = 0; i < n; i++) {
       actors.update(dt / n, state.roundSofaAngle());
       robot?.update(dt / n, bodies);
@@ -889,6 +1024,8 @@ function openHomeView(
     stateInput.arrived.cat = actors.cat.arrived;
     stateInput.visiting.tuan = actors.tuan.visiting;
     stateInput.visiting.shu = actors.shu.visiting;
+    stateInput.using.tuan = actors.tuan.using;
+    stateInput.using.shu = actors.shu.using;
     stateInput.night = p.night;
     stateInput.tvFilm = p.tvFilm;
     stateInput.tvPlaying = p.tvPlaying;
@@ -902,7 +1039,7 @@ function openHomeView(
     if (now && now !== room) p.onRoomChange?.(now);
     room = now;
     // about to settle at the place of an activity: time for the one turn to a good angle
-    const heading = me.goal && !me.goal.key.startsWith("floor:") && me.at?.key === me.goal.key && (me.phase !== "walking" || me.mover.left < 1.1) ? me.goal.key : "";
+    const heading = me.goal && !me.onErrand && !me.goal.key.startsWith("floor:") && me.at?.key === me.goal.key && (me.phase !== "walking" || me.mover.left < 1.1) ? (me.goal.chase ? `${me.goal.key}#${me.goal.rev}` : me.goal.key) : "";
     if (heading && heading !== settledAt) viewOn();
     if (heading || me.goal?.key.startsWith("floor:")) settledAt = heading;
     for (const q of actors.people) {
@@ -1010,6 +1147,7 @@ function openHomeView(
     },
     () => {
       actors = new Actors(home!, world!, tuan!, shu!, new CatActor(world!));
+      actors.connect(shell, camera.position);
       robot = new Robot(actors.world, home!.items["vacuum-dock"], home!.items["vacuum"]);
       bodies.push(actors.tuan.body, actors.shu.body);
       return true;
@@ -1221,6 +1359,15 @@ function openHomeView(
     look: (yaw: number, pitch?: number, dist?: number) => rig.point(yaw, pitch, dist),
     /** The same as a finger on that piece. */
     tap: (id: string) => useItem(id),
+    /** What a tap at these page px would give, without doing it. In the whole view a tap only zooms. */
+    target: (x: number, y: number) => {
+      const box = canvas.getBoundingClientRect();
+      return rig.isWhole ? null : targetAt(x - box.left, y - box.top);
+    },
+    /** Listens to taps as if the interface had given onTarget; null gives them back to it. */
+    onTarget: (fn: House3DProps["onTarget"] | null) => { probe = fn; },
+    /** Where a target is, px from the corner of the view. */
+    where: (t: TapTarget) => view.project(t),
     items: () => Object.keys(home?.items ?? {}),
     spots: () => Object.keys(home?.spots ?? {}),
     item: (id: string) => { const it = home?.items[id]; return it ? [it.x, it.y, it.z, it.ry] : null; },
@@ -1310,6 +1457,7 @@ function openHomeView(
       if (INSPECT_MODE) redraw();
     },
     vacuum: () => robot?.pose ?? null,
+    project: (t) => (veiled === "no" && ready ? taps.project(t) : null),
     zoom: (factor) => {
       rig.setZoom(rig.zoom * factor);
       if (INSPECT_MODE) redraw();
@@ -1358,9 +1506,35 @@ function homeBlocks(home: HomeBuild): Block[] {
   }
   return out;
 }
+/** The piece a tap box of a place stands for: the one that fills most of it. None for a zone with several things in it. */
+function under(box: THREE.Box3, blocks: readonly Block[]): Block | null {
+  const w = box.max.x - box.min.x;
+  const d = box.max.z - box.min.z;
+  let best: Block | null = null;
+  let most = 0.4;
+  for (const b of blocks) {
+    const c = Math.abs(Math.cos(b.ry));
+    const s = Math.abs(Math.sin(b.ry));
+    const hx = b.hx * c + b.hz * s;
+    const hz = b.hx * s + b.hz * c;
+    const over = Math.min(box.max.x, b.x + hx) - Math.max(box.min.x, b.x - hx);
+    const deep = Math.min(box.max.z, b.z + hz) - Math.max(box.min.z, b.z - hz);
+    if (over <= 0 || deep <= 0 || box.min.y > b.top) continue;
+    const share = (over * deep) / Math.max(w * d, 4 * hx * hz);
+    if (share > most) { most = share; best = b; }
+  }
+  return best;
+}
 /** The same for a place outside, where the pieces only tell their footprint. */
 function placeBlocks(group: THREE.Group): Block[] {
   const out: Block[] = [];
+  /** Some kinds stand there several times; every one gets a name of its own. */
+  const names = new Map<string, number>();
+  const nameOf = (o: THREE.Object3D): string => {
+    const n = (names.get(o.name) ?? 0) + 1;
+    names.set(o.name, n);
+    return n > 1 ? `${o.name}#${n}` : o.name;
+  };
   const at = new THREE.Vector3();
   const size = new THREE.Vector3();
   const q = new THREE.Quaternion();
@@ -1378,7 +1552,7 @@ function placeBlocks(group: THREE.Group): Block[] {
       b.min.set(-w / 2 - over, 0, -d / 2 - over);
       b.max.set(w / 2 + over, info.height, d / 2 + over);
       if (reach && !info.crown) b.union(reach); // some parts are already joined with their neighbours, so neither is enough alone
-      out.push({ ...blockOf(o.name, null, at.x, at.z, e.setFromQuaternion(q, "YXZ").y, b, at.y + info.height), onFloor: true, above: info.crown?.[1] });
+      out.push({ ...blockOf(nameOf(o), null, at.x, at.z, e.setFromQuaternion(q, "YXZ").y, b, at.y + info.height), onFloor: true, above: info.crown?.[1] });
       return;
     }
     for (const c of o.children) walk(c);
@@ -1453,7 +1627,8 @@ export function House3D(props: House3DProps) {
   const controls = props.viewRef;
   useEffect(() => {
     if (!controls) return;
-    controls.current = { rotate: (deg) => viewRef.current?.rotate(deg), zoom: (f) => viewRef.current?.zoom(f), vacuum: () => viewRef.current?.vacuum() ?? null };
+    controls.current = { rotate: (deg) => viewRef.current?.rotate(deg), zoom: (f) => viewRef.current?.zoom(f), vacuum: () => viewRef.current?.vacuum() ?? null,
+      project: (t) => viewRef.current?.project(t) ?? null };
     return () => { controls.current = null; };
   }, [controls]);
 

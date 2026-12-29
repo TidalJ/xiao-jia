@@ -29,6 +29,26 @@
   --color-coral-soft: #f9e7e0;
 }
 
+/* The colours of the round pictures: one for each kind of thing. */
+.tint-rest { background: #ece6f3; color: #6b5a92; }
+.tint-food { background: #fbecc9; color: #94661a; }
+.tint-wash { background: #dceef2; color: #33707f; }
+.tint-body { background: #f9e2d8; color: #ad4b34; }
+.tint-home { background: #e5ede0; color: #4b6b44; }
+.tint-cat { background: #f9e7cd; color: #a06225; }
+.tint-love { background: #fae0e5; color: #b04468; }
+.disc {
+  display: flex; align-items: center; justify-content: center;
+  width: 52px; height: 52px; border-radius: 50%;
+  transition: background-color 140ms, color 140ms, transform 140ms;
+}
+/* Pressing gives way a little, so a tap is felt before anything else changes. */
+.pick:active:not(:disabled) .disc { transform: scale(0.92); }
+.pick[aria-pressed="true"] .disc { background: var(--color-sage); color: #fff; }
+.pick[aria-pressed="true"] { color: var(--color-sage-deep); }
+.press { transition: background-color 120ms, transform 120ms; }
+.press:active:not(:disabled) { transform: scale(0.96); }
+
 :root {
   color-scheme: light dark;
   --bg: #f6ead6;
@@ -86,17 +106,16 @@ body {
 }
 /* 16px below the top: the host's own header covers the first few pixels. */
 .home-top { top: calc(env(safe-area-inset-top, 0px) + 16px); }
-.home-notice { top: calc(env(safe-area-inset-top, 0px) + 68px); }
+.home-notice { top: calc(env(safe-area-inset-top, 0px) + 72px); }
 .home-bottom { bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); }
-/* Version badge: bottom-left corner, clear of the bottom bar. */
-.home-version { bottom: calc(env(safe-area-inset-bottom, 0px) + 82px); }
+.home-version { top: calc(env(safe-area-inset-top, 0px) + 69px); left: 26px; text-shadow: 0 0 4px rgb(255 253 248 / 0.9); }
 
 .sheet {
-  background: rgb(255 253 248 / 0.97);
+  background: #fffdf8;
   box-shadow: 0 0 0 1px rgb(67 59 49 / 0.05), 0 -6px 28px rgb(67 59 49 / 0.16);
   animation: sheet-up 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.sheet-normal { max-height: max(37dvh, 280px); }
+.sheet-normal { max-height: max(44dvh, 300px); }
 .sheet-tall { height: min(78dvh, calc(100dvh - 96px)); }
 /* The last lines fade out, which shows that there is more below. */
 .sheet-body {
@@ -104,20 +123,19 @@ body {
   -webkit-overflow-scrolling: touch;
   mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
 }
-/* Pressing gives way a little, so a tap is felt before anything else changes. */
-.tile { transition: background-color 120ms, transform 120ms; }
-.tile:active:not(:disabled) { transform: scale(0.97); }
-.chips { scrollbar-width: none; }
-.chips::-webkit-scrollbar { display: none; }
-/* The groove the two choices of a switch sit in. */
-.switch::before { content: ""; position: absolute; inset: 4px 0; border-radius: 18px; background: var(--color-tile); }
+/* The groove the choices of a setting sit in. */
+.segments::before { content: ""; position: absolute; inset: 2px 0; border-radius: 20px; background: var(--color-tile); }
+.notice-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-wrap: balance; }
+.now-in { animation: now-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.pop-in { animation: pop-in 180ms cubic-bezier(0.2, 0.9, 0.3, 1.25); transform-origin: 50% 100%; }
+.now-dot { animation: now-dot 1.8s ease-in-out infinite; }
 .notice-in { animation: notice-in 180ms ease-out; }
 .field {
   min-height: 44px;
-  border-radius: 12px;
+  border-radius: 22px;
   border: 1px solid var(--color-line);
   background: #fff;
-  padding: 0 0.75rem;
+  padding: 0 0.95rem;
   font-size: 16px; /* below 16px the phone zooms the page in when typing */
   outline: none;
 }
@@ -130,33 +148,17 @@ body {
   from { opacity: 0; transform: translateY(-6px); }
 }
 
-/* Characters glide between rooms when the activity changes. */
-.person {
-  transition: transform 1.4s cubic-bezier(0.45, 0, 0.25, 1);
+@keyframes now-in {
+  from { opacity: 0; transform: translateY(8px); }
 }
-.cat-move {
-  transition: transform 1.4s cubic-bezier(0.45, 0, 0.25, 1);
+@keyframes pop-in {
+  from { opacity: 0; transform: scale(0.7) translateY(8px); }
 }
-@keyframes bob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-3px); }
+@keyframes now-dot {
+  50% { opacity: 0.35; }
 }
-.bob { animation: bob 2.4s ease-in-out infinite; }
-@keyframes zzzfloat {
-  0% { opacity: 0; transform: translateY(4px); }
-  35% { opacity: 1; }
-  100% { opacity: 0; transform: translateY(-14px); }
-}
-.zzz { animation: zzzfloat 2.8s ease-in-out infinite; }
-@keyframes tailwag {
-  0%, 100% { transform: rotate(-6deg); }
-  50% { transform: rotate(10deg); }
-}
-.tail { transform-origin: 0 0; animation: tailwag 1.8s ease-in-out infinite; }
-
 @media (prefers-reduced-motion: reduce) {
-  .person, .cat-move { transition: none; }
-  .bob, .zzz, .tail, .sheet, .notice-in { animation: none; }
+  .sheet, .notice-in, .now-in, .pop-in, .now-dot { animation: none; }
 }
 
 /* Phone ringing / talking, libie bubble */
@@ -173,13 +175,7 @@ body {
   50% { transform: scaleY(1.25); opacity: 1; }
 }
 .ring-wave, .talk-wave { transform-origin: bottom; animation: ring-wave 0.7s ease-in-out infinite; }
-@keyframes bubble-pop {
-  from { opacity: 0; transform: translateY(8px) scale(0.92); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-.libie-bubble { animation: bubble-pop 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
-.home-libie { bottom: calc(env(safe-area-inset-bottom, 0px) + 122px); }
 input[type="range"].tv-volume { accent-color: var(--color-sage); min-height: 44px; }
 @media (prefers-reduced-motion: reduce) {
-  .phone-ringing, .ring-wave, .talk-wave, .libie-bubble { animation: none; }
+  .phone-ringing, .ring-wave, .talk-wave { animation: none; }
 }

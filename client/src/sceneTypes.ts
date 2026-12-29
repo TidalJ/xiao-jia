@@ -1,5 +1,5 @@
 import type {
-  CatAction, CatPose, DrinkVariant, Effects, PersonAction, PersonPose,
+  CatAction, CatPose, DrinkVariant, Effects, Held, PersonAction, PersonPose,
 } from "./parts/characters/types";
 import type { Point } from "./plan";
 
@@ -62,13 +62,36 @@ export type CatPlace = (typeof HOME_CAT_SPOTS)[number];
 /** Going out. The names are the ones the focus and the outing buttons use. */
 export type PlaceId = "it" | "clinic" | "tcm" | "market" | "pool" | "gym" | "travel" | "play" | "clothing" | "jewelry" | "estate" | "hospital";
 
+/** Beside libie, wherever she happens to be; "here.cat": she stays where she is. In front of the other one, an arm's length away. */
+export type LiveSpot = `cat.${Who}` | "here.cat" | `mate.${Who}`;
+/** In front of a door or window of the house, facing it (ids of plan.ts openings and shell.ts windows). */
+export type OpeningSpot = `door:${string}` | `window:${string}`;
+
 /** "sofa.tuan" at home, "gym/跑步機.shu" when out ("main" when a place has no steps), "item:shoe-cabinet.use" for one piece. */
 export type SpotId =
   | `${HomePlace}.${Who}` | `${CatPlace}.cat`
   | `${PlaceId}/${string}.${Who}`
-  | `item:${string}`;
+  | `item:${string}` | LiveSpot | OpeningSpot
+  /** In front of one of the other people outside (the ids of the "visitor" taps). Only for `walk`. */
+  | `visitor:${string}`;
 
+/** Something done on the way, before the scene's own spot: fetching the cup before sitting down with it. */
+export interface Errand {
+  spot: SpotId;
+  pose?: PersonPose;
+  action?: PersonAction | null;
+  drink?: DrinkVariant;
+  /** How long it takes once they stand there. */
+  seconds: number;
+  /** In the hands from here on, until the next errand says otherwise; null puts it down. */
+  carry?: Held | null;
+}
 export interface ActorScene {
+  /** Done once, in this order, when the scene sends them to a new spot. */
+  first?: readonly Errand[];
+  /** The action only runs while that one is within reach; until then they walk over, wait and look. */
+  needs?: "cat" | "mate";
+
   spot: SpotId;
   /** Overrides the pose the spot asks for. */
   pose?: PersonPose;
@@ -124,6 +147,8 @@ export interface Scene3D {
   cat: CatScene;
   /** Where someone was sent by tapping the floor (world x, z) or a piece of furniture ("item:…"). Wins over the scene. */
   walk?: { tuan?: Point | SpotId; shu?: Point | SpotId };
+  /** One more for every tap on the thing they stand at already: they do it again (lamp off again, door shut again). */
+  again?: number;
   things: HomeThings;
 }
 
@@ -139,3 +164,17 @@ export interface WorldSpot {
   /** Free floor to walk to first; the same as x, z for standing spots. */
   approach: Point;
 }
+
+/** What someone does right now, errands included. The house follows this, so a door opens when the hand is there. */
+export interface Using { key: SpotId; action: PersonAction | null; carry: Held | null }
+
+/** What a finger landed on. */
+export type TapTarget =
+  | { kind: "person"; who: Who }
+  | { kind: "cat" }
+  | { kind: "visitor"; id: string }
+  | { kind: "vacuum" }
+  | { kind: "item"; id: string; label: string; line: string }
+  | { kind: "door" | "window"; id: string; label: string }
+  | { kind: "thing"; place: PlaceId; label: string; step?: string }
+  | { kind: "floor"; x: number; z: number };

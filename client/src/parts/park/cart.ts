@@ -202,7 +202,7 @@ export function* growSnackCart(): Generator<void, Piece> {
     anchors: [
       { name: "snack-a", at: [-0.34, 0, 0.86], facing: Math.PI, pose: "stand", approach: [-0.34, 1.05] },
       { name: "snack-b", at: [0.36, 0, 0.86], facing: Math.PI, pose: "stand", approach: [0.36, 1.05] },
-      { name: "vendor", at: [0.27, 0, -0.8], facing: 0, pose: "stand", approach: [0.27, -0.95] },
+      { name: "vendor", at: [1.0, 0, 0.03], facing: -0.5, pose: "stand", approach: [1.2, 0.35] }, // at the open end, within reach of the cups, the boxes and the guests
     ],
   }, animate);
   pc.userData.setNight = (n: boolean) => { corn.emissiveIntensity = n ? 0.55 : 0.1; pane2.emissiveIntensity = n ? 0.42 : 0; lamp.emissiveIntensity = n ? 2.4 : 0.9; };

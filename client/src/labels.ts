@@ -9,8 +9,8 @@ import { HOME_ROOMS, roomBox, type RoomId } from "./plan";
 /* ------------------------------------------------------------------ */
 
 const FONT = "'PingFang TC','Noto Sans TC','Noto Sans CJK TC','Microsoft JhengHei',system-ui,sans-serif";
-const TAG_H = 20;
-const ROOM_H = 24;
+const TAG_H = 22;
+const ROOM_H = 26;
 
 const make = (layer: HTMLElement, text: string, css: string): HTMLDivElement => {
   const el = document.createElement("div");
@@ -37,7 +37,7 @@ class Tag {
   y = 0;
   shown = false;
   constructor(layer: HTMLElement, name: string, dot: string) {
-    this.el = make(layer, name, `height:${TAG_H}px;line-height:${TAG_H}px;padding:0 8px 0 7px;font-size:11.5px;font-weight:650;letter-spacing:.02em;
+    this.el = make(layer, name, `height:${TAG_H}px;line-height:${TAG_H}px;padding:0 8px 0 7px;font-size:12.5px;font-weight:650;letter-spacing:.02em;
       background:rgb(255 253 248 / .95);box-shadow:0 0 0 .5px rgb(67 59 49 / .12),0 1px 4px rgb(67 59 49 / .18)`);
     const d = document.createElement("span");
     d.style.cssText = `display:inline-block;width:6px;height:6px;margin-right:4px;border-radius:50%;background:${dot};vertical-align:1px`;
@@ -53,6 +53,8 @@ class Tag {
 export class Labels {
   private readonly people: [Tag, Tag];
   private readonly cat: Tag;
+  /** All who have a name: everybody makes room for everybody. */
+  private readonly everyone: Tag[];
   private readonly pins: HTMLDivElement[];
   private readonly rooms: { id: RoomId; el: HTMLDivElement; at: THREE.Vector3; w: number; x: number; y: number }[];
   private roomsOn = false;
@@ -66,7 +68,7 @@ export class Labels {
       const b = roomBox(r.id);
       return {
         id: r.id, at: new THREE.Vector3(b.x, 0, b.z), w: 60, x: 0, y: 0,
-        el: make(layer, r.label, `height:${ROOM_H}px;line-height:${ROOM_H}px;padding:0 10px;font-size:12.5px;font-weight:650;letter-spacing:.03em;
+        el: make(layer, r.label, `height:${ROOM_H}px;line-height:${ROOM_H}px;padding:0 11px;font-size:13.5px;font-weight:650;letter-spacing:.03em;
           background:rgb(255 253 248 / .93);box-shadow:0 0 0 .5px rgb(67 59 49 / .1),0 1px 5px rgb(67 59 49 / .2)`),
       };
     });
@@ -76,6 +78,7 @@ export class Labels {
     this.cat = new Tag(layer, "libie", "#d98a3c");
     this.heads = [this.people[0].head, this.people[1].head];
     this.catHead = this.cat.head;
+    this.everyone = [...this.people, this.cat];
   }
 
   private measure(): void {
@@ -135,9 +138,9 @@ export class Labels {
     const both = this.people;
     // the nearer one first, the other makes room
     const [a, b] = both[0].head.depth <= both[1].head.depth ? both : [both[1], both[0]];
-    this.place(a, !whole, dt, w, h, both);
-    this.place(b, !whole, dt, w, h, both);
-    this.place(this.cat, catOn && !whole, dt, w, h, both);
+    this.place(a, !whole, dt, w, h, this.everyone);
+    this.place(b, !whole, dt, w, h, this.everyone);
+    this.place(this.cat, catOn && !whole, dt, w, h, this.everyone);
     this.pins.forEach((el, i) => {
       const { head } = both[i]!;
       const on = whole && head.on;

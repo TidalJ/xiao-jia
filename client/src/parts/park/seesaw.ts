@@ -81,7 +81,8 @@ function base(g: THREE.Group) {
   for (const d of [-1, 1]) { put(g, foot, cream, { at: [d * bx, 0, 0] }); put(g, rubber, mat("sky", "satin"), { at: [d * bx, 0, 0] }); }
 }
 
-/** Seesaw along X. animate(k, t): k 0 rests with the left end down, k 1 rocks with a soft push off at each end. */
+/** Seesaw along X. animate(k, t): k 0 rests with the left end down, k 1 is ready for riders: level until userData.rock grows, then
+    it rocks with a soft push off at each end. */
 export function buildSeesaw(): Piece {
   const g = new THREE.Group(); base(g);
   const m = mover(); mergeStatic(m); m.name = "mv-seesaw"; m.position.set(0, AXLE_Y, 0); g.add(m);
@@ -89,14 +90,15 @@ export function buildSeesaw(): Piece {
   const mounts: Record<string, THREE.Object3D> = {};
   for (const d of [-1, 1]) { const o = new THREE.Object3D(); o.position.set(d * HIP_X, PAD_TOP, 0); o.rotation.y = -d * Math.PI / 2; m.add(o); mounts[d < 0 ? "seesaw-l" : "seesaw-r"] = o; }
   g.userData.mounts = mounts;
+  g.userData.rock = 0;
   const animate = (k: number, t: number) => {
     // dwell at the ends, quick through the middle, a small settle on the buffer
     const s = Math.sin(t * 1.9 + Math.PI / 2), rock = Math.sin((Math.PI / 2) * s) * (1 - 0.05 * Math.pow(Math.abs(Math.cos(t * 1.9 + Math.PI / 2)), 8));
-    m.rotation.z = TILT * ((1 - k) + k * rock);
+    m.rotation.z = TILT * ((1 - k) + k * rock * (g.userData.rock as number));
   };
   animate(0, 0);
   const anchor = (d: number, name: string) => ({
-    name, at: [d * HIP_X * Math.cos(TILT) - PAD_TOP * Math.sin(TILT), AXLE_Y + d * HIP_X * Math.sin(TILT) + PAD_TOP * Math.cos(TILT), 0] as V3,
+    name, at: [d * HIP_X, AXLE_Y + PAD_TOP, 0] as V3, // they get on while it is level
     facing: -d * Math.PI / 2, pose: "sit" as const, approach: [d * HIP_X, 0.72] as [number, number],
   });
   return piece("seesaw", g, { label: "蹺蹺板", footprint: [2.95, 0.7], height: 1.1, anchors: [anchor(-1, "seesaw-l"), anchor(1, "seesaw-r")] }, animate);

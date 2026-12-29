@@ -78,7 +78,7 @@ export function buildOfficeFridge(body: ColorName = "sage", crown: ColorName = b
   // lunch boxes with name tags
   const tags = sheet(inn, 0.09, 0.09, 256, (c, W, H) => { c.fillStyle = css("porcelain"); c.fillRect(0, 0, W, H); c.fillStyle = css("ink"); c.font = `600 ${H * 0.36}px "PingFang TC","Noto Sans TC","WenQuanYi Zen Hei",sans-serif`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("小團", W / 2, H * 0.27); c.fillText("小鼠", W / 2, H * 0.77); }, false); tags.mesh.removeFromParent();
   const tagM = tags.mesh.material as THREE.Material, a = shelfY[0] + 0.001;
-  bento(inn, [-0.28, a, 0.0], "denim", "denim", 0.05, undefined, tagM, 0); bento(inn, [-0.275, a + 0.086, -0.003], "rose", "rose", -0.08, "cream", tagM, 1);
+  bento(inn, [-0.28, a, 0.0], "denim", "denim", 0.05, undefined, tagM, 0); bento(mover(inn, "lunch"), [-0.275, a + 0.086, -0.003], "rose", "rose", -0.08, "cream", tagM, 1); // 小團's, on top: he takes it out
   bento(inn, [0.0, a, 0.005], "apricot", "cream", -0.06, "denim");
   salad(inn, [0.28, a, 0.0]);
   // middle: milk, tall bottles, jam
@@ -133,7 +133,8 @@ export function buildOfficeFridge(body: ColorName = "sage", crown: ColorName = b
 
   return piece("office-fridge", g, { label: "公司冰箱", footprint: [1.0, 0.72], height: 1.72, anchors: [anchor("use", "stand", [0, 0, 0.88], Math.PI, [0, 1.2])] }, (k) => {
     const l = swing(part(k, 0, 0.84)), r = swing(part(k, 0.16, 1)), open = k > 0.001, lit = part(k, 0.04, 0.5);
-    doors[0]!.rotation.y = -OPEN * l; doors[1]!.rotation.y = OPEN * r;
+    const one = (g.userData as { one?: boolean }).one; // somebody pulls the left door only
+    doors[0]!.rotation.y = -OPEN * (one ? swing(k) : l); doors[1]!.rotation.y = one ? 0 : OPEN * r;
     inn.visible = open; for (const n of bins) n.visible = open; // shut doors hide everything, so it need not be drawn
     liner.emissiveIntensity = 0.42 * lit; lamp.emissiveIntensity = 1.3 * lit;
     const u = part(k, 0.2, 1); wob.rotation.x = Math.sin(u * 30) * 0.1 * u * (1 - u) * 2.2; wob.rotation.z = Math.cos(u * 26) * 0.07 * u * (1 - u) * 2.2;

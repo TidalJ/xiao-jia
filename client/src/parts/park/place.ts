@@ -92,7 +92,7 @@ export function* steps(): Generator<number, Place, void> {
   spot("snack-tuan", beside(ca["snack-a"])); spot("snack-shu", beside(ca["snack-b"])); guest("vendor", ca.vendor, "賣爆米花和飲料"); yield tick();
 
   /* ---------- rides ---------- */
-  const swing = yield* grow(growSwing()), sw = drop("swing", swing, AT.swing), sm = swing.userData.mounts as Mounts; spot("swing-tuan", sw["swing-l"], sm["swing-l"]); spot("swing-shu", sw["swing-r"], sm["swing-r"]); for (const o of [...swing.children]) if (o.name.startsWith("mv-")) joinNow(o); yield tick();
+  const swing = yield* grow(growSwing()), sw = drop("swing", swing, AT.swing), sb = obstacles[obstacles.length - 1]!, sm = swing.userData.mounts as Mounts; spot("swing-tuan", sw["swing-l"], sm["swing-l"]); spot("swing-shu", sw["swing-r"], sm["swing-r"]); sb[1] += 0.18; sb[3] -= 0.36; /* behind the seats somebody can stand and push */ for (const o of [...swing.children]) if (o.name.startsWith("mv-")) joinNow(o); yield tick();
   const slide = buildSlide(), sl = drop("slide", slide, AT.slide), lm = slide.userData.mounts as Mounts; spot("slide-tuan", sl["slide-a"], lm["slide-a"]); spot("slide-shu", sl["slide-b"], lm["slide-b"]); { const q = spots["slide-shu"]!; q.approach = [q.approach[0], q.approach[1] + 0.62]; } yield tick(); // side by side at the steps, not on one spot
   const seesaw = buildSeesaw(), se = drop("seesaw", seesaw, AT.seesaw), em = seesaw.userData.mounts as Mounts; spot("seesaw-tuan", se["seesaw-l"], em["seesaw-l"]); spot("seesaw-shu", se["seesaw-r"], em["seesaw-r"]); for (const o of [...seesaw.children]) if (o.name.startsWith("mv-")) joinNow(o); yield tick();
 
@@ -132,14 +132,15 @@ export function* steps(): Generator<number, Place, void> {
 
   /* ---------- light and movement ---------- */
   const lamp = new THREE.PointLight("#ffd9a0", 0, 9, 1.6), picture = new THREE.PointLight("#c9b8ff", 0, 8, 1.6); lamp.position.set(0.9, 2.6, 1.6); picture.position.set(AT.screen[0], 2.2, AT.screen[1] + 1.7); root.add(lamp, picture);
-  const on: Record<string, boolean> = { film: true }, k: Record<string, number> = { swing: 0, slide: 0, seesaw: 0 }; let last = NaN, dark: boolean | null = null;
+  const on: Record<string, boolean> = { film: true }, k: Record<string, number> = { "swing-l": 0, "swing-r": 0, slide: 0, seesaw: 0, rock: 0 }; let last = NaN, dark: boolean | null = null;
   const update = (t: number, isNight: boolean) => {
     const dt = Number.isNaN(last) ? 0 : THREE.MathUtils.clamp(t - last, 0, 0.1); last = t;
     if (isNight !== dark) { dark = isNight; night.forEach((f) => f(isNight)); petals.forEach((e) => (isNight ? e.stop() : e.start())); flies.forEach((e) => (isNight ? e.start() : e.stop())); lamp.intensity = isNight ? 9 : 0; picture.intensity = isNight ? 7 : 0; }
-    for (const q of ["swing", "seesaw"]) k[q] = THREE.MathUtils.clamp(k[q]! + (on[q] ? dt / 2.5 : -dt / 2.5), 0, 1);
+    for (const q in k) if (q !== "slide") k[q] = THREE.MathUtils.clamp(k[q]! + (on[q] ? dt / 2.5 : -dt / (q === "seesaw" ? 4 : 2.5)), 0, 1);
     k.slide = on.slide ? 1 : 0;
-    const soft = (v: number) => v * v * (3 - 2 * v);
-    swing.userData.animate!(Math.max(0.07, soft(k.swing!)), t); seesaw.userData.animate!(soft(k.seesaw!), t); slide.userData.animate!(k.slide!, t);
+    const soft = (v: number) => v * v * (3 - 2 * v), side = swing.userData.side as number[];
+    side[0] = Math.max(0.07, soft(k["swing-l"]!)); side[1] = Math.max(0.07, soft(k["swing-r"]!)); swing.userData.animate!(1, t);
+    seesaw.userData.rock = soft(k.rock!); seesaw.userData.animate!(soft(Math.min(1, k.seesaw! * 2)), t); slide.userData.animate!(k.slide!, t);
     cart.userData.animate?.(1, t); projector.userData.animate?.(on.film ? 1 : 0, t); if (on.film) screen.userData.update(t, isNight);
     for (const e of petals) e.update(t, dt); for (const e of flies) e.update(t, dt);
     lights.userData.update(t, isNight); swayTime(t);
