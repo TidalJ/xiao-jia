@@ -42,7 +42,10 @@ One script per person, key `"step.tuan"` / `"step.shu"`. Types and every field: 
 - `when: () => !alone(i)` (or what the file calls it) for everything that takes two: one of them can be there alone.
 - To wait for the other one: `until`, see `together` in `placesGym.ts`.
 - Actions: `PersonAction` in `parts/characters/types.ts`. A new one: [add-movement.md](add-movement.md).
-- An act ends, but a script starts again by itself. Last deed: put things down (`carry: null`); then one more stop without `at` where they rest, and `loop: <its number>`, counted from 0.
+- A script is done once and is over then: what is in the hands is put down, they look at each other, the machines rest (`rest(step)`), the next things to do are offered. Nothing to write for that.
+- How long: as long as its deeds take. Only something that goes on for a while (running, sunbathing, swimming) gets one line in `LASTS` of `once.ts`: `"play/snack": 40`.
+- `loop` is only for somebody who has finished while the other one still needs them (an arm held out, a listener): from which stop they go on meanwhile, counted from 0.
+- No script at all: `plain()` in `once.ts` does what the row says once, as long as `LASTS` says for that movement.
 - A small thing that is picked up (shell, leaf): `grab`, as in `placesBeachActs.ts`. Trees are not named by `map`; look in `parts/<place>/place.ts`.
 
 ## 4. The picture on the button
@@ -54,11 +57,12 @@ A box with `step`: `PARK` in `placesPark.ts`, `BEACH` in `placesBeach.ts` (`thin
 ## Only if the wish needs it
 - Machines or things that move while it is done: `tick` of the same file; ask `rounds.doing(who)` or `rounds.by("deed-id")`.
 - Staff that answer: `cast` in the same file. A better first view: `LOOK` in `places.ts`.
-- Money, mood, a next step by itself: `doThere` in `App.tsx`. A name for the photo: `CHECKIN` there.
+- Which two things are offered afterwards: `AFTER_OUT` in `interact.ts`; without a line the next ones of the place. Never offered: `STORY`.
+- Money, mood, a next step by itself (`then(…)`, runs when this one is over): `doThere` in `App.tsx`. A name for the photo: `CHECKIN` there.
 
 ## Check
 ```
-node tools/xj.mjs act play/<step>                                         # no FAULT, both arrive, the times fit each other
+node tools/xj.mjs act play/<step>                                         # no FAULT, both arrive, both are "over", the times fit each other
 node tools/xj.mjs look "出門>去玩@8" "做事><label>@12" --out new.png      # look at the picture
 node tools/xj.mjs check
 ```

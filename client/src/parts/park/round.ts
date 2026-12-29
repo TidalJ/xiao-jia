@@ -1,6 +1,7 @@
-/* Going down the slide, again and again: one climbs, sits down at the top, slides and gets up, the other one waits below, cheers and
-   claps hands with them, then they swap. Everything is worked out from the real steps and the real chute. World numbers come out. */
+/* Going down the slide, once each: one climbs, sits down at the top, slides and gets up, the other one waits below, cheers and
+   claps hands with them, then they swap. After that they stand there together. Everything is worked out from the real steps and the real chute. World numbers come out. */
 import * as THREE from "three";
+import { goNow, setOver } from "../../once";
 import type { Drive } from "../../placesTypes";
 import type { LimbTargets } from "../characters/types";
 import { chuteAt, DECK, END_Y, END_Z, GOING, LEN, STEP, Z_BACK, Z_FRONT } from "./slide";
@@ -51,6 +52,8 @@ class Rider {
   v = 0;
   heading = 0;
   silent = 0;
+  /** Has been down in this go. */
+  slid = false;
   way: Way | null = null;
   readonly footL = new THREE.Object3D();
   readonly footR = new THREE.Object3D();
@@ -84,6 +87,25 @@ export class SlideRound {
   private start(who: Who): [number, number] {
     return who === "tuan" ? [this.cx + FOOT, this.cz] : [this.cx + WAIT[0], this.cz + WAIT[1]];
   }
+  private go = goNow();
+  /** Everybody who is here has been down. */
+  private get over(): boolean {
+    return [this.riders.tuan, this.riders.shu].every((r) => r.phase === "off" || r.slid);
+  }
+  /** Asked for once more: whoever stands at the bottom goes first. */
+  private afresh(): void {
+    this.go = goNow();
+    let first = true;
+    for (const r of [this.riders.tuan, this.riders.shu]) {
+      r.slid = false;
+      if (r.phase !== "stay" && r.phase !== "wait") continue;
+      if (first) {
+        r.way = r.phase === "stay" ? this.fromExit : this.fromWait;
+        r.to("go");
+        first = false;
+      }
+    }
+  }
   /** Somebody is up there: they finish the slide before they go anywhere else. */
   private up(r: Rider): boolean {
     return r.phase === "climb" || r.phase === "deck" || r.phase === "sit" || r.phase === "top" || r.phase === "slide" || r.phase === "rise";
@@ -97,6 +119,7 @@ export class SlideRound {
       if (!mine || Math.hypot(p.x - x, p.z - z) > 0.09) return null;
       r.x = p.x;
       r.z = p.z;
+      r.slid = false;
       r.heading = who === "tuan" ? E : -E + 0.2;
       r.to(who === "tuan" ? "climb" : "wait");
     }
@@ -105,6 +128,10 @@ export class SlideRound {
   }
 
   tick(dt: number): void {
+    if (this.go !== goNow()) {
+      if (this.over) this.afresh();
+      else this.go = goNow();
+    }
     for (const r of [this.riders.tuan, this.riders.shu]) {
       r.silent += dt;
       if (r.phase === "off") continue;
@@ -121,7 +148,9 @@ export class SlideRound {
         case "meet": if (t > 0.75) r.to("clap"); break;
         case "clap":
           if (t < 1.9) break;
-          if (mate.phase === "wait") {
+          r.slid = true;
+          if (mate.phase === "off" || mate.slid) r.to("stay");
+          else if (mate.phase === "wait") {
             r.to("stay");
             mate.way = this.fromWait;
             mate.to("go");
@@ -130,11 +159,13 @@ export class SlideRound {
             r.to("go");
           }
           break;
-        case "stay": if (t > 1.5) { r.way = this.aside; r.to("side"); } break;
+        case "stay": if (this.over) {
+          for (const q of [r, mate]) if (q.phase !== "off") setOver(q.who, "play/slide");
+        } else if (t > 1.5) { r.way = this.aside; r.to("side"); } break;
         case "side": if (r.way!.step(r, dt, 0.8)) r.to("wait"); break;
         case "go": if (r.way!.step(r, dt, 1.25)) r.to("climb"); break;
         // nobody else plays along: up again by oneself
-        case "wait": if (t > 8 && mate.phase === "off") { r.way = this.fromWait; r.to("go"); } break;
+        case "wait": if (t > 8 && mate.phase === "off" && !r.slid) { r.way = this.fromWait; r.to("go"); } break;
       }
     }
   }

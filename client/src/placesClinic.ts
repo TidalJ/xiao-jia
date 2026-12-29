@@ -89,7 +89,7 @@ export function clinicLife(raw: ClinicRaw, ox: number, oz: number): Extra {
   return {
     scripts: acts.scripts,
     meet(r) { rounds = r; acts.meet(r); },
-    cast: acts.cast,
+    cast: acts.cast, rest: acts.rest,
     begin(next) {
       acts.begin(next);
       const was = examined();

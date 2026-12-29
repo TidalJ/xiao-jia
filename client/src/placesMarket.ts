@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { buildPlace as buildMarket } from "./parts/market/place";
+import { goNow, setOver } from "./once";
 import { newDrive, WHO } from "./placesKit";
 import { visitors, type CastNow, type Deed, type Extra, type RawPlace, type RoundsView, type Script, type Stop } from "./placesTypes";
 import type { LimbTargets } from "./parts/characters/types";
@@ -58,6 +59,8 @@ export function marketLife(raw: RawPlace, ox: number, oz: number): Extra {
   const no = (good: string) => p.goods.findIndex((g) => g.good === good);
   let rounds: RoundsView | null = null;
   let on = false;
+  /** The step that takes them round the shelves. */
+  let strolls = "";
   let clock = 0;
   const jobs: Record<Who, Job> = { tuan: job(), shu: job() };
 
@@ -432,8 +435,9 @@ export function marketLife(raw: RawPlace, ox: number, oz: number): Extra {
   void TILL;
   const bags = (deeds: Deed[], x: number): Script => ({ stops: [{ at: [x, 8.75], facing: 0, do: deeds }] });
   const scripts: Record<string, Script> = {
-    "蔬菜水果.shu": { stops: vegShu, loop: 4 }, "蔬菜水果.tuan": { stops: vegTuan, loop: 3 },
-    "肉零食.shu": { stops: meatShu, loop: 4 }, "肉零食.tuan": { stops: meatTuan, loop: 5 },
+    // what is on the list goes into the trolley, then on to the next shelf
+    "蔬菜水果.shu": { stops: vegShu.slice(0, 4) }, "蔬菜水果.tuan": { stops: vegTuan.slice(0, 4) },
+    "肉零食.shu": { stops: meatShu.slice(0, 4) }, "肉零食.tuan": { stops: meatTuan.slice(0, 5) },
     "收銀付錢.shu": { stops: tillShu, loop: 2 }, "收銀付錢.tuan": { stops: tillTuan, loop: 2 },
     "回家補貨.tuan": bags([{ action: null, seconds: 3, carry: "bag", look: "mate", facing: 0.5 }, { action: "talk", seconds: 3, look: "mate", facing: "mate" }, { action: null, seconds: 2.4, look: [1.2, 1.1, 14] }], 1.0),
     "回家補貨.shu": bags([{ action: "talk", seconds: 3, look: "mate", facing: "mate" }, { action: "phone", seconds: 3.4 }, { action: null, seconds: 2.4, look: "mate", facing: -0.5 }], 1.85),
@@ -575,12 +579,17 @@ export function marketLife(raw: RawPlace, ox: number, oz: number): Extra {
   };
 
   const met = { tuan: false, shu: false };
+  /** One round past the shelves with its five stops, then they stand there and the trolley with them. */
+  const STOPS = 5;
+  const round = { n: 0, rest: 0, over: false, go: -1 };
+  const afresh = () => { round.n = round.rest = 0; round.over = false; round.go = goNow(); };
   let last = NaN;
   return {
     scripts,
     meet(r) { rounds = r; },
     taps: p.hits.map((q) => ({ label: q.label, line: q.text, step: stepOf[q.label], box: [...q.at, ...q.size] })),
     begin(step, now) {
+      strolls = step ?? "";
       const i = step === "main" || step === "entry" ? 0 : steps.indexOf(step ?? "");
       on = i >= 0 && step !== "entry";
       given = false;
@@ -590,7 +599,7 @@ export function marketLife(raw: RawPlace, ox: number, oz: number): Extra {
       // they go on from where they are, not from where the shop saw them last
       if (!now) WHO.forEach((who, n) => {
         const v = visitors[n]!;
-        if (p.leads(who) || Math.abs(v.x - ox) > 14) return;
+        if (p.leads(who) || Math.abs(v.x - ox) > 14 || Math.abs(v.z - oz) > 12) return;
         p.walkers[who].x = v.x - ox;
         p.walkers[who].z = v.z - oz;
       });
@@ -599,6 +608,7 @@ export function marketLife(raw: RawPlace, ox: number, oz: number): Extra {
       p.setStep(i, now);
       met.tuan = met.shu = false;
       p.alone = i === 0 && p.stroll !== null;
+      afresh();
     },
     update(t, night) {
       const dt = Number.isNaN(last) ? 0 : Math.min(0.1, Math.max(0, t - last));
@@ -613,7 +623,13 @@ export function marketLife(raw: RawPlace, ox: number, oz: number): Extra {
     drive(who) {
       if (!on || !p.leads(who)) return null;
       const w = p.walkers[who];
-      if (p.alone) {
+      if (round.over && round.go !== goNow()) {
+        afresh();
+        p.alone = false;
+      }
+      if (round.over) {
+        p.alone = true; // nobody pushes: it stands still
+      } else if (p.alone) {
         // they walk up to the trolley first
         const v = man(who);
         met[who] ||= Math.hypot(v.x - ox - w.x, v.z - oz - w.z) < 0.25;
@@ -632,6 +648,19 @@ export function marketLife(raw: RawPlace, ox: number, oz: number): Extra {
       d.look = null;
       d.action = null;
       const look = eyes[who];
+      if (round.over) {
+        d.speed = 0;
+        d.there = true;
+        return d;
+      }
+      if (s && who === "tuan") {
+        if (s.rest < round.rest) round.n++;
+        round.rest = s.rest;
+        if (round.n >= STOPS) {
+          round.over = true;
+          for (const q of WHO) setOver(q, rounds?.place ? `${rounds.place}/${strolls}` : null);
+        }
+      }
       if (w.action === "push") {
         d.action = "push";
         (grips[who].handL as THREE.Vector3).copy(rail.l());

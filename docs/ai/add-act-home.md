@@ -32,7 +32,8 @@ case "book": return { actor: at("roundSofa", who, "read", first(NIGHT_BOOK[who])
    - `at(place, who, action, more)`, `pair(place, [his, hers], more, hersMore)`; places: `HOME_PEOPLE_SPOTS` in `sceneTypes.ts`. A single piece: `spot: "item:<id>.<spot>"`.
    - `first(take(…), brew(…), open(…), lay(…))`: what is fetched on the way, one or two errands, never a cup out of thin air.
    - `things`: what is on meanwhile (`HomeThings` in `sceneTypes.ts`); `homeState.ts` makes it move.
-5. How long it lasts: `SOLO[id].ends`, or the step's `after` in `nextStep` (`App.tsx`).
+5. How long it lasts: one line in `LASTS` of `once.ts`, by the name of the activity or of the solo act: seconds, or `"stays"` until somebody ends it (TV, sleep). It counts from when they are there; then the hands are empty and what suits next is offered. For something in steps: the step's `after` in `nextStep` (`App.tsx`).
+6. What suits next: one line in `AFTER` of `interact.ts`; what is said at the end: `DONE_LINE` in `scenes.ts`.
 
 Traps: a flag of your own in App.tsx that nothing else resets is how people got stuck before; `begin()` resets everything. `talk`, `wave`, `cheer` are swapped for something else by `alone()` when the other one is elsewhere. Two people can't have the same spot.
 

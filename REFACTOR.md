@@ -17,6 +17,7 @@
 - [ ] `WeChat.tsx`（871）、`SyncPanels.tsx`（798）、`social.ts`（702）、`sound.ts`（673）、`photos.tsx`（497）、`screens.ts`（426）
 
 3D 和動作 — Muse
+（`actors.ts`、`House3D.tsx`、`places*.ts`、`scenes.ts`、`camera.ts`：Duet 先接進下面的「走過去」和「小鎮」，接完再拆。）
 - [ ] `actors.ts`（3,297）：走路、手、拿東西、貓各一個檔案
 - [ ] `House3D.tsx`（1,651）：載入、每一幀、換地方分開
 - [ ] `homeState.ts`、`scenes.ts`、`camera.ts`、`shell.ts`、`places*.ts`、`taps.ts`、`furnish*.ts`、`clearing.ts`、`catActor.ts`
@@ -30,8 +31,8 @@
 - [ ] 外面的地方，去得最多的先換（`parts/clinic/`、`parts/market/`、`parts/office/`……）
 
 ## Duet 已做好、還沒進倉庫的功能
-等第一段拆完，照最新版本一個一個接進來：
-- [ ] 每個動作做完一次就停
+照最新版本一個一個接進來，邏輯放自己的新檔案，`App.tsx` 只加幾行：
+- [x] 每個動作做完一次就停（`once.ts`、`app/useOnce.ts`、`app/useOnceFlow.ts`；拆 `App.tsx` 時，`useOnce`、`useSince`、`useOnceFlow` 這三處呼叫照原來的先後搬）
 - [ ] 出門真的走過去，開門、沿街走、再走回家
 - [ ] 小鎮：十二個地方的外牆、招牌和門在同一張地圖上
 
