@@ -1,13 +1,13 @@
-# 小團 & 小鼠的小家 — v78 脫敏源碼包
+# 小團 & 小鼠的小家 — v81 脫敏源碼包
 
-當前線上版（版本徽章 **v78**）的文本源碼快照，供推送 GitHub `muse` 分支迭代用。
+當前線上版（版本徽章 **v81**）的文本源碼快照，供推送 GitHub `muse` 分支迭代用。
 打包時未改任何功能、未改版本徽章、未動線上 server 數據庫與真實資料。
 
 ## 結構
 
 - `client/` — React + three.js 前端（`src/` 全部源碼、`index.html`、`build.mjs`、`tsconfig.json`）
 - `server/` — server actions 與 schema（`src/actions.ts`、`src/schema.ts`）
-- `drizzle/` — 數據庫 migrations（0001–0016）與 `meta/_journal.json`
+- `drizzle/` — 數據庫 migrations（0001–0017）與 `meta/_journal.json`
 - `fixtures/` — **假資料示例**（日曆 / 一周菜譜 / 遊戲特價），只示範數據形狀，不是真實數據
 - `space.json`、`package.json`、`tsconfig.base.json`、`bunfig.toml` — 設定檔
 - `DEPENDENCIES.md` — 依賴清單與版本

@@ -249,6 +249,7 @@ client/src/plan.ts
 client/src/pregnancy.ts
 client/src/rental.ts
 client/src/robot.ts
+client/src/romance.ts
 client/src/sceneTypes.ts
 client/src/scenes.ts
 client/src/screens.ts
@@ -289,6 +290,7 @@ drizzle/0013_per_channel_tv_progress.sql
 drizzle/0014_missed_calls_shared_both_phones.sql
 drizzle/0015_missed_calls_per_phone_owner.sql
 drizzle/0016_shared_pregnancy_and_baby_age.sql
+drizzle/0017_romance_shared_state.sql
 drizzle/meta/_journal.json
 fixtures/calendar-events.example.json
 fixtures/game-deals.example.json
