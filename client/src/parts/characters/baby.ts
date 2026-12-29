@@ -71,7 +71,7 @@ export function buildBaby(opts: { blanket?: string; skin?: string; hair?: string
   // ears
   for (const sd of [-1, 1]) head.add(sph(0.032, skin, [sd * 0.14, -0.01, 0], [0.55, 1, 0.8]));
   // soft cap over the back/top of the head, face clear; wispy hair tufts peek out
-  const cap = sph(0.128, blanketM, [0, 0.1, -0.075], [0.96, 0.5, 0.88]);
+  const cap = sph(0.128, blanketM, [0, 0.105, -0.095], [0.96, 0.45, 0.85]);
   head.add(cap);
   const capBand = new THREE.Mesh(new THREE.TorusGeometry(0.126, 0.014, 8, 24), foldM);
   capBand.position.set(0, 0.08, -0.02); capBand.rotation.x = 1.25; capBand.castShadow = true;
