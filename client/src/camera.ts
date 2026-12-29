@@ -162,12 +162,13 @@ export class HouseCameraController {
   private zoomBase = FOLLOW_DIST;
   private current: CameraState | null = null;
   private followScale = 1;
-  /** Portrait phones: come closer so the people fill the frame instead
-      of leaving the lower half of the screen empty floor. */
+  /** Portrait phones pull back: the narrow frame must still hold both
+      of them, the whole sofa, libie and the coffee table together.
+      Landscape/desktop keeps the original distance. */
   private followDist(): number {
     const { width, height } = this.viewport();
     const aspect = width / Math.max(1, height);
-    return FOLLOW_DIST * this.followScale * (aspect < 0.8 ? 0.74 : aspect < 1 ? 0.85 : 1);
+    return FOLLOW_DIST * this.followScale * (aspect < 0.8 ? 1.38 : aspect < 1 ? 1.18 : 1);
   }
   private followPitch = FOLLOW_PITCH_DEG;
   /** The height angle the view was last given; another one means the user chose it. */
@@ -344,14 +345,19 @@ export class HouseCameraController {
     this.coasting = false;
     this.mode = mode;
     this.focus = focus;
+    /* Portrait: pull back by aspect ratio so the whole room / place and
+       its furniture fit the narrow width, not just the middle slice. */
+    const { width, height } = this.viewport();
+    const aspect = width / Math.max(1, height);
+    const pullBack = aspect >= 1 ? 1 : Math.min(1.55, Math.sqrt(1 / aspect));
     this.goal = {
       target: framing.target.clone(),
       yawDeg: framing.yawDeg,
       pitchDeg: framing.pitchDeg,
-      dist: framing.dist,
+      dist: framing.dist * pullBack,
       fov: framing.fov,
     };
-    this.zoomBase = framing.dist;
+    this.zoomBase = framing.dist * pullBack;
     this.framed = true;
     this.glide = 0.42;
     this.glideLeft = 1.4;

@@ -128,6 +128,9 @@ export const OUTINGS: { id: PlaceId; label: string; at: string }[] = [
   { id: "jewelry", label: "首飾店", at: "首飾店" },
   { id: "estate", label: "地產商", at: "地產商" },
   { id: "hospital", label: "醫院", at: "醫院" },
+  { id: "babyshop", label: "母嬰店", at: "母嬰店" },
+  { id: "carshop", label: "車行", at: "車行" },
+  { id: "garden", label: "後花園", at: "後花園" },
 ];
 /** The labels are also the names of the spots: "gym/跑步機.tuan". */
 export const GYM_STEPS: { label: string; say: string }[] = [

@@ -56,3 +56,22 @@ export function skinParts(k: Build, tone = SKIN, cell = 0.03): Part[] {
   ];
 }
 export type { V3 };
+
+/** The pregnancy bump, unit-sized (scale it to the radii wanted).
+    Not a sphere: widest just below its centre — the lower abdomen —
+    and tapering smoothly upward so it melts into the chest with no
+    seam or patch edge, and flattening at the back where it sits
+    inside the torso. Only the front cap ever shows, like cloth
+    stretched over a belly that lives in the lower abdomen. */
+export function bellyGeometry(): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(1, 28, 22);
+  const pos = g.getAttribute("position");
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const t = (y + 1) / 2; // 0 at the bottom, 1 at the top
+    const width = 0.22 + 0.78 * Math.exp(-((t - 0.42) ** 2) / 0.18);
+    pos.setXYZ(i, x * width, y, z * width * (z < 0 ? 0.55 : 1));
+  }
+  g.computeVertexNormals();
+  return g;
+}

@@ -3,6 +3,7 @@
    Bought pieces (clothing shop / jewellery shop) join the wardrobe;
    supplies run down with use and are restocked at the supermarket. */
 import type { Look, OutfitId } from "./parts/characters/types";
+import { ALL_MATERNITY } from "./babyshop";
 
 export type Person = "tuan" | "shu";
 export type Slot = "outer" | "top" | "bottom" | "dress" | "shoes" | "jewelry" | "under";
@@ -21,7 +22,7 @@ export interface WearItem {
   /** Nearest 3D outfit when this piece leads the look. */
   outfit: OutfitId;
   price?: number;
-  shop?: "clothing" | "jewelry";
+  shop?: "clothing" | "jewelry" | "babyshop";
 }
 
 const w = (x: WearItem): WearItem => x;
@@ -170,7 +171,7 @@ export function dailyNewArrivals(now = new Date()): { dateLabel: string; clothin
 }
 
 export const ALL_ITEMS: readonly WearItem[] = [
-  ...BASE_WARDROBE, ...CLOTHING_SHOP, ...JEWELRY_SHOP, ...DAILY_CLOTH_POOL, ...DAILY_JEWEL_POOL,
+  ...BASE_WARDROBE, ...CLOTHING_SHOP, ...JEWELRY_SHOP, ...DAILY_CLOTH_POOL, ...DAILY_JEWEL_POOL, ...ALL_MATERNITY,
 ];
 export const itemById = (id: string): WearItem | undefined => ALL_ITEMS.find((x) => x.id === id);
 export const itemsFor = (person: Person, owned: readonly string[]): WearItem[] =>
@@ -211,6 +212,7 @@ export function comboLook(combo: WornCombo): Look {
     if (dress.category === "晚裝") { look.skirt = { color: dress.color, hem: 0.07, flare: 0.115 }; look.gown = true; }
     else if (dress.category === "連衣裙") look.skirt = { color: dress.color, hem: 0.34, flare: 0.08 };
     else if (dress.category === "上班護士裝") { look.skirt = { color: dress.color, hem: 0.36, flare: 0.06 }; look.nurse = true; }
+    else if (dress.category === "孕婦裝") look.skirt = { color: dress.color, hem: 0.3, flare: 0.14 }; // full over the belly
     else if (dress.category === "睡衣") look.bottom = dress.color;
     else look.bottom = dress.color; // 正裝整套
   }

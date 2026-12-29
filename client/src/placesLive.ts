@@ -7,11 +7,14 @@ import { parkLife } from "./placesPark";
 import { poolLife } from "./placesPool";
 import type { buildClothingShop, buildJewelryShop } from "./parts/shops/place";
 import type { buildEstate } from "./parts/estate/place";
-import { getSelectedListing } from "./estate";
+import { LISTINGS, getSelectedListing } from "./estate";
 import type { buildHospital } from "./parts/hospital/place";
 import { getPregnancyVisual } from "./pregnancy";
 import type { buildPlace as buildTcm } from "./parts/tcm/place";
 import { visitors, type Extra, type RawPlace } from "./placesTypes";
+import { destinationById } from "./travel";
+import { emptyPlot, plotStage, type Chickens, type Plot } from "./garden";
+import type { buildGarden } from "./parts/garden/place";
 import type { PlaceId } from "./sceneTypes";
 
 /* What single places can do: machines that start, doors that open, things that answer to a tap, people who go about their work.
@@ -68,12 +71,14 @@ function newPlaceExtras(id: PlaceId, raw: RawPlace, ox: number, oz: number): Ext
     return {
       taps: [
         { label: "房源牆", line: "房源牆：不同樓盤，公寓單位、別墅、平層，每張卡有戶型面積價格，喜歡哪間預約看房", step: "main", box: [-6.9, 1.2, -4.65, 7.2, 2.0, 0.6] },
-        { label: "豪華客廳", line: "豪華客廳：絲絨沙發、大理石、水晶吊燈，進去參觀真實戶型每個房間", step: "tourLiving", box: [-0.45, 0.8, 2.8, 4.1, 1.6, 4.2] },
-        { label: "豪華廚房", line: "豪華廚房：大理石中島、金色水龍頭、大冰箱", step: "tourKitchen", box: [-0.45, 0.8, -3.2, 4.1, 1.6, 3.4] },
-        { label: "睡房", line: "真睡房：寫幾房就有幾間睡房，絲絨大床、衣櫃、床頭燈", step: "tourBed1", box: [8.15, 0.8, 0, 4.5, 1.6, 9.8] },
+        { label: "樣板客廳", line: "樣板客廳：每套樓盤裝修風格不同，牆色、地板、沙發、吊燈、窗簾和窗外景色都不一樣，進去參觀真實戶型每個房間", step: "tourLiving", box: [-0.45, 0.8, 2.8, 4.1, 1.6, 4.2] },
+        { label: "樣板廚房", line: "樣板廚房：中島、櫃體和吊燈跟著裝修風格走，大冰箱、烤箱、香草盆栽都有", step: "tourKitchen", box: [-0.45, 0.8, -3.2, 4.1, 1.6, 3.4] },
+        { label: "睡房", line: "真睡房：寫幾房就有幾間睡房，大床、衣櫃、床頭燈，窗簾和窗外景色跟著樓盤走", step: "tourBed1", box: [8.15, 0.8, 0, 4.5, 1.6, 9.8] },
         { label: "簽約桌", line: "簽約桌：喜歡就坐下來簽約買房，錢從錢包扣，明細看得到", step: "pay", box: [-6.9, 0.7, 1.1, 3.0, 1.4, 2.2] },
       ],
       floorAt: (x, z) => p.floorAt(x - ox, z - oz),
+      // cycle every listing so the merger leaves restyled/toggled parts alone
+      pokes: [...LISTINGS.map((l) => () => p.setListing(l)), () => p.setListing(getSelectedListing())],
       // the show home rearranges itself to the listing being viewed
       tick() {
         const l = getSelectedListing();
@@ -92,17 +97,34 @@ function newPlaceExtras(id: PlaceId, raw: RawPlace, ox: number, oz: number): Ext
         { label: "孕婦教室", line: "孕婦教室：老師教抱寶寶、餵奶、換尿布，其他家長一起學", step: "class", box: [-2.5, 0.9, 2.7, 5.6, 1.8, 4.0] },
         { label: "產房", line: "產房：醫護人員都在，小團陪產握著小鼠的手", step: "delivery", box: [4.75, 0.9, -3.0, 4.2, 1.8, 3.8] },
         { label: "嬰兒房", line: "嬰兒房：寶寶睡在小床裡，護士照顧著", step: "nursery", box: [8.7, 0.9, -3.8, 3.2, 1.8, 2.6] },
-        { label: "洗手間驗孕", line: "洗手間：驗孕棒等結果，兩條線就是懷孕啦", step: "test", box: [2.0, 0.9, 3.9, 2.8, 1.8, 2.0] },
+        { label: "洗手間驗孕", line: "洗手間：驗孕棒等結果，隨機成功或沒成功，兩條線懷孕啦，一條線這次沒懷上", step: "test", box: [2.0, 0.9, 3.9, 2.8, 1.8, 2.0] },
       ],
       tick() {
         const v = getPregnancyVisual();
-        const key = `${v.stage}:${v.gender}`;
+        const key = `${v.stage}:${v.gender}:${v.lastTest}:${Math.floor(v.babyMonths)}`;
         if (key !== shown) {
           shown = key;
-          p.setTestResult(v.stage !== "none");
-          p.setBorn(v.stage === "born", v.gender === "boy" ? "#a9cbd9" : "#e8a0a8");
+          p.setTestResult(v.lastTest === "positive" ? "positive" : v.lastTest === "negative" ? "negative" : "none");
+          // The crib doll is the newborn; once the baby can crawl, the
+          // growing child (actors) is the baby, not the doll.
+          p.setBorn(v.stage === "born" && v.babyMonths < 6, v.gender === "boy" ? "#a9cbd9" : "#e8a0a8");
         }
       },
+    };
+  }
+  if (id === "babyshop") {
+    return {
+      taps: [
+        { label: "孕婦裝架", line: "孕婦裝：寬鬆連衣裙、托腹褲，肚子大也穿得舒服，試穿去照試衣鏡", step: "maternity", box: [-3, 1.0, -3.55, 5.8, 2.0, 0.9] },
+        { label: "嬰兒衣服架", line: "嬰兒連體衣小小一件，軟軟的，寶寶穿上肯定可愛", step: "baby", box: [1.5, 1.0, -3.55, 2.8, 2.0, 0.9] },
+        { label: "奶瓶奶粉架", line: "奶瓶帶奶嘴、奶粉罐排得整整齊齊，半夜餵奶就靠它們", step: "baby", box: [4.5, 0.9, -3.6, 2.6, 1.9, 0.9] },
+        { label: "尿布架", line: "尿布一大包、嬰兒濕巾，換尿布屁屁乾爽", step: "toys", box: [-5.95, 0.9, -0.7, 0.9, 1.9, 2.6] },
+        { label: "玩具架", line: "小熊玩偶、彩虹球、積木、搖鈴，挑一樣給寶寶", step: "toys", box: [-5.8, 0.7, 1.9, 0.9, 1.4, 2.5] },
+        { label: "嬰兒車", line: "嬰兒推車：推寶寶去公園散步曬太陽", step: "stroller", box: [5.35, 0.7, -0.7, 1.3, 1.4, 1.0] },
+        { label: "嬰兒床", line: "實木嬰兒床，寶寶睡自己的小床，睡得安穩", step: "stroller", box: [4.7, 0.6, 1.75, 1.6, 1.2, 1.0] },
+        { label: "今日新款桌", line: "今日新款：每天上新，孕婦裝和嬰兒衣服顏色款式都不同", step: "main", box: [0, 0.8, -0.95, 2.4, 1.6, 1.1] },
+        { label: "收銀台", line: "收銀台結帳，扣錢包，東西裝袋帶回家", step: "pay", box: [0, 0.7, 2.6, 2.7, 1.4, 0.9] },
+      ],
     };
   }
   if (id === "jewelry") {
@@ -113,6 +135,62 @@ function newPlaceExtras(id: PlaceId, raw: RawPlace, ox: number, oz: number): Ext
         { label: "試戴鏡", line: "試戴鏡前戴上首飾，抬手腕轉一轉看閃不閃", step: "try", box: [-4.6, 1.0, 1.7, 1.2, 2.0, 1.6] },
         { label: "試戴鏡", line: "試戴鏡前戴上首飾，抬手腕轉一轉看閃不閃", step: "try", box: [4.6, 1.0, 1.7, 1.2, 2.0, 1.6] },
       ],
+    };
+  }
+  const dest = destinationById(id);
+  if (dest) {
+    return {
+      taps: [
+        { label: `${dest.label}打卡拱門`, line: `${dest.place}打卡拱門：站在花環下面拍照，點拍照打卡存進相冊`, step: "main", box: [0, 1.2, 0.9, 2.6, 2.4, 0.8] },
+        { label: `${dest.label}小吃攤`, line: `${dest.place}小吃攤：${dest.foods.map((f) => f.name).join("、")}，還有紀念品，今日特價在出門面板`, step: "stall", box: [6.1, 1.0, 1.4, 2.7, 2.0, 1.6] },
+        { label: `${dest.label}風景`, line: `${dest.place}：${dest.blurb}，每次來天氣、活動和遇到的人都不同`, step: "act1", box: [0, 1.2, -3.6, 9, 2.4, 3.4] },
+      ],
+    };
+  }
+  if (id === "carshop") {
+    return {
+      taps: [
+        { label: "展廳汽車", line: "展廳汽車：舒適轎車、家庭 SUV、靈活掀背車，顏色價格都在出門面板，買完停在家門口", step: "main", box: [-1.9, 0.8, -3.7, 12, 1.6, 4.4] },
+        { label: "小電車", line: "小電車：圓潤可愛，充電便宜，寶寶有兒童座椅", step: "ev", box: [6.7, 0.7, -3.4, 3.4, 1.4, 3.4] },
+        { label: "電瓶車", line: "電瓶車和電動單車：兩個人騎剛好，買菜有車筐，不載寶寶", step: "ebike", box: [-4.6, 0.7, 1.9, 3.4, 1.4, 3.4] },
+        { label: "充電樁", line: "充電樁：小電車和電瓶車在這裡充電", step: "service", box: [-8.2, 0.8, 3.6, 1.1, 1.6, 1.1] },
+        { label: "加油站", line: "加油站：汽車加滿油再出發", step: "service", box: [8.2, 0.8, 3.6, 1.1, 1.6, 1.1] },
+        { label: "洗車區", line: "洗車區：泡沫刷子洗得亮晶晶", step: "service", box: [-8.1, 1.0, -0.6, 2.0, 2.0, 3.0] },
+        { label: "銷售桌", line: "銷售桌：簽約付錢扣錢包，車歸小團小鼠，停在家門口車位", step: "pay", box: [0, 0.8, 4.3, 3.0, 1.6, 1.2] },
+      ],
+    };
+  }
+  if (id === "garden") {
+    const p = raw as ReturnType<typeof buildGarden>;
+    const read = <T,>(key: string, fallback: T): T => {
+      try { return { ...fallback, ...(JSON.parse(localStorage.getItem(key) ?? "{}") as object) } as T; }
+      catch { return fallback; }
+    };
+    let lastKey = "";
+    return {
+      taps: [
+        { label: "菜畦", line: "菜畦：鬆土播種、澆水施肥，隨天數發芽長大開花結果，成熟了親手摘", step: "main", box: [-2.5, 0.5, -1.85, 9.5, 1.0, 4.4] },
+        { label: "雞舍", line: "雞舍：買小雞母雞、餵食餵水，母雞下蛋去雞窩撿，雞蛋做菜或賣錢", step: "chickens", box: [6.6, 1.0, -4.1, 3.2, 2.0, 2.6] },
+        { label: "雞窩", line: "雞窩：母雞下的蛋在這裡，撿起來放籃子", step: "chickens", box: [5.1, 0.5, -2.2, 1.2, 1.0, 1.0] },
+        { label: "工具房", line: "工具房：鏟子、澆水壺、肥料都在這裡", step: "water", box: [-7.9, 1.0, -5.3, 2.7, 2.0, 2.1] },
+        { label: "賣菜小攤", line: "賣菜小攤：摘的菜果花和雞蛋擺出來賣，客人討價還價，錢進錢包", step: "sell", box: [6.3, 1.0, 3.4, 2.7, 2.0, 1.6] },
+      ],
+      pokes: p.pokes,
+      tick(t) {
+        p.tick(t);
+        const garden = read<{ plots: Plot[] }>("home-garden", { plots: [] });
+        const chickens = read<Chickens>("home-chickens", { count: 0, fedAt: 0, eggs: 0, eggAt: 0 });
+        const plots = Array.from({ length: 6 }, (_, i) => {
+          const plot = garden.plots[i] ?? emptyPlot();
+          return { ...plot, stage: plotStage(plot) };
+        });
+        const key = `${plots.map((x) => `${x.crop ?? "-"}${x.stage}`).join("|")}|${chickens.count}`;
+        if (key !== lastKey) {
+          lastKey = key;
+          p.setPlots(plots);
+          p.setChickens(chickens.count);
+        }
+      },
     };
   }
   return {};

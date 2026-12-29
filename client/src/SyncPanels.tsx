@@ -572,6 +572,9 @@ function capsuleUrl(appId: number): string {
 /* Unreleased titles never belong on the deals board, whatever a stale
    server row says: ACE COMBAT 8 (2288340) is not out yet. */
 const UNRELEASED_APP_IDS = new Set([2288340]);
+/* Unreleased yearly titles (EA Sports FC 27 and friends) also stay off
+   the board even when a stale row carries no known appId yet. */
+const UNRELEASED_NAME = /\bFC\s*27\b|FC27|ACE COMBAT 8/i;
 
 type Deal = SyncData["deals"][number];
 
@@ -632,7 +635,7 @@ export function GameDealsPanel({
   onMarkOwned: (appId: number, owned: boolean) => void;
 }) {
   const meta = metaFor(data?.meta ?? [], "games");
-  const listed = (data?.deals ?? []).filter((deal) => !UNRELEASED_APP_IDS.has(deal.appId));
+  const listed = (data?.deals ?? []).filter((deal) => !UNRELEASED_APP_IDS.has(deal.appId) && !UNRELEASED_NAME.test(deal.name));
   /* Dropping the unreleased title leaves eleven; the twelfth card is a
      real released special verified on Steam (AU) on 2026-12-29, shown
      read-only from the client so the board keeps twelve covers without
@@ -652,10 +655,9 @@ export function GameDealsPanel({
     coop: false,
     multiplayer: false,
   };
-  const deals =
-    listed.length < 12 && !listed.some((deal) => deal.appId === supplement.appId)
-      ? [...listed, supplement]
-      : listed;
+  const deals = (listed.length < 12 && !listed.some((deal) => deal.appId === supplement.appId)
+    ? [...listed, supplement]
+    : listed).slice(0, 12);
   return (
     <div>
       <div className="flex items-center gap-2">
@@ -731,20 +733,18 @@ export function GameDealsPanel({
                     {priceLabel(deal.finalPriceCents, deal.currency)}
                   </span>
                 </span>
-                {/* Only a real published end time is shown; when Steam
-                    gives none (null) the card says nothing about it. */}
-                {deal.discountExpiration ? (
-                  <span className="mt-1 block text-[13px] text-dim">
-                    {`減價至 ${new Intl.DateTimeFormat("zh-TW", {
-                      timeZone: "Australia/Adelaide",
-                      month: "numeric",
-                      day: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      hour12: false,
-                    }).format(new Date(deal.discountExpiration))}`}
-                  </span>
-                ) : null}
+                <span className="mt-1 block text-[13px] text-dim">
+                  {deal.discountExpiration
+                    ? `折扣截止 ${new Intl.DateTimeFormat("zh-TW", {
+                        timeZone: "Australia/Adelaide",
+                        month: "numeric",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        hour12: false,
+                      }).format(new Date(deal.discountExpiration))}`
+                    : "折扣截止未公布"}
+                </span>
               </span>
             </a>
             <button

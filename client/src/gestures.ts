@@ -4,7 +4,7 @@ import type { HouseCameraController } from "./camera";
    one finger turns (looking at someone) or slides across the floor (free view), two fingers zoom, twist and
    slide, or tilt when both go up or down together. Wheel zooms, right-drag or shift-drag slides. */
 
-const TAP_PX = 10;
+const TAP_PX = 12;
 const TAP_MS = 400;
 /** In the follow view two fingers have to slide this far before the view lets go of the person. */
 const LET_GO_PX = 70;
@@ -123,7 +123,7 @@ export function attachGestures(
       performance.now() - start.t < TAP_MS && Math.hypot(e.clientX - start.x, e.clientY - start.y) < TAP_PX;
     down = last = null;
     dragging = several = false;
-    if (wasTap) on.tap(e.clientX, e.clientY);
+    if (wasTap && start) on.tap(start.x, start.y);
   };
   const onCancel = (e: PointerEvent) => {
     lift(e);

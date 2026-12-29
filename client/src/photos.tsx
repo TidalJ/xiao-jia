@@ -140,6 +140,103 @@ function CouplePose({ x = 100, y = 118, scale = 1 }: { x?: number; y?: number; s
 /** Correct scenery for the place the photo was taken at. */
 function Scenery({ place, kind }: { place?: string; kind: PhotoKind }) {
   const p = place ?? "";
+  if (p.includes("山裡")) return (<>
+    <rect width="200" height="150" fill="#cfe8f2" /><circle cx="30" cy="24" r="13" fill="#ffe9a8" />
+    <path d="M-10 116 L42 34 L84 116Z" fill="#7d94a8" /><path d="M28 58 L42 34 L56 58 L47 52 L42 58 L36 52Z" fill="#fdf6ec" />
+    <path d="M96 116 L150 26 L204 116Z" fill="#5f7d94" /><path d="M134 52 L150 26 L166 52 L157 45 L150 52 L142 45Z" fill="#fdf6ec" />
+    <rect y="112" width="200" height="38" fill="#8fbf7f" />
+    {[16, 66, 176].map((x) => (<g key={x}><rect x={x - 3} y="92" width="6" height="24" fill="#6e4a2b" />
+    <path d={`M${x} 52 L${x + 17} 96 H${x - 17}Z`} fill="#41603b" /><path d={`M${x} 66 L${x + 13} 100 H${x - 13}Z`} fill="#4b6b44" /></g>))}
+    <g><rect x="118" y="88" width="40" height="28" rx="3" fill="#9a6c44" />
+    <path d="M112 90 L138 68 L164 90Z" fill="#5f4a38" /><rect x="132" y="98" width="11" height="18" fill="#5f452c" />
+    <rect x="147" y="96" width="8" height="8" fill="#ffe9a8" /></g>
+  </>);
+  if (p.includes("溫泉")) return (<>
+    <rect width="200" height="150" fill="#f2e4d8" /><circle cx="172" cy="26" r="13" fill="#ffe9a8" />
+    <rect y="108" width="200" height="42" fill="#c9c2b2" />
+    <g><rect x="118" y="52" width="64" height="58" rx="3" fill="#f2e8d8" />
+    <path d="M110 54 L150 24 L190 54Z" fill="#4a5568" /><rect x="141" y="76" width="18" height="34" fill="#6e4a2b" />
+    <rect x="124" y="64" width="12" height="12" fill="#ffe9a8" /><rect x="164" y="64" width="12" height="12" fill="#ffe9a8" />
+    <rect x="136" y="38" width="28" height="14" rx="3" fill="#4a5568" />
+    <text x="150" y="49" textAnchor="middle" fontSize="10" fontWeight="700" fill="#f6ead6">溫泉</text></g>
+    <ellipse cx="52" cy="118" rx="46" ry="17" fill="#8a8578" /><ellipse cx="52" cy="114" rx="39" ry="13" fill="#a8d8e2" />
+    {[30, 52, 74].map((x) => <path key={x} d={`M${x} 100 q-6-12 0-22 q6-10 0-20`} stroke="#ffffff" strokeWidth="4" fill="none" strokeLinecap="round" opacity="0.75" />)}
+    {[8, 96].map((x) => (<g key={x}><rect x={x} y="66" width="5" height="48" fill="#9db59a" />
+    <path d={`M${x + 2} 66 q-14-8-18-22 M${x + 2} 70 q14-10 16-24`} stroke="#7ab87f" strokeWidth="4" fill="none" strokeLinecap="round" /></g>))}
+  </>);
+  if (p.includes("古鎮")) return (<>
+    <rect width="200" height="150" fill="#f7e3c8" /><circle cx="28" cy="24" r="13" fill="#ffe9a8" />
+    {[6, 140].map((x) => (<g key={x}><rect x={x} y="58" width="54" height="56" rx="3" fill="#f2e8d8" />
+    <path d={`M${x - 6} 60 L${x + 27} 34 L${x + 60} 60Z`} fill="#4a4a55" />
+    <rect x={x + 8} y="78" width="14" height="20" fill="#ffe9a8" /><rect x={x + 32} y="78" width="14" height="36" fill="#5f452c" /></g>))}
+    <rect y="114" width="200" height="36" fill="#6fa8b8" />
+    <path d="M0 126 Q25 119 50 126 T100 126 T150 126 T200 126" stroke="#dff2f6" strokeWidth="3.2" fill="none" />
+    <path d="M56 114 Q100 84 144 114 L144 122 Q100 96 56 122Z" fill="#aaa49a" />
+    {[36, 164].map((x) => (<g key={x}><path d={`M${x} 44 v10`} stroke="#3a2c22" strokeWidth="2.4" />
+    <ellipse cx={x} cy="66" rx="10" ry="13" fill="#c94f4f" /><rect x={x - 4} y="51" width="8" height="4" fill="#f3d48a" />
+    <rect x={x - 4} y="77" width="8" height="4" fill="#f3d48a" /></g>))}
+  </>);
+  if (p.includes("市中心") || p.includes("城市")) return (<>
+    <rect width="200" height="150" fill="#cfe4f2" /><circle cx="176" cy="24" r="13" fill="#ffe9a8" />
+    {[[4, 30, 36, "#8fa3b8"], [42, 14, 40, "#6b87a3"], [118, 10, 42, "#5b7fa6"], [162, 34, 34, "#93a7ba"]].map(([x, y, w, c]) => (
+      <g key={x as number}><rect x={x as number} y={y as number} width={w as number} height={118 - (y as number)} fill={c as string} />
+      {[0, 1, 2, 3].map((r) => [0, 1].map((i) => (
+        <rect key={`${r}-${i}`} x={(x as number) + 6 + i * ((w as number) / 2)} y={(y as number) + 8 + r * 20} width="9" height="11" fill={(r + i) % 3 ? "#bfe0ea" : "#ffe9a8"} />)))}</g>))}
+    <rect y="116" width="200" height="34" fill="#d8d4cc" />
+    <ellipse cx="100" cy="124" rx="34" ry="10" fill="#c9c2b2" /><ellipse cx="100" cy="121" rx="28" ry="7.5" fill="#7fc4d8" />
+    <path d="M100 120 v-26 M100 94 q-16 2-22 16 M100 94 q16 2 22 16 M100 94 q-7-12 0-20 q7 8 0 20" stroke="#dff2f6" strokeWidth="3.2" fill="none" strokeLinecap="round" />
+  </>);
+  if (p.includes("農場")) return (<>
+    <rect width="200" height="150" fill="#cfe8f2" /><circle cx="30" cy="24" r="14" fill="#ffe9a8" />
+    <rect y="104" width="200" height="46" fill="#8fbf7f" />
+    <g><rect x="122" y="54" width="62" height="54" rx="3" fill="#b34f38" />
+    <path d="M114 56 L153 28 L192 56Z" fill="#6e4a2b" /><rect x="141" y="76" width="24" height="32" fill="#8a5a3c" />
+    <path d="M141 76 L165 108 M165 76 L141 108" stroke="#fdf6ec" strokeWidth="3.4" />
+    <rect x="146" y="58" width="14" height="13" fill="#fdf6ec" /></g>
+    {[18, 44, 70].map((x) => (<g key={x}><path d={`M${x} 116 V78`} stroke="#4b6b44" strokeWidth="3.6" strokeLinecap="round" />
+    {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+      <ellipse key={a} cx={x + Math.cos(a * Math.PI / 180) * 10} cy={68 + Math.sin(a * Math.PI / 180) * 10} rx="6" ry="4" fill="#f2c14e" />))}
+    <circle cx={x} cy="68" r="7.5" fill="#6b4a2f" /></g>))}
+    <g><ellipse cx="96" cy="118" rx="17" ry="11" fill="#fdf6ec" /><circle cx="112" cy="110" r="8" fill="#fdf6ec" />
+    <ellipse cx="118" cy="114" rx="5.5" ry="4.5" fill="#f2c9d4" /><circle cx="90" cy="114" r="5" fill="#4a423c" />
+    <path d="M86 127 v9 M104 127 v9" stroke="#fdf6ec" strokeWidth="4.4" strokeLinecap="round" /></g>
+  </>);
+  if (p.includes("小島") || p.includes("島嶼")) return (<>
+    <rect width="200" height="150" fill="#aee3f5" /><circle cx="170" cy="28" r="15" fill="#ffe9a8" />
+    <rect y="82" width="200" height="38" fill="#4fa8c4" />
+    <path d="M0 94 Q25 87 50 94 T100 94 T150 94 T200 94" stroke="#eaf7fc" strokeWidth="3.4" fill="none" />
+    <path d="M0 132 Q60 112 120 124 T200 128 V150 H0Z" fill="#f2ddae" />
+    {[26, 172].map((x) => (<g key={x}><path d={`M${x} 128 Q${x + 4} 96 ${x - 2} 74`} stroke="#a98f66" strokeWidth="5" fill="none" strokeLinecap="round" />
+    {[0, 51, 102, 154, 205, 257, 308].map((a) => (
+      <path key={a} d={`M${x - 2} 74 Q${x - 2 + Math.cos(a * Math.PI / 180) * 22} ${74 + Math.sin(a * Math.PI / 180) * 12 - 8} ${x - 2 + Math.cos(a * Math.PI / 180) * 34} ${74 + Math.sin(a * Math.PI / 180) * 16 + 6}`} stroke="#5f9a5a" strokeWidth="4" fill="none" strokeLinecap="round" />))}</g>))}
+    <g><path d="M78 106 h44 l-7 13 H86Z" fill="#fdf6ec" /><rect x="76" y="102" width="48" height="6" rx="2" fill="#c94f4f" />
+    <path d="M100 102 V66 M100 68 L122 100 H100Z" fill="#fdf6ec" stroke="#d8c9a8" strokeWidth="1.6" /></g>
+  </>);
+  if (p.includes("車行")) return (<>
+    <rect width="200" height="150" fill="#e6ecf5" />
+    <rect y="116" width="200" height="34" fill="#c9c2b2" />
+    <rect x="34" y="12" width="132" height="26" rx="6" fill="#2c4a6e" />
+    <text x="100" y="30" textAnchor="middle" fontSize="14" fontWeight="700" fill="#fdf6ec">小團小鼠車行</text>
+    <g><path d="M18 108 q2-16 20-18 l12-14 h34 l14 14 q20 2 22 18 l-2 8 H20Z" fill="#c94f72" />
+    <path d="M52 88 l9-11 h24 l10 11Z" fill="#bfe0ea" /><circle cx="42" cy="114" r="10" fill="#26262c" />
+    <circle cx="42" cy="114" r="4.5" fill="#d8dde2" /><circle cx="98" cy="114" r="10" fill="#26262c" /><circle cx="98" cy="114" r="4.5" fill="#d8dde2" />
+    <rect x="110" y="96" width="9" height="6" rx="2" fill="#fdf3c8" /></g>
+    <g><path d="M140 112 q0-13 12-14 l7-10 h20 l8 10 q10 1 11 14 l-1 5 h-56Z" fill="#7fb3b0" />
+    <circle cx="154" cy="116" r="7.5" fill="#26262c" /><circle cx="186" cy="116" r="7.5" fill="#26262c" /></g>
+  </>);
+  if (p.includes("後花園") || p.includes("花園")) return (<>
+    <rect width="200" height="150" fill="#dff0d8" /><circle cx="30" cy="24" r="13" fill="#ffe9a8" />
+    <rect y="108" width="200" height="42" fill="#8fbf7f" />
+    {[8, 148].map((x) => (<g key={x}><rect x={x} y="88" width="44" height="24" rx="3" fill="#8a5a3c" />
+    <rect x={x + 3} y="84" width="38" height="8" rx="3" fill="#6e4a2b" />
+    {[0, 1, 2].map((i) => (<g key={i}><circle cx={x + 11 + i * 12} cy="76" r="9" fill="#5f9a5a" />
+    <circle cx={x + 8 + i * 12} cy="72" r="3.4" fill="#c94f4f" /><circle cx={x + 15 + i * 12} cy="79" r="3" fill="#c94f4f" /></g>))}</g>))}
+    <g><ellipse cx="168" cy="62" rx="15" ry="12" fill="#fdf6ec" /><circle cx="181" cy="52" r="8" fill="#fdf6ec" />
+    <path d="M188 52 l9 3 -9 4Z" fill="#e8a541" /><circle cx="176" cy="43" r="3.6" fill="#c94f4f" />
+    <circle cx="183" cy="44" r="3.6" fill="#c94f4f" /><path d="M162 73 v10 M174 73 v10" stroke="#e8a541" strokeWidth="3" strokeLinecap="round" /></g>
+    {[34, 66, 128].map((x) => (<g key={x}><path d={`M${x} 122 V98`} stroke="#4b6b44" strokeWidth="3.2" strokeLinecap="round" />
+    <circle cx={x} cy="92" r="8" fill="#e88ca0" /><circle cx={x} cy="92" r="3.4" fill="#f3d48a" /></g>))}
+  </>);
   if (p.includes("燈塔")) return (<>
     <rect width="200" height="150" fill="#f7b267" /><circle cx="168" cy="30" r="15" fill="#ffe9a8" />
     <rect y="104" width="200" height="46" fill="#c95f4a" />
@@ -197,6 +294,32 @@ function Scenery({ place, kind }: { place?: string; kind: PhotoKind }) {
     {/* the 一字肩 gown on its mannequin */}
     <g transform="translate(178 118)"><path d="M-9-58 h18 l-4 16 12 42 h-34 l12-42z" fill="#c94f72" />
     <rect x="-10" y="-62" width="20" height="6" rx="3" fill="#c94f72" /><rect x="-7" y="-44" width="14" height="4" fill="#f3d48a" /></g>
+  </>);
+  if (p.includes("母嬰店")) return (<>
+    <rect width="200" height="150" fill="#fdf3e6" />
+    <rect y="118" width="200" height="32" fill="#f3d9d2" />
+    <rect x="58" y="10" width="84" height="22" rx="6" fill="#b34f68" />
+    <text x="100" y="26" textAnchor="middle" fontSize="13" fontWeight="700" fill="#fff8ec">母嬰店</text>
+    {/* maternity dress on a rail, left */}
+    <g><path d="M16 118 V46 M44 118 V46 M14 48 H46" stroke="#8a8f96" strokeWidth="3.4" strokeLinecap="round" />
+    <path d="M22 52 h16 l-3 14 q10 12 8 34 h-26 q-2-22 8-34z" fill="#f2a8bc" />
+    <rect x="21" y="64" width="18" height="4" rx="2" fill="#fff8ec" /></g>
+    {/* crib with blanket, right */}
+    <g><rect x="148" y="82" width="44" height="8" rx="3" fill="#c9a06a" />
+    {[152, 160, 168, 176, 184].map((x) => <rect key={x} x={x} y="62" width="3.4" height="24" rx="1.6" fill="#c9a06a" />)}
+    <rect x="146" y="58" width="48" height="6" rx="3" fill="#a97f4a" />
+    <rect x="152" y="74" width="36" height="10" rx="4" fill="#f6c9d4" />
+    <circle cx="160" cy="72" r="6" fill="#f6c9a4" />
+    <path d="M152 90 v24 M188 90 v24" stroke="#a97f4a" strokeWidth="4" strokeLinecap="round" /></g>
+    {/* stroller, far right low */}
+    <g><path d="M128 96 h30 l-5 14 h-20z" fill="#7d9b76" />
+    <path d="M128 96 q14-16 30 0" fill="#5f7a58" />
+    <circle cx="134" cy="116" r="6" fill="#2e2c34" /><circle cx="152" cy="116" r="6" fill="#2e2c34" /></g>
+    {/* teddy + bottle on the floor */}
+    <g><circle cx="66" cy="104" r="9" fill="#c9a06a" /><circle cx="59" cy="96" r="4" fill="#c9a06a" /><circle cx="73" cy="96" r="4" fill="#c9a06a" />
+    <ellipse cx="66" cy="118" rx="10" ry="8" fill="#c9a06a" /></g>
+    <g><rect x="118" y="102" width="9" height="16" rx="3" fill="#fdf6ec" stroke="#d8c9a8" />
+    <path d="M120 102 q2.5-7 5 0z" fill="#f2c9a4" /></g>
   </>);
   if (p.includes("首飾店")) return (<>
     <rect width="200" height="150" fill="#2e2c34" />
