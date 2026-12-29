@@ -6,11 +6,11 @@ import { mount } from "./types";
 
 type V3 = [number, number, number];
 const ROOF: ColorName = "apricot", CHUTE: ColorName = "sky";
-const DECK = 1.0;                       // platform surface
-const Z_BACK = -1.15, Z_FRONT = -0.05;  // platform edges
+export const DECK = 1.0;                       // platform surface
+export const Z_BACK = -1.15, Z_FRONT = -0.05;  // platform edges
 const PX = 0.56, PZ0 = -1.09, PZ1 = -0.11, ZC = (PZ0 + PZ1) / 2; // post centres
-const END_Z = 2.03, END_Y = 0.2;        // chute run-out
-const STEP = 0.2, GOING = 0.2;
+export const END_Z = 2.03, END_Y = 0.2;        // chute run-out
+export const STEP = 0.2, GOING = 0.2;
 
 /* ---------- small geometry helpers ---------- */
 /** Round bar between two points. caps: closes the ends where they show. */
@@ -54,9 +54,9 @@ for (let i = 0, s = 0; i <= 120; i++) {
   if (p) s += Math.hypot(z - p.z, y - p.y);
   LUT.push({ z, y, s });
 }
-const LEN = LUT[120]!.s;
+export const LEN = LUT[120]!.s;
 /** Point on the sliding surface at 0..1 of its length, with the downhill angle. */
-function chuteAt(f: number): { z: number; y: number; slope: number } {
+export function chuteAt(f: number): { z: number; y: number; slope: number } {
   const s = THREE.MathUtils.clamp(f, 0, 1) * LEN;
   let i = LUT.findIndex((p) => p.s >= s); if (i < 1) i = 1;
   const a = LUT[i - 1]!, b = LUT[i]!, q = (s - a.s) / (b.s - a.s);
