@@ -151,6 +151,11 @@ export class HouseCameraController {
   /* Where the camera is heading. In follow mode goal.target is
      refreshed from the character every frame; everything else only
      changes through a gesture or a mode entry. */
+  /** Driving view: inside pulls close to the cabin, follow pulls back. */
+  setDriveView(inside: boolean): void {
+    this.goal.dist = inside ? 2.4 : FOLLOW_DIST;
+    this.goal.pitchDeg = inside ? 18 : FOLLOW_PITCH_DEG;
+  }
   private goal: CameraState = {
     target: new THREE.Vector3(),
     yawDeg: FOLLOW_YAW_DEG,
