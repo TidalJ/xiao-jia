@@ -11,6 +11,7 @@ import {
   fitBox, FOLLOW_DIST, FOLLOW_FOV, FOLLOW_PITCH_DEG, HouseCameraController, type CameraFocus, type CameraFraming, type CameraReadout, type FollowAnchor,
 } from "./camera";
 import { disposeTree } from "./engine/dispose";
+import { TapJuice } from "./engine/juice";
 import { furnishSteps, type HomeBuild, type HomeItem } from "./furnish";
 import { attachGestures } from "./gestures";
 import { createHomeState, type HomeState, type HomeStateInput } from "./homeState";
@@ -931,9 +932,11 @@ function openHomeView(
     if ((t.kind === "door" || t.kind === "window") && actors) actors.tapAgain(t.id);
     listener()?.(t, { x: px, y: py });
   };
+  const juice = new TapJuice();
   const useItem = (id: string): void => {
     const item = home?.items[id];
     if (!item) return;
+    juice.pulse(item.piece);
     const tell = listener();
     if (tell) {
       const t = taps.item(id);
@@ -1148,6 +1151,7 @@ function openHomeView(
       }
     }
     clearTheView(dt, still);
+    juice.update(dt);
     updateRing(dt);
     placeNames(dt);
     updateNear(dt);
@@ -1620,6 +1624,7 @@ function openHomeView(
       seen.disconnect();
       document.removeEventListener("visibilitychange", run);
       offPause();
+      juice.clear();
       actors?.dispose();
       labels.dispose();
       disposeTree(world3);

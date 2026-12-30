@@ -11,7 +11,7 @@ import { KEY_DIR, SKY } from "./stage";
 const MAX_PARTS = 86;
 
 const VERT_HEAD = `
-attribute float aPart; attribute vec3 aSurf; varying vec3 vSurf;
+attribute float aPart; attribute vec3 aSurf; varying vec3 vSurf; varying float vShellY;
 uniform vec4 uMove[${MAX_PARTS}]; uniform vec4 uPivot[${MAX_PARTS}];
 `;
 const VERT_NORMAL = `
@@ -60,13 +60,23 @@ export class Parts {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true });
     const name = indoors ? "shell-solid" : "shell-garden";
     m.name = name;
-    this.inject(m, (f) => f
-      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = vSurf.x;")
-      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = max(0.0, vSurf.y);")
-      .replace("#include <emissivemap_fragment>", `vec3 wallN = inverseTransformDirection(normal, viewMatrix);
-        totalEmissiveRadiance += diffuseColor.rgb * (vSurf.z * mix(0.15, 1.5, uNight)${
-        indoors ? ` + vec3(0.05, 0.035, 0.02) * uNight + ${BOUNCE}` : ""});${indoors ? "" : " diffuseColor.rgb *= mix(vec3(1.0), vec3(0.52, 0.68, 0.92), uNight);"}`));
-    m.customProgramCacheKey = () => name;
+    this.inject(
+      m,
+      (f) => f
+        .replace("#include <common>", "#include <common>\nvarying float vShellY;")
+        .replace("#include <roughnessmap_fragment>", "float roughnessFactor = vSurf.x;")
+        .replace("#include <metalnessmap_fragment>", "float metalnessFactor = max(0.0, vSurf.y);")
+        .replace("#include <emissivemap_fragment>", `vec3 wallN = inverseTransformDirection(normal, viewMatrix);
+          totalEmissiveRadiance += diffuseColor.rgb * (vSurf.z * mix(0.15, 1.5, uNight)${
+          indoors ? ` + vec3(0.05, 0.035, 0.02) * uNight + ${BOUNCE}` : ""});${indoors ? "" : " diffuseColor.rgb *= mix(vec3(1.0), vec3(0.52, 0.68, 0.92), uNight);"}`)
+        .replace(
+          "#include <dithering_fragment>",
+          `${indoors ? "float seamAo = mix(0.89, 1.0, smoothstep(0.0, 0.28, vShellY)); gl_FragColor.rgb *= mix(1.0, seamAo, 1.0 - abs(wallN.y));" : ""}
+          #include <dithering_fragment>`,
+        ),
+      "vShellY = transformed.y;",
+    );
+    m.customProgramCacheKey = () => `${name}-v2`;
     return m;
   }
   /** aSurf.z = 1 for window panes: pale by day, deep blue in the evening. */

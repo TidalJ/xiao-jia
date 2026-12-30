@@ -468,7 +468,11 @@ function* construct(id: PlaceId): Generator<unknown, PlaceBuild> {
         if (!(o instanceof THREE.Mesh || o instanceof THREE.Points || o instanceof THREE.Sprite)) return;
         o.geometry.dispose();
         // materials are shared and small, pictures are not
-        for (const m of Array.isArray(o.material) ? o.material : [o.material]) for (const k of ["map", "emissiveMap", "alphaMap"] as const) (m as THREE.MeshStandardMaterial)[k]?.dispose();
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+          for (const k of ["map", "emissiveMap", "alphaMap", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "bumpMap"] as const) {
+            (m as THREE.MeshStandardMaterial)[k]?.dispose();
+          }
+        }
       });
     },
   };

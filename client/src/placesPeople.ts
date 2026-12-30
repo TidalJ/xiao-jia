@@ -98,6 +98,9 @@ export class Crowd {
       p.setExpression(now?.face ?? m.expression ?? null);
       const heading = now?.heading ?? m.facing;
       p.setLookAt(this.near(now?.look !== undefined ? now.look : this.guest(q, heading, q.owed), LOOK));
+      const wx = this.ox + m.x, wz = this.oz + m.z;
+      const far = visitors.every((v) => Math.hypot(v.x - wx, v.z - wz) > 9);
+      if (far && q.owed < 0.08) continue;
       p.update(Math.min(q.owed, 0.2), 0, heading);
       q.owed = 0;
     }

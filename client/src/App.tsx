@@ -28,6 +28,8 @@ import {
 import { PLACE_ICON } from "./buttonIcons";
 import { useOnce, useSince } from "./app/useOnce";
 import { useOnceFlow } from "./app/useOnceFlow";
+import { useAmbientSync } from "./app/useAmbientSync";
+import { useForegroundSync } from "./app/useForegroundSync";
 import { CARE, DEEDS, WISHES, faceOf, isStep, isVisit, itemOf, usesAfter, usesOf, type DeedId, type Moment, type Tint, type Use, type Visit } from "./interact";
 import { CallButtons, NpcPanel, type OpenChat, type PhoneEvent } from "./WeChat";
 import { TV_EPISODE_SECONDS, tvEpisode } from "./tv";
@@ -449,7 +451,10 @@ export function App() {
         throw error;
       }
     },
-    refetchInterval: INSPECT_MODE ? false : 60_000,
+    refetchInterval: useForegroundSync(
+      () => { void queryClient.invalidateQueries({ queryKey: ["home-state"] }); },
+      INSPECT_MODE,
+    ),
     retry: INSPECT_MODE ? false : 3, // capture: a failed read must settle, not retry-storm
   });
   type HomeState = NonNullable<typeof state.data>;
@@ -1015,6 +1020,7 @@ export function App() {
   workHours.current = workday;
   const night = clock.hour >= 19 || clock.hour < 7;
   const out = doing?.kind === "outing" && !(doing.place === "market" && doing.step === MARKET_HOME);
+  useAmbientSync(doing?.kind === "outing" ? doing.place : null, night, false);
   /* Every act is done once and is over then (once.ts). */
   const once = useOnce({
     resolved, saved, part: routine.label, doing, out, moment: moment !== null, chosenAt: touchedByClothes ? 0 : serverTouched,
