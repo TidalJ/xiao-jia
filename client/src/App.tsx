@@ -38,6 +38,8 @@ import { FridgeNotes } from "./app/FridgeNotes";
 import { CozyMiniGame } from "./app/CozyMiniGame";
 import { HomeThemePicker } from "./app/HomeThemePicker";
 import { MilestonesSection } from "./app/MilestonesSection";
+import { CHECKIN } from "./app/checkinSpots";
+import { WalletPage } from "./app/pages/WalletPage";
 import { loadThemeId, saveThemeId, type HomeThemeId } from "./engine/homeThemes";
 import {
   DAY_OUTFITS, SLEEP_GRACE_MS, WEEK, autoOutfitFor, choiceEnds, isOfficeDay, localNow, msSince17, outfitSlotKey, outfitSlotKeyAt, routineFor,
@@ -808,6 +810,7 @@ export function App() {
   const weather = useWeather(clock.hour, clock.time);
   const [homeTheme, setHomeTheme] = useState<HomeThemeId>(loadThemeId);
   const pickHomeTheme = (id: HomeThemeId) => { setHomeTheme(id); saveThemeId(id); };
+  const [pureView, setPureView] = useState(false);
   const out = doing?.kind === "outing" && !(doing.place === "market" && doing.step === MARKET_HOME);
   useAmbientSync(doing?.kind === "outing" ? doing.place : null, night, false, weather.rain);
   /* Every act is done once and is over then (once.ts). */
@@ -2794,53 +2797,7 @@ export function App() {
      person's own album straight away, with place and time. */
   /* Every place they go out to can be checked in with a photo: the couple
      posing in front of that place, saved to the album for WeChat/XHS. */
-  const CHECKIN: Partial<Record<PlaceId, Record<string, { kind: PhotoKind; label: string; place: string }>>> = {
-    it: { main: { kind: "couple", label: "IT 公司打卡", place: "IT公司" } },
-    clinic: { main: { kind: "couple", label: "診所打卡", place: "診所" } },
-    tcm: {
-      main: { kind: "couple", label: "中醫院打卡", place: "中醫院" },
-      consult: { kind: "couple", label: "陳醫師把脈打卡", place: "中醫院" },
-    },
-    market: { main: { kind: "couple", label: "超市買菜打卡", place: "超市" } },
-    clothing: {
-      main: { kind: "couple", label: "衣服店打卡", place: "衣服店" },
-      mirror: { kind: "couple", label: "試衣鏡前新裝打卡", place: "衣服店" },
-    },
-    jewelry: {
-      main: { kind: "couple", label: "首飾店打卡", place: "首飾店" },
-      try: { kind: "couple", label: "試戴首飾打卡", place: "首飾店" },
-    },
-    estate: {
-      main: { kind: "couple", label: "地產商看房打卡", place: "地產商" },
-      tourLiving: { kind: "couple", label: "樣板房客廳打卡", place: "樣板房" },
-    },
-    gym: { main: { kind: "couple", label: "健身房打卡", place: "健身房" } },
-    hospital: {
-      main: { kind: "couple", label: "醫院婦產科打卡", place: "醫院" },
-      ultrasound: { kind: "couple", label: "B超看寶寶打卡", place: "醫院B超室" },
-      nursery: { kind: "couple", label: "嬰兒房看寶寶打卡", place: "嬰兒房" },
-    },
-    travel: {
-      main: { kind: "beach", label: "海邊打卡合照", place: "海邊" },
-      lighthouse: { kind: "sunset", label: "燈塔打卡", place: "海邊燈塔" },
-      campfire: { kind: "sunset", label: "營火之夜", place: "海邊營地" },
-    },
-    play: { main: { kind: "couple", label: "公園電影院打卡", place: "公園" } },
-    pool: { main: { kind: "beach", label: "游泳池打卡", place: "游泳池" } },
-    mountain: { main: { kind: "couple", label: "山裡露營地打卡", place: "山裡露營地" } },
-    onsen: { main: { kind: "couple", label: "溫泉旅館打卡", place: "溫泉旅館" } },
-    oldtown: { main: { kind: "couple", label: "水鄉古鎮打卡", place: "水鄉古鎮" } },
-    city: { main: { kind: "couple", label: "市中心廣場打卡", place: "市中心" } },
-    farm: { main: { kind: "couple", label: "鄉村農場打卡", place: "鄉村農場" } },
-    island: { main: { kind: "couple", label: "小島碼頭打卡", place: "小島" } },
-    carshop: { main: { kind: "couple", label: "車行看車打卡", place: "車行" } },
-    garden: { main: { kind: "garden", label: "後花園打卡", place: "後花園" } },
-    babyshop: {
-      main: { kind: "couple", label: "母嬰店打卡", place: "母嬰店" },
-      maternity: { kind: "couple", label: "試穿孕婦裝打卡", place: "母嬰店" },
-      baby: { kind: "couple", label: "挑嬰兒用品打卡", place: "母嬰店" },
-    },
-  };
+  /* Check-in spot table lives in app/checkinSpots.ts. */
   /* Check-in photos are manual: tap 拍照打卡, they raise a phone and pose,
      shutter + flash, and only then the photo lands in the album. */
   const [photoFlash, setPhotoFlash] = useState(false);
@@ -5391,6 +5348,7 @@ export function App() {
                 <Tile key={r.id} label={r.label} on={focus === r.id} onClick={() => { closePanel(); lookAt(r.id as Focus3D); }} />
               ))}
               <Tile label={`回${NAME[controlWho]}`} tone="main" onClick={() => { closePanel(); requestFollow(); }} />
+              <Tile label="沉浸純享" onClick={() => { closePanel(); setPureView(true); }} />
             </Grid>
           </Section>
           <HomeThemePicker value={homeTheme} onChange={pickHomeTheme} />
@@ -5509,54 +5467,12 @@ export function App() {
       ),
     }),
 
-    wallet: () => {
-      const income = ledger.entries.filter((e) => e.amount > 0).reduce((a, e) => a + e.amount, 0);
-      const expense = ledger.entries.filter((e) => e.amount < 0).reduce((a, e) => a - e.amount, 0);
-      return {
-        title: "錢包",
-        note: `餘額 ${moneyText(money)}`,
-        tall: true,
-        body: (
-          <>
-            <div className="mb-3 grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-2xl bg-tile px-2 py-2.5">
-                <span className="block text-[12px] text-dim">餘額</span>
-                <span className="block text-base font-bold">{moneyText(money)}</span>
-              </div>
-              <div className="rounded-2xl bg-tile px-2 py-2.5">
-                <span className="block text-[12px] text-dim">總收入</span>
-                <span className="block text-base font-bold text-sage-deep">{signedMoneyText(income)}</span>
-              </div>
-              <div className="rounded-2xl bg-tile px-2 py-2.5">
-                <span className="block text-[12px] text-dim">總支出</span>
-                <span className="block text-base font-bold text-coral">{signedMoneyText(-expense)}</span>
-              </div>
-            </div>
-            <p className="mb-2 text-sm text-dim">現在住所：{residenceName}。工資、中醫院收入、小紅書廣告、買衣服首飾、超市、旅遊、買房，每筆都在這裡。</p>
-            {ledger.entries.length === 0 ? (
-              <p className="rounded-2xl bg-tile px-3 py-3 text-sm text-dim">還沒有明細：領工資、買東西、去旅遊之後，每筆收入支出都會記在這裡。</p>
-            ) : (
-              <div className="grid gap-1.5">
-                {ledger.entries.map((e) => (
-                  <div key={e.id} className="flex items-baseline gap-2 rounded-[14px] bg-tile px-3 py-2">
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[14px] font-semibold">{e.label}</span>
-                      <span className="block text-[12px] text-dim">{e.when} · {e.place} · {e.who}</span>
-                    </span>
-                    <span className="shrink-0 text-right">
-                      <span className={`block text-[14px] font-bold tabular-nums ${e.amount >= 0 ? "text-sage-deep" : "text-coral"}`}>
-                        {signedMoneyText(e.amount)}
-                      </span>
-                      <span className="block text-[12px] text-dim tabular-nums">餘額 {moneyText(e.balance)}</span>
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </>
-        ),
-      };
-    },
+    wallet: () => ({
+      title: "錢包",
+      note: `餘額 ${moneyText(money)}`,
+      tall: true,
+      body: <WalletPage money={money} residenceName={residenceName} entries={ledger.entries} />,
+    }),
 
     notices: () => ({
       title: "通知中心",
@@ -6504,6 +6420,7 @@ export function App() {
           golden={weather.golden}
           rain={weather.rain}
           theme={homeTheme}
+          residence={residence.current}
           vacuum={vacuum}
           onVacuumClick={() => tapped({ kind: "vacuum" })}
           onSaleClick={(item) => piece("sale-", item, `待售：${item}`)}
@@ -6549,18 +6466,31 @@ export function App() {
         />
       </div>
 
-      <TopBar
-        time={clock.time}
-        date={clock.date}
-        mood={mood}
-        onMood={() => (panel === "status" ? closePanel() : openPanel("status"))}
-        who={controlWho}
-        following={following}
-        onWho={(who) => { setBubble(null); requestFollow(who); }}
-        house={!following}
-        onHouse={seeHouse}
-      />
-      <VersionBadge />
+      {pureView ? (
+        <button
+          type="button"
+          aria-label="顯示介面"
+          onClick={() => setPureView(false)}
+          className="glass home-top absolute right-3 z-20 flex min-h-11 items-center rounded-full px-4 text-[13px] font-bold text-ink"
+        >
+          顯示介面
+        </button>
+      ) : (
+        <>
+          <TopBar
+            time={clock.time}
+            date={clock.date}
+            mood={mood}
+            onMood={() => (panel === "status" ? closePanel() : openPanel("status"))}
+            who={controlWho}
+            following={following}
+            onWho={(who) => { setBubble(null); requestFollow(who); }}
+            house={!following}
+            onHouse={seeHouse}
+          />
+          <VersionBadge />
+        </>
+      )}
       {dirtyCount >= 10 && panel !== "laundry" && (
         <button type="button" aria-label={`髒衣籃 ${dirtyCount} 件，堆滿了，打開洗衣機`}
           onClick={() => openPanel("laundry")}
@@ -6643,7 +6573,7 @@ export function App() {
         >
           {page.body}
         </Sheet>
-      ) : (
+      ) : pureView ? null : (
         <BottomBar
           now={now}
           items={[
