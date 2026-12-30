@@ -32,6 +32,7 @@ import { useAmbientSync } from "./app/useAmbientSync";
 import { useForegroundSync } from "./app/useForegroundSync";
 import { useWeather } from "./app/useWeather";
 import { appendJournal, moodFromClock } from "./app/lifeJournal";
+import { WeatherAndJournal } from "./app/WeatherAndJournal";
 import { CARE, DEEDS, WISHES, faceOf, isStep, isVisit, itemOf, usesAfter, usesOf, type DeedId, type Moment, type Tint, type Use, type Visit } from "./interact";
 import { CallButtons, NpcPanel, type OpenChat, type PhoneEvent } from "./WeChat";
 import { TV_EPISODE_SECONDS, tvEpisode } from "./tv";
@@ -5499,6 +5500,7 @@ export function App() {
               {souvenirs.items.length > 0 ? ` · 紀念品收藏 ${souvenirs.items.length} 件` : ""}
               {` · 後花園 ${gardenState.plots.filter((p) => p.crop).length}/6 畦種著，籃子 ${basket.items.length} 件，雞 ${chickens.count} 隻`}
             </p>
+            <WeatherAndJournal rain={weather.rain} golden={weather.golden} onToggleRain={weather.toggleRain} />
           </div>
         </>
       ),
