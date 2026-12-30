@@ -3,6 +3,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { createAtmosphereParticles } from "./engine/atmosphere";
 import { themeOf, type HomeThemeId } from "./engine/homeThemes";
 import { createPostFx } from "./engine/postfx";
+import { createResidenceBackdrop } from "./engine/residenceBackdrop";
 import { createSkyDome } from "./engine/sky";
 import { createRainSystem } from "./engine/weather";
 import { contactShadows, setMaxAnisotropy } from "./surfaces";
@@ -27,6 +28,8 @@ export interface Stage {
   setRain(on: boolean): void;
   /** Interior atmosphere color theme. */
   setTheme(id: HomeThemeId): void;
+  /** Active residence ID transforming the 3D horizon backdrop (sea/lake/city/hills). */
+  setResidence(id: string): void;
   /** At home the lamps light the evening, so the rest is darker; the places outside have only this light. */
   setLamps(on: boolean): void;
   /** Both asleep: lights out, only moonlight — much darker than lamplit evening. */
@@ -116,7 +119,8 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
   const skyDome = createSkyDome(sky, SKY.night);
   const rain = createRainSystem();
   const atmo = createAtmosphereParticles();
-  scene.add(skyDome.mesh, rain.mesh, atmo.mesh);
+  const backdrop = createResidenceBackdrop();
+  scene.add(skyDome.mesh, rain.mesh, atmo.mesh, backdrop.group);
   let env: THREE.WebGLRenderTarget | null = null;
   const reflect = () => {
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -329,6 +333,9 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
     setTheme(id) {
       postfx?.setThemeTint(themeOf(id).tint);
     },
+    setResidence(id) {
+      backdrop.set(id);
+    },
     resize(w, h) {
       if (w < 1 || h < 1) return;
       width = w;
@@ -383,6 +390,7 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
       skyDome.dispose();
       rain.dispose();
       atmo.dispose();
+      backdrop.dispose();
       key.shadow.map?.dispose();
       el.removeEventListener("webglcontextrestored", reflect);
       env?.dispose();
