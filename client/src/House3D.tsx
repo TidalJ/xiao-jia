@@ -10,6 +10,7 @@ import { Clearing, cuts, melts, roomRects, stays, type Block, type ClearView, ty
 import {
   fitBox, FOLLOW_DIST, FOLLOW_FOV, FOLLOW_PITCH_DEG, HouseCameraController, type CameraFocus, type CameraFraming, type CameraReadout, type FollowAnchor,
 } from "./camera";
+import { BurstFx } from "./engine/burst";
 import { disposeTree } from "./engine/dispose";
 import { TapJuice } from "./engine/juice";
 import { furnishSteps, type HomeBuild, type HomeItem } from "./furnish";
@@ -924,10 +925,13 @@ function openHomeView(
       return;
     }
     if (!t || now - zoomedAt < 380) return; // the second half of a double tap on a room
-    if (t.kind === "person") (actors as Actors & { greet?(who: Who): void }).greet?.(t.who);
-    else if (t.kind === "cat") {
+    if (t.kind === "person") {
+      (actors as Actors & { greet?(who: Who): void }).greet?.(t.who);
+      burst.emit(actors[t.who].char.headTop(new THREE.Vector3()), "heart", 5);
+    } else if (t.kind === "cat") {
       const { char, pos } = actors.cat;
       if (!char.action && pos.y < 0.05) char.hop();
+      burst.emit(pos, "heart", 5);
       catNamed = 2.5;
     } else if (t.kind === "floor") markFloor(t.x, t.z);
     // the door they stand at already: the other way round
@@ -935,10 +939,13 @@ function openHomeView(
     listener()?.(t, { x: px, y: py });
   };
   const juice = new TapJuice();
+  const burst = new BurstFx();
+  world3.add(burst.group);
   const useItem = (id: string): void => {
     const item = home?.items[id];
     if (!item) return;
     juice.pulse(item.piece);
+    burst.emit(new THREE.Vector3(item.x, 0.7, item.z), "sparkle", 4);
     const tell = listener();
     if (tell) {
       const t = taps.item(id);
@@ -1154,6 +1161,7 @@ function openHomeView(
     }
     clearTheView(dt, still);
     juice.update(dt);
+    burst.update(dt);
     updateRing(dt);
     placeNames(dt);
     updateNear(dt);
@@ -1631,6 +1639,7 @@ function openHomeView(
       document.removeEventListener("visibilitychange", run);
       offPause();
       juice.clear();
+      burst.dispose();
       actors?.dispose();
       labels.dispose();
       disposeTree(world3);

@@ -34,6 +34,8 @@ import { useWeather } from "./app/useWeather";
 import { appendJournal, moodFromClock } from "./app/lifeJournal";
 import { WeatherAndJournal } from "./app/WeatherAndJournal";
 import { TownMapView } from "./app/TownMapView";
+import { FridgeNotes } from "./app/FridgeNotes";
+import { CozyMiniGame } from "./app/CozyMiniGame";
 import {
   DAY_OUTFITS, SLEEP_GRACE_MS, WEEK, autoOutfitFor, choiceEnds, isOfficeDay, localNow, msSince17, outfitSlotKey, outfitSlotKeyAt, routineFor,
 } from "./app/homeClock";
@@ -5391,6 +5393,13 @@ export function App() {
               {` · 後花園 ${gardenState.plots.filter((p) => p.crop).length}/6 畦種著，籃子 ${basket.items.length} 件，雞 ${chickens.count} 隻`}
             </p>
             <WeatherAndJournal rain={weather.rain} golden={weather.golden} onToggleRain={weather.toggleRain} />
+            <CozyMiniGame
+              onWin={(reward, perfect) => {
+                earn(reward, perfect ? "逗貓完美獎勵" : "逗貓小遊戲", "家裡", NAME[controlWho]);
+                bump({ mood: 14 });
+                playPurr();
+              }}
+            />
           </div>
         </>
       ),
@@ -5750,6 +5759,7 @@ export function App() {
                 <Tile label="一周菜譜" onClick={() => openPanel("recipes")} />
               </Grid>
             </Section>
+            <FridgeNotes author={NAME[controlWho]} onPost={(text) => say(`${NAME[controlWho]}在冰箱貼了便利貼：「${text}」`)} />
           </>
         ),
       };

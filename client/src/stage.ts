@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { createAtmosphereParticles } from "./engine/atmosphere";
 import { createPostFx } from "./engine/postfx";
 import { createSkyDome } from "./engine/sky";
 import { createRainSystem } from "./engine/weather";
@@ -111,7 +112,8 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
   scene.fog = fog;
   const skyDome = createSkyDome(sky, SKY.night);
   const rain = createRainSystem();
-  scene.add(skyDome.mesh, rain.mesh);
+  const atmo = createAtmosphereParticles();
+  scene.add(skyDome.mesh, rain.mesh, atmo.mesh);
   let env: THREE.WebGLRenderTarget | null = null;
   const reflect = () => {
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -347,6 +349,7 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
       if (dirty) mood(nightK * nightK * (3 - 2 * nightK));
       skyDome.update(t, target);
       rain.update(t, target, rainK);
+      atmo.update(t, target, nightK, goldenK, renderer.getPixelRatio());
       fog.near = distance * 1.3 + 28;
       fog.far = distance * 1.6 + 95;
       if (!inspect) {
@@ -373,6 +376,7 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
       postfx?.dispose();
       skyDome.dispose();
       rain.dispose();
+      atmo.dispose();
       key.shadow.map?.dispose();
       el.removeEventListener("webglcontextrestored", reflect);
       env?.dispose();
