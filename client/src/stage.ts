@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { createAtmosphereParticles } from "./engine/atmosphere";
+import { themeOf, type HomeThemeId } from "./engine/homeThemes";
 import { createPostFx } from "./engine/postfx";
 import { createSkyDome } from "./engine/sky";
 import { createRainSystem } from "./engine/weather";
@@ -24,6 +25,8 @@ export interface Stage {
   setGolden(k: number, snap?: boolean): void;
   /** Cozy rain weather toggle. */
   setRain(on: boolean): void;
+  /** Interior atmosphere color theme. */
+  setTheme(id: HomeThemeId): void;
   /** At home the lamps light the evening, so the rest is darker; the places outside have only this light. */
   setLamps(on: boolean): void;
   /** Both asleep: lights out, only moonlight — much darker than lamplit evening. */
@@ -322,6 +325,9 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
         rainK = rainTo;
         mood(nightK * nightK * (3 - 2 * nightK));
       }
+    },
+    setTheme(id) {
+      postfx?.setThemeTint(themeOf(id).tint);
     },
     resize(w, h) {
       if (w < 1 || h < 1) return;

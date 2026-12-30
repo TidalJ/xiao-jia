@@ -16,6 +16,7 @@ const CozyGradeShader = {
     tDiffuse: { value: null as THREE.Texture | null },
     uNight: { value: 0 },
     uVignette: { value: 0.14 },
+    uThemeTint: { value: new THREE.Vector3(1, 1, 1) },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -28,6 +29,7 @@ const CozyGradeShader = {
     uniform sampler2D tDiffuse;
     uniform float uNight;
     uniform float uVignette;
+    uniform vec3 uThemeTint;
     varying vec2 vUv;
 
     void main() {
@@ -40,6 +42,7 @@ const CozyGradeShader = {
       vec3 cool = vec3(0.955, 0.975, 1.035);
       vec3 tint = mix(cool, warm, smoothstep(0.18, 0.78, lum));
       c *= mix(tint, vec3(0.97, 0.98, 1.02), uNight * 0.45);
+      c *= mix(uThemeTint, vec3(1.0), uNight * 0.55);
 
       // Subtle vibrance boost that protects skin & pastel tones
       float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
@@ -61,6 +64,7 @@ export interface PostFx {
   enabled: boolean;
   setSize(width: number, height: number, pixelRatio: number): void;
   setNight(nightK: number): void;
+  setThemeTint(rgb: readonly [number, number, number]): void;
   render(): void;
   dispose(): void;
 }
@@ -109,6 +113,9 @@ export function createPostFx(
       bloom.threshold = THREE.MathUtils.lerp(0.88, 0.72, k);
       bloom.radius = THREE.MathUtils.lerp(0.52, 0.68, k);
       grade.uniforms.uNight!.value = k;
+    },
+    setThemeTint(rgb) {
+      (grade.uniforms.uThemeTint!.value as THREE.Vector3).set(rgb[0], rgb[1], rgb[2]);
     },
     render() {
       if (api.enabled) composer.render();
