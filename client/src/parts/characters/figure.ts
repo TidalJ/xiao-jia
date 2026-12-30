@@ -71,7 +71,7 @@ interface Gltf {
   accessors: Accessor[];
   bufferViews: { byteOffset?: number; byteLength: number; byteStride?: number }[];
   meshes: { name: string; primitives: Primitive[] }[];
-  images: { bufferView: number; mimeType: string }[];
+  images: { name?: string; bufferView: number; mimeType: string }[];
   asset: unknown;
   extras?: Marks;
 }
@@ -84,6 +84,26 @@ const NAMES: Record<string, string> = {
   COLOR_0: "color",
 };
 
+async function decodeImage(
+  gltf: Gltf,
+  image: Gltf["images"][number] | undefined,
+  bytes: Uint8Array,
+  start: number,
+  srgb: boolean,
+): Promise<THREE.Texture | null> {
+  if (!image) return null;
+  const view = gltf.bufferViews[image.bufferView]!,
+    from = start + (view.byteOffset ?? 0);
+  const tex = new THREE.Texture(
+    await createImageBitmap(new Blob([bytes.slice(from, from + view.byteLength)], { type: image.mimeType })),
+  );
+  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.flipY = false;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 async function read(file: string): Promise<Figure> {
   const bytes = Uint8Array.from(atob(file.replace(/\s/g, "")), (c) => c.charCodeAt(0)),
     long = new DataView(bytes.buffer).getUint32(12, true);
@@ -93,17 +113,24 @@ async function read(file: string): Promise<Figure> {
     const m = gltf.meshes.find((q) => q.name === name);
     return m ? shapeOf(gltf, m.primitives[0]!, bytes, start) : null;
   };
-  const image = gltf.images[0]!,
-    view = gltf.bufferViews[image.bufferView]!,
-    from = start + (view.byteOffset ?? 0);
-  const map = new THREE.Texture(await createImageBitmap(new Blob([bytes.slice(from, from + view.byteLength)], { type: image.mimeType })));
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.flipY = false;
-  map.anisotropy = 4;
-  map.needsUpdate = true;
+  const byName = (n: string) => gltf.images.find((im) => im.name === n);
+  const [map, normalMap, mrMap] = await Promise.all([
+    decodeImage(gltf, byName("skin") ?? gltf.images[0], bytes, start, true),
+    decodeImage(gltf, byName("normal"), bytes, start, false),
+    decodeImage(gltf, byName("mr"), bytes, start, false),
+  ]);
   const head = shape("head")!,
     marks = gltf.extras!,
-    skin = new THREE.MeshStandardMaterial({ map, roughness: 0.8, name: "figure" });
+    skin = new THREE.MeshStandardMaterial({
+      map: map!,
+      normalMap: normalMap ?? undefined,
+      normalScale: normalMap ? new THREE.Vector2(0.8, 0.8) : undefined,
+      roughnessMap: mrMap ?? undefined,
+      metalnessMap: mrMap ?? undefined,
+      roughness: mrMap ? 0.95 : 0.8,
+      metalness: mrMap ? 0.85 : 0,
+      name: "figure",
+    });
   brighten(skin, marks);
   return {
     body: shape("body")!,

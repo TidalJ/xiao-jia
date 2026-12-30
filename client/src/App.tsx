@@ -30,6 +30,7 @@ import { useOnceFlow } from "./app/useOnceFlow";
 import { useAmbientSync } from "./app/useAmbientSync";
 import { useForegroundSync } from "./app/useForegroundSync";
 import { useWeather } from "./app/useWeather";
+import { useAutonomy } from "./app/useAutonomy";
 import { appendJournal, moodFromClock } from "./app/lifeJournal";
 import { WeatherAndJournal } from "./app/WeatherAndJournal";
 import { TownMapView } from "./app/TownMapView";
@@ -3802,10 +3803,30 @@ export function App() {
     pet: care("pet"), comb: care("brush"), wand: care("wand"), feed: care("feed"), scoop: care("scoop"), come: care("come"), tunnel: care("tunnel"), scratch: care("scratch"), knead: care("knead"),
     babyHug: () => babyPlay("hug"), babyFeed: () => babyPlay("feed"), babyNappy: () => babyPlay("nappy"), babySleep: () => babyPlay("sleep"),
     babyPlay: () => babyPlay("play"), babyBath: () => babyPlay("bath"), babySong: () => babyPlay("song"), babyPhoto: () => babyPlay("photo"), babyStroll: () => babyPlay("stroll"),
+    rainToggle: () => {
+      const next = !weather.rain;
+      weather.setRain(next);
+      say(next ? "窗外下起了溫柔小雨，聽著雨聲好治癒" : "雨停了，窗外放晴啦");
+    },
     chat: (t) => { if (t?.kind === "visitor") { setNpcId(t.id); openPanel("npc"); } },
     treat: (t) => { if (t?.kind === "visitor") goTcm(0, Math.max(0, TCM_PATIENTS.findIndex((p) => patientId(p.name) === t.id))); closePanel(); },
     nurse: () => doThere("clinic", 0),
   };
+
+  useAutonomy({
+    enabled: !out && !atWork && panel === null,
+    inspect: INSPECT_MODE,
+    atHome: !out && !atWork,
+    busy: Boolean(doing || moment || solo.tuan || solo.shu || own.tuan || own.shu),
+    sleeping: resolved === "sleep" || Boolean(scene.tuan.effects?.zzz && scene.shu.effects?.zzz),
+    rain: weather.rain,
+    night,
+    needs: stats,
+    onDecide(intent, thought) {
+      say(thought);
+      RUN[intent]?.();
+    },
+  });
 
   /* ---- taps ---- */
   /** The piece the open bubble, or the last tap, belongs to. */

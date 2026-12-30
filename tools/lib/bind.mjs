@@ -33,6 +33,9 @@ export async function bind(from, to, flags = {}) {
     Number(flags.triangles ?? 12000),
   );
   m.image = await toWebp(sortTexture(m, wide), wide);
+  const pbrWide = Math.min(512, wide);
+  if (m.repackedNormal) m.normalImage = await toWebp(m.repackedNormal, wide, pbrWide, 82);
+  if (m.repackedMr) m.mrImage = await toWebp(m.repackedMr, wide, pbrWide, 80);
   const isHead = (t) => t.every((v) => share.head[v]),
     top = part(m, isHead),
     body = part(m, (t) => !isHead(t));
