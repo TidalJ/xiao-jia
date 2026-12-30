@@ -12,6 +12,10 @@ export async function readFigure(file, { triangles = 60000 } = {}) {
   const root = doc.getRoot(),
     count = (p) => p.getIndices().getCount() / 3;
   const all = () => root.listMeshes().flatMap((q) => q.listPrimitives());
+  const rawMat = all()[0]?.getMaterial();
+  const rawNormal = rawMat?.getNormalTexture();
+  const rawMr = rawMat?.getMetallicRoughnessTexture();
+  for (const q of root.listMaterials()) q.setNormalTexture(null).setMetallicRoughnessTexture(null).setOcclusionTexture(null);
   await doc.transform(dequantize(), weld());
   const before = all().reduce((n, p) => n + count(p), 0);
   await doc.transform(
@@ -28,7 +32,11 @@ export async function readFigure(file, { triangles = 60000 } = {}) {
     all()[0],
   );
   const { width: size } = await sharp(picture.getImage()).metadata();
-  m.pixels = { size, rgb: await sharp(picture.getImage()).resize(size, size, { fit: "fill" }).removeAlpha().raw().toBuffer() };
+  const readRgb = async (tex) =>
+    tex ? { size, rgb: await sharp(tex.getImage()).resize(size, size, { fit: "fill" }).removeAlpha().raw().toBuffer() } : null;
+  m.pixels = await readRgb(picture);
+  m.normalPixels = await readRgb(rawNormal);
+  m.mrPixels = await readRgb(rawMr);
   return { m, before, after: m.idx.length / 3 };
 }
 function arrays(world, prim) {
@@ -53,10 +61,11 @@ function arrays(world, prim) {
   return link({ pos, nor, uv, idx: new Uint32Array(prim.getIndices().getArray()) });
 }
 
-export const toWebp = (rgb, size) =>
-  sharp(Buffer.from(rgb), { raw: { width: size, height: size, channels: 3 } })
-    .webp({ quality: 88 })
-    .toBuffer();
+export const toWebp = (rgb, size, outSize = size, quality = 88) => {
+  let img = sharp(Buffer.from(rgb), { raw: { width: size, height: size, channels: 3 } });
+  if (outSize !== size) img = img.resize(outSize, outSize, { fit: "fill" });
+  return img.webp({ quality }).toBuffer();
+};
 
 /** Thins the skin out for the phone and keeps points where it bends: `w` = the bones' shares, of which `bends` lists the important ones. */
 export function thinOut(m, w, bends, triangles) {

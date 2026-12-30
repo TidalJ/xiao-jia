@@ -42,6 +42,7 @@ export const DEEDS = {
   workOne: ["工作", "laptop", "home"], work: ["工作", "laptop", "home"], laundry: ["洗衣服", "washer", "home"],
   sweep: ["開始打掃", "vacuum", "home"], pause: ["暫停", "pause", "home"], dock: ["回去充電", "charge", "home"], sweepRoom: ["掃哪間", "rooms", "home"], steer: ["帶它走", "pin", "home"],
   water: ["澆花", "can", "home"], restock: ["冰箱補貨", "restock", "home"], calendar: ["日曆", "calendar", "home"], recipes: ["菜譜", "recipe", "food"],
+  rainToggle: ["看窗外細雨", "window", "home"],
   /* the two of them */
   hug: ["抱抱", "hug", "love"], holdHands: ["牽手", "hands", "love"], talk: ["聊天", "message", "love"], highFive: ["擊掌", "highFive", "love"],
   photo: ["合照", "camera", "love"], call: ["打電話", "phoneCall", "love"], goHome: ["回家", "home", "home"], stop: ["先停下", "stand", "home"],
@@ -230,8 +231,15 @@ export function usesOf(t: TapTarget, m: Moment): Answer | null {
     case "visitor":
       return { uses: m.patients.includes(t.id) ? go("chat", "treat", "nurse") : go("chat") };
     case "vacuum": return { uses: robot(m) };
-    case "door": case "window":
-      return { uses: [{ to: `${t.kind}:${t.id}` as SpotId, label: t.kind === "door" ? "開關門" : "開關窗", icon: t.kind === "door" ? "door" : "window", line: "" }] };
+    case "door":
+      return { uses: [{ to: `door:${t.id}` as SpotId, label: "開關門", icon: "door", line: "" }] };
+    case "window":
+      return {
+        uses: [
+          { to: `window:${t.id}` as SpotId, label: "開關窗", icon: "window", line: "" },
+          { deed: "rainToggle" },
+        ],
+      };
     case "item": {
       const uses = PARTS[t.label]?.(m) ?? PIECES[t.id]?.(m);
       if (uses) return { uses };

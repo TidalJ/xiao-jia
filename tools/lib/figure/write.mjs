@@ -28,6 +28,15 @@ export async function writeFigure(file, { m, w, top, body, more, extras }, bones
   doc.createExtension(EXTTextureWebP).setRequired(true);
   const skin = doc.createTexture("skin").setImage(m.image).setMimeType("image/webp");
   const cloth = doc.createMaterial("figure").setBaseColorTexture(skin).setRoughnessFactor(0.8).setMetallicFactor(0);
+  if (m.normalImage) {
+    cloth.setNormalTexture(doc.createTexture("normal").setImage(m.normalImage).setMimeType("image/webp"));
+  }
+  if (m.mrImage) {
+    cloth
+      .setMetallicRoughnessTexture(doc.createTexture("mr").setImage(m.mrImage).setMimeType("image/webp"))
+      .setRoughnessFactor(1)
+      .setMetallicFactor(1);
+  }
   const acc = (type, array, normalized = false) => doc.createAccessor().setType(type).setArray(array).setNormalized(normalized).setBuffer(buffer);
   const nodes = bones.map((b) => doc.createNode(b.name).setTranslation(b.at).setRotation(b.turn));
   bones.forEach((b, i) => (b.parent < 0 ? scene.addChild(nodes[i]) : nodes[b.parent].addChild(nodes[i])));

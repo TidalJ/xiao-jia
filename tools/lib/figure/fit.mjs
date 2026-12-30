@@ -126,8 +126,10 @@ function regions(m, marks) {
   share.head = Float32Array.from(head);
   for (const a of marks.arms) {
     const t = (p) => dot(sub(p, a.shoulder), a.dir),
-      tip = ids.filter((i) => m.pos[i * 3] * a.side > 0.1 && !head[i]).reduce((b, i) => (t(at(m, i)) > t(at(m, b)) && near(at(m, i), a) ? i : b));
-    const core = reach(m, tip, (...p) => t(p) < a.pit + 0.005),
+      tip = ids
+        .filter((i) => m.pos[i * 3] * a.side > 0.1 && !head[i] && near(at(m, i), a))
+        .reduce((b, i) => (t(at(m, i)) > t(at(m, b)) ? i : b));
+    const core = reach(m, tip, (...p) => t(p) < a.pit + 0.005 || p[1] < marks.hip - 0.04),
       w = Float32Array.from(core);
     const free = ids.filter((i) => {
       const p = at(m, i);

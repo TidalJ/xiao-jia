@@ -4,7 +4,7 @@ const GAP = 3,
   KINDS = 7;
 const luma = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
 
-/** new places for all scraps: changes m.uv and returns the new picture as raw colours, `size` pixels wide */
+/** new places for all scraps: changes m.uv and returns repacked baseColor + optional normal/MR raw RGB buffers */
 export function sortTexture(m, size) {
   const from = m.pixels,
     list = scraps(m, from);
@@ -17,6 +17,19 @@ export function sortTexture(m, size) {
   spots.forEach((s) => ground(s, rgb, size));
   spots.forEach((s) => paint(m, from, s, rgb, full, size));
   grow(rgb, full, size);
+
+  const repack = (src, fillRgb, isNormal) => {
+    if (!src) return null;
+    const out = new Uint8Array(size * size * 3),
+      mask = new Uint8Array(size * size);
+    for (let i = 0; i < size * size; i++) out.set(fillRgb, i * 3);
+    spots.forEach((s) => paint(m, src, s, out, mask, size, isNormal));
+    grow(out, mask, size);
+    return out;
+  };
+  m.repackedNormal = repack(m.normalPixels, [128, 128, 255], true);
+  m.repackedMr = repack(m.mrPixels, [0, 204, 0], false);
+
   for (const s of spots)
     for (const v of s.points) {
       const [x, y] = s.to(m.uv[v * 2] * from.size, m.uv[v * 2 + 1] * from.size);
@@ -138,7 +151,7 @@ function shelves(list, scale, size) {
   return y > size ? null : items;
 }
 /** copies a scrap to its new place, only where triangles lie */
-function paint(m, from, s, rgb, full, size) {
+function paint(m, from, s, rgb, full, size, isNormal = false) {
   for (const t of s.tris) {
     const p = t.map((v) => s.to(m.uv[v * 2] * from.size, m.uv[v * 2 + 1] * from.size)),
       area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]) || 1e-9,
@@ -155,7 +168,13 @@ function paint(m, from, s, rgb, full, size) {
         const o = y * size + x,
           q = mix(from, ...s.back(X, Y), 0.5 / s.k);
         full[o] = 1;
-        for (let k = 0; k < 3; k++) rgb[o * 3 + k] = q[k];
+        if (isNormal && s.turned) {
+          rgb[o * 3] = q[1];
+          rgb[o * 3 + 1] = q[0];
+          rgb[o * 3 + 2] = q[2];
+        } else {
+          for (let k = 0; k < 3; k++) rgb[o * 3 + k] = q[k];
+        }
       }
   }
 }
