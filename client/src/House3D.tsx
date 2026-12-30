@@ -10,6 +10,8 @@ import { Clearing, cuts, melts, roomRects, stays, type Block, type ClearView, ty
 import {
   fitBox, FOLLOW_DIST, FOLLOW_FOV, FOLLOW_PITCH_DEG, HouseCameraController, type CameraFocus, type CameraFraming, type CameraReadout, type FollowAnchor,
 } from "./camera";
+import { disposeTree } from "./engine/dispose";
+import { TapJuice } from "./engine/juice";
 import { furnishSteps, type HomeBuild, type HomeItem } from "./furnish";
 import { attachGestures } from "./gestures";
 import { createHomeState, type HomeState, type HomeStateInput } from "./homeState";
@@ -118,6 +120,8 @@ export interface House3DProps {
   /** A piece without a button of its own was tapped; the person may walk over to it. */
   onItemTap?: (itemId: string, label: string) => void;
   night: boolean;
+  golden?: number;
+  rain?: boolean;
   vacuum: VacuumState;
   onVacuumClick: () => void;
   onSaleClick: (item: string) => void;
@@ -930,9 +934,11 @@ function openHomeView(
     if ((t.kind === "door" || t.kind === "window") && actors) actors.tapAgain(t.id);
     listener()?.(t, { x: px, y: py });
   };
+  const juice = new TapJuice();
   const useItem = (id: string): void => {
     const item = home?.items[id];
     if (!item) return;
+    juice.pulse(item.piece);
     const tell = listener();
     if (tell) {
       const t = taps.item(id);
@@ -1147,6 +1153,7 @@ function openHomeView(
       }
     }
     clearTheView(dt, still);
+    juice.update(dt);
     updateRing(dt);
     placeNames(dt);
     updateNear(dt);
@@ -1560,6 +1567,8 @@ function openHomeView(
 
   /* ---- go ---- */
   stage.setNight(props().night, true);
+  stage.setGolden(props().golden ?? 0, true);
+  stage.setRain(Boolean(props().rain));
   limitZoom();
   if (props().focus !== "follow") applyFocus(props().focus, true);
   markStage("skeleton-built");
@@ -1589,6 +1598,8 @@ function openHomeView(
         actors?.setScene(p.scene);
       }
       if (p.night !== was.night) stage.setNight(p.night);
+      if (p.golden !== was.golden) stage.setGolden(p.golden ?? 0);
+      if (p.rain !== was.rain) stage.setRain(Boolean(p.rain));
       if (p.vacuum !== was.vacuum) robot?.set(p.vacuum);
       if (p.outfits !== was.outfits || p.fitness !== was.fitness || p.looks !== was.looks) wear();
       if ((p.bottomInset ?? 0) !== inset) {
@@ -1619,8 +1630,10 @@ function openHomeView(
       seen.disconnect();
       document.removeEventListener("visibilitychange", run);
       offPause();
+      juice.clear();
       actors?.dispose();
       labels.dispose();
+      disposeTree(world3);
       delete (window as unknown as { __HOME_CAMERA__?: unknown }).__HOME_CAMERA__;
       delete (window as unknown as { __HOME_DEBUG__?: unknown }).__HOME_DEBUG__;
       delete document.documentElement.dataset.camera;

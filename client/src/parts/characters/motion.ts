@@ -556,7 +556,7 @@ export class Motion implements Doer {
     this.w += ((walk ? 1 : 0) - this.w) * min(1, dt * (walk ? 9 : 7)); const w = this.w, v = max(this.v, 0.2);
     const step = 0.17 + 0.2 * v, T = (2 * step) / v, jog = sm(1.45, 2.3, v), duty = mix(0.62, 0.42, jog), rel = this.relS += (clamp(wrap(heading - this.yaw), -0.7, 0.7) * (walk ? 1 : 0) - this.relS) * min(1, dt * 9);
     if (walk && !this.wasWalking) this.phase = this.feet[0]!.z * cos(this.yaw) + this.feet[0]!.x * sin(this.yaw) < this.feet[1]!.z * cos(this.yaw) + this.feet[1]!.x * sin(this.yaw) ? 0.5 + 0.36 * duty : 0.36 * duty;
-    if (walk) this.phase = (this.phase + dt / T) % 1;
+    if (walk) this.phase = (this.phase + (max(speed, 0.12) * dt) / (2 * step)) % 1;
     const c = cos(2 * PI * this.phase), mid = cos(2 * PI * (this.phase - 0.3)), bob = cos(4 * PI * (this.phase - mix(0.05, 0.2, jog)));
     this.roll += (clamp(this.yawRate * min(v, 2) * 0.045, -0.16, 0.16) * w - this.roll) * min(1, dt * 7);
     if (w > 0.002) {
@@ -875,7 +875,7 @@ export class Motion implements Doer {
       const ho = this.ho[i]!; e0.set(0, 0, 0); if (q < 0.225 && hy > -0.2) { const m = 0.225 / (q || 1); e0.set(hx * m, hy * m + (d.head - d.chest), hz * m).sub(W); }
       ho.lerp(e0, this.fresh ? 1 : 1 - exp(-dt * 17)); if (ho.lengthSq() > 1e-8) { W.add(ho); dir.subVectors(W, S); D = dir.length() || 1e-6; dir.multiplyScalar(1 / D); }
     }
-    const full = L1 + L2, st = clamp(D / (full * 0.985), 1, 1.07), l1 = L1 * st, l2 = L2 * st; this.gap[i] = max(0, D - (l1 + l2)); D = clamp(D, abs(l1 - l2) + 0.05, (l1 + l2) * 0.9995);
+    const full = L1 + L2, st = clamp(D / (full * 0.985), 1, 1.025), l1 = L1 * st, l2 = L2 * st; this.gap[i] = max(0, D - (l1 + l2)); D = clamp(D, abs(l1 - l2) + 0.05, (l1 + l2) * 0.9995);
     const a = (l1 * l1 - l2 * l2 + D * D) / (2 * D), r = sqrt(max(0, l1 * l1 - a * a)), p = a4.set(H[h + H_E]!, H[h + H_E + 1]!, H[h + H_E + 2]!); p.addScaledVector(dir, -p.dot(dir)); if (p.lengthSq() < 1e-8) p.set(sd * 0.5, -0.3, -1).addScaledVector(dir, 0); p.normalize(); this.elbow(i, S, dir, a, r, W, p, dt);
     { // the elbow swings round, it never flips over
       const q = this.pole[i]!; if (!this.fresh) { e0.copy(q).addScaledVector(dir, -q.dot(dir)); if (e0.lengthSq() > 1e-4) { e0.normalize(); const an = atan2(e1.crossVectors(e0, p).dot(dir), clamp(e0.dot(p), -1, 1)), go = clamp(an * min(1, dt * 18), -dt * 9, dt * 9); e2.crossVectors(dir, e0); p.copy(e0).multiplyScalar(cos(go)).addScaledVector(e2, sin(go)).normalize(); } } q.copy(p);
@@ -932,7 +932,7 @@ export class Motion implements Doer {
     const s = i ? "R" : "L", B = this.rig.bones, d = this.rig.dims, P = this.P, f = i ? FR : FL, L1 = d.hip - d.knee, L2 = d.knee - d.ankle, leg = B[`leg${s}`], shin = B[`shin${s}`], ft = B[`foot${s}`];
     const S = a1.copy(leg.position).applyQuaternion(this.hipsQ).add(this.hipsPos), dir = a3.subVectors(this.fp[i]!, S); let D = dir.length() || 1e-6; dir.multiplyScalar(1 / D);
     // seated legs are a little longer than standing ones, so that feet meet the floor from a normal chair
-    const given = P[ST]!, l1 = L1 * (1 + given * 0.3), l2b = L2 * (1 + given), need = D / ((l1 + l2b) * 0.99), st = clamp(need, 1, 1.08), k1 = l1 * st, k2 = l2b * st; D = clamp(D, abs(k1 - k2) + 0.07, (k1 + k2) * 0.9995);
+    const given = P[ST]!, l1 = L1 * (1 + given * 0.3), l2b = L2 * (1 + given), need = D / ((l1 + l2b) * 0.99), st = clamp(need, 1, 1.025), k1 = l1 * st, k2 = l2b * st; D = clamp(D, abs(k1 - k2) + 0.07, (k1 + k2) * 0.9995);
     const a = (k1 * k1 - k2 * k2 + D * D) / (2 * D), r = sqrt(max(0, k1 * k1 - a * a)), p = a4.set(P[f + F_K]!, P[f + F_K + 1]!, P[f + F_K + 2]!); p.addScaledVector(dir, -p.dot(dir)); if (p.lengthSq() < 1e-8) p.set(0, 0, 1); p.normalize();
     this.hipP[i]!.copy(S); this.kneeP[i]!.copy(S).addScaledVector(dir, a).addScaledVector(p, r); const u = a5.copy(dir).multiplyScalar(a).addScaledVector(p, r).normalize(), z = a6.copy(p); z.addScaledVector(u, -z.dot(u)).normalize(); const y = u.multiplyScalar(-1);
     basis(b1, a2.crossVectors(y, z), y, z); leg.quaternion.copy(b2.copy(this.hipsQ).invert()).multiply(b1); const bend = PI - acos(clamp((k1 * k1 + k2 * k2 - D * D) / (2 * k1 * k2), -1, 1));

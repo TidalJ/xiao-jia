@@ -106,7 +106,7 @@ body {
 }
 /* 16px below the top: the host's own header covers the first few pixels. */
 .home-top { top: calc(env(safe-area-inset-top, 0px) + 16px); }
-.home-notice { top: calc(env(safe-area-inset-top, 0px) + 72px); }
+.home-notice, .home-libie { top: calc(env(safe-area-inset-top, 0px) + 72px); }
 .home-bottom { bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); }
 .home-version { top: calc(env(safe-area-inset-top, 0px) + 69px); left: 26px; text-shadow: 0 0 4px rgb(255 253 248 / 0.9); }
 

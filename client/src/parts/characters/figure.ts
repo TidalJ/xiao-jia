@@ -115,10 +115,10 @@ async function read(file: string): Promise<Figure> {
     skin,
   };
 }
-/** Pictures of the generator are darker than our own colours: the face gets as light as the drawn faces, all the rest with it. */
+/** Pictures of the generator are slightly darker than our palette: lift gently without clipping highlights. */
 function brighten(m: THREE.MeshStandardMaterial, marks: Marks): void {
   const light = (c: THREE.Color) => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
-  m.color.setScalar(Math.min(1.5, Math.max(1, light(new THREE.Color(SKIN)) / light(painted(marks.skin)))));
+  m.color.setScalar(Math.min(1.18, Math.max(1, light(new THREE.Color(SKIN)) / light(painted(marks.skin)))));
 }
 /** a colour of the picture; with the figure: as it looks on her */
 export function painted([r, g, b]: RGB, f?: Figure): THREE.Color {

@@ -28,6 +28,11 @@ import {
 import { PLACE_ICON } from "./buttonIcons";
 import { useOnce, useSince } from "./app/useOnce";
 import { useOnceFlow } from "./app/useOnceFlow";
+import { useAmbientSync } from "./app/useAmbientSync";
+import { useForegroundSync } from "./app/useForegroundSync";
+import { useWeather } from "./app/useWeather";
+import { appendJournal, moodFromClock } from "./app/lifeJournal";
+import { WeatherAndJournal } from "./app/WeatherAndJournal";
 import { CARE, DEEDS, WISHES, faceOf, isStep, isVisit, itemOf, usesAfter, usesOf, type DeedId, type Moment, type Tint, type Use, type Visit } from "./interact";
 import { CallButtons, NpcPanel, type OpenChat, type PhoneEvent } from "./WeChat";
 import { TV_EPISODE_SECONDS, tvEpisode } from "./tv";
@@ -449,7 +454,10 @@ export function App() {
         throw error;
       }
     },
-    refetchInterval: INSPECT_MODE ? false : 60_000,
+    refetchInterval: useForegroundSync(
+      () => { void queryClient.invalidateQueries({ queryKey: ["home-state"] }); },
+      INSPECT_MODE,
+    ),
     retry: INSPECT_MODE ? false : 3, // capture: a failed read must settle, not retry-storm
   });
   type HomeState = NonNullable<typeof state.data>;
@@ -1014,7 +1022,9 @@ export function App() {
   const workday = saved === "auto" && resolved === "work";
   workHours.current = workday;
   const night = clock.hour >= 19 || clock.hour < 7;
+  const weather = useWeather(clock.hour, clock.time);
   const out = doing?.kind === "outing" && !(doing.place === "market" && doing.step === MARKET_HOME);
+  useAmbientSync(doing?.kind === "outing" ? doing.place : null, night, false, weather.rain);
   /* Every act is done once and is over then (once.ts). */
   const once = useOnce({
     resolved, saved, part: routine.label, doing, out, moment: moment !== null, chosenAt: touchedByClothes ? 0 : serverTouched,
@@ -3066,6 +3076,13 @@ export function App() {
       setPhotoFlash(true);
       window.setTimeout(() => setPhotoFlash(false), 280);
       savePhoto(controlWho, spot.kind, spot.label, spot.place);
+      appendJournal({
+        place: spot.place,
+        label: spot.label,
+        caption: `${NAME[controlWho]}在${spot.place}拍下${spot.label}`,
+        mood: moodFromClock(clock.hour, clock.time, weather.rain),
+        who: NAME[controlWho],
+      });
       say(`咔嚓！拍照打卡完成，照片已存入${NAME[controlWho]}手機相冊：${spot.place} · ${spot.label}`);
     }, 1500);
   };
@@ -5483,6 +5500,7 @@ export function App() {
               {souvenirs.items.length > 0 ? ` · 紀念品收藏 ${souvenirs.items.length} 件` : ""}
               {` · 後花園 ${gardenState.plots.filter((p) => p.crop).length}/6 畦種著，籃子 ${basket.items.length} 件，雞 ${chickens.count} 隻`}
             </p>
+            <WeatherAndJournal rain={weather.rain} golden={weather.golden} onToggleRain={weather.toggleRain} />
           </div>
         </>
       ),
@@ -6657,6 +6675,8 @@ export function App() {
           onPersonTap={(who) => tapped({ kind: "person", who })}
           onRoomChange={(room) => setSceneRoom({ who: controlWho, room })}
           night={night}
+          golden={weather.golden}
+          rain={weather.rain}
           vacuum={vacuum}
           onVacuumClick={() => tapped({ kind: "vacuum" })}
           onSaleClick={(item) => piece("sale-", item, `待售：${item}`)}

@@ -12,10 +12,12 @@ export async function readFigure(file, { triangles = 60000 } = {}) {
   const root = doc.getRoot(),
     count = (p) => p.getIndices().getCount() / 3;
   const all = () => root.listMeshes().flatMap((q) => q.listPrimitives());
-  for (const q of root.listMaterials()) q.setNormalTexture(null).setMetallicRoughnessTexture(null).setOcclusionTexture(null); // colour is enough on a phone
   await doc.transform(dequantize(), weld());
   const before = all().reduce((n, p) => n + count(p), 0);
-  await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, triangles / before), error: 0.05 }), prune());
+  await doc.transform(
+    simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, triangles / before), error: 0.012, lockBorder: true }),
+    prune(),
+  );
   const picture = all()[0]?.getMaterial()?.getBaseColorTexture();
   if (all().length !== 1 || !picture) throw new Error(`the model must be one mesh with one colour texture, it has ${all().length} meshes`);
   const m = arrays(

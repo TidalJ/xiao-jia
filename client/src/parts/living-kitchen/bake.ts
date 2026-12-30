@@ -9,11 +9,23 @@ export function bakedMaterial(): THREE.MeshStandardMaterial {
   if (M) return M;
   M = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, name: "baked" });
   M.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 rm; varying vec2 vRM;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvRM = rm;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vRM;")
-      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = roughness * vRM.x;").replace("#include <metalnessmap_fragment>", "float metalnessFactor = metalness * vRM.y;");
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec2 rm; varying vec2 vRM; varying float vWorldY;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRM = rm; vWorldY = (modelMatrix * vec4(transformed, 1.0)).y;");
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vRM; varying float vWorldY;")
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = roughness * vRM.x;")
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = metalness * vRM.y;")
+      .replace(
+        "#include <dithering_fragment>",
+        `float floorAo = mix(0.86, 1.0, smoothstep(0.0, 0.24, vWorldY));
+        float sheen = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
+        float cloth = smoothstep(0.68, 0.92, vRM.x) * (1.0 - vRM.y);
+        gl_FragColor.rgb = gl_FragColor.rgb * floorAo + vec3(0.055, 0.05, 0.045) * sheen * cloth;
+        #include <dithering_fragment>`,
+      );
   };
-  M.customProgramCacheKey = () => "baked-rm";
+  M.customProgramCacheKey = () => "baked-rm-v2";
   return M;
 }
 const PLAIN = /^(\w+\|(matte|satin|gloss|metal|fabric)|food-\w+)$/; // shared materials that nobody changes at run time
