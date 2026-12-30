@@ -556,7 +556,7 @@ export class Motion implements Doer {
     this.w += ((walk ? 1 : 0) - this.w) * min(1, dt * (walk ? 9 : 7)); const w = this.w, v = max(this.v, 0.2);
     const step = 0.17 + 0.2 * v, T = (2 * step) / v, jog = sm(1.45, 2.3, v), duty = mix(0.62, 0.42, jog), rel = this.relS += (clamp(wrap(heading - this.yaw), -0.7, 0.7) * (walk ? 1 : 0) - this.relS) * min(1, dt * 9);
     if (walk && !this.wasWalking) this.phase = this.feet[0]!.z * cos(this.yaw) + this.feet[0]!.x * sin(this.yaw) < this.feet[1]!.z * cos(this.yaw) + this.feet[1]!.x * sin(this.yaw) ? 0.5 + 0.36 * duty : 0.36 * duty;
-    if (walk) this.phase = (this.phase + dt / T) % 1;
+    if (walk) this.phase = (this.phase + (max(speed, 0.12) * dt) / (2 * step)) % 1;
     const c = cos(2 * PI * this.phase), mid = cos(2 * PI * (this.phase - 0.3)), bob = cos(4 * PI * (this.phase - mix(0.05, 0.2, jog)));
     this.roll += (clamp(this.yawRate * min(v, 2) * 0.045, -0.16, 0.16) * w - this.roll) * min(1, dt * 7);
     if (w > 0.002) {

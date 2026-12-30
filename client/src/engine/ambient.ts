@@ -3,7 +3,7 @@
 /* ocean surf, and night atmosphere with smooth crossfade.             */
 /* ------------------------------------------------------------------ */
 
-export type AmbientKind = "home" | "park" | "beach" | "town" | "night" | "off";
+export type AmbientKind = "home" | "park" | "beach" | "town" | "night" | "rain" | "off";
 
 interface Profile {
   freq: number;
@@ -19,6 +19,7 @@ const PROFILES: Record<Exclude<AmbientKind, "off">, Profile> = {
   beach: { freq: 440, q: 0.45, gain: 0.032, lfoHz: 0.11, lfoDepth: 0.018 },
   town: { freq: 520, q: 0.6, gain: 0.018, lfoHz: 0.12, lfoDepth: 0.006 },
   night: { freq: 260, q: 0.65, gain: 0.014, lfoHz: 0.09, lfoDepth: 0.004 },
+  rain: { freq: 1150, q: 0.42, gain: 0.036, lfoHz: 0.14, lfoDepth: 0.008 },
 };
 
 function createPinkBuffer(ctx: AudioContext): AudioBuffer {

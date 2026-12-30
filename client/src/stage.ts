@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { createPostFx } from "./engine/postfx";
 import { createSkyDome } from "./engine/sky";
+import { createRainSystem } from "./engine/weather";
 import { contactShadows, setMaxAnisotropy } from "./surfaces";
 
 /* ------------------------------------------------------------------ */
@@ -18,6 +19,10 @@ export interface Stage {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   setNight(night: boolean, snap?: boolean): void;
+  /** Warm late-afternoon golden hour factor (0..1). */
+  setGolden(k: number, snap?: boolean): void;
+  /** Cozy rain weather toggle. */
+  setRain(on: boolean): void;
   /** At home the lamps light the evening, so the rest is darker; the places outside have only this light. */
   setLamps(on: boolean): void;
   /** Both asleep: lights out, only moonlight — much darker than lamplit evening. */
@@ -45,6 +50,9 @@ interface Mood {
 }
 const DAY: Mood = {
   sky: "#e3ecdc", hemi: ["#fffaf2", "#e4d6c2", 0.84], key: ["#fff0da", 2.34], fill: ["#e5edfe", 0.66], env: 0.44, exposure: 1.02,
+};
+const GOLDEN: Mood = {
+  sky: "#f3cfb2", hemi: ["#ffebd2", "#cfa180", 0.86], key: ["#ffb56b", 2.48], fill: ["#c8b9eb", 0.58], env: 0.4, exposure: 1.04,
 };
 const NIGHT: Mood = {
   sky: "#2c3b57", hemi: ["#b9bfe0", "#c4a47c", 1], key: ["#ffd8a2", 1.32], fill: ["#a3b2e6", 0.62], env: 0.22, exposure: 1.02,
@@ -102,7 +110,8 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
   const fog = new THREE.Fog(sky, 60, 200);
   scene.fog = fog;
   const skyDome = createSkyDome(sky, SKY.night);
-  scene.add(skyDome.mesh);
+  const rain = createRainSystem();
+  scene.add(skyDome.mesh, rain.mesh);
   let env: THREE.WebGLRenderTarget | null = null;
   const reflect = () => {
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -128,30 +137,40 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
   const camera = new THREE.PerspectiveCamera(35, 1, 0.25, 260);
   const postfx = inspect ? null : createPostFx(renderer, scene, camera, 1, 1);
 
-  /* ---- day and night ---- */
-  const moods = [DAY, NIGHT, LAMPLIT, ASLEEP].map((m) => ({
+  /* ---- day, golden hour, rain and night ---- */
+  const moods = [DAY, GOLDEN, NIGHT, LAMPLIT, ASLEEP].map((m) => ({
     sky: new THREE.Color(m.sky), hs: new THREE.Color(m.hemi[0]), hg: new THREE.Color(m.hemi[1]), hi: m.hemi[2],
     kc: new THREE.Color(m.key[0]), ki: m.key[1], fc: new THREE.Color(m.fill[0]), fi: m.fill[1], env: m.env, ex: m.exposure,
   }));
-  const [day, outside, indoors, asleepMood] = moods as [(typeof moods)[0], (typeof moods)[0], (typeof moods)[0], (typeof moods)[0]];
+  const [day, gold, outside, indoors, asleepMood] = moods as [
+    (typeof moods)[0], (typeof moods)[0], (typeof moods)[0], (typeof moods)[0], (typeof moods)[0],
+  ];
   let dark = indoors;
   const mix = THREE.MathUtils.lerp;
   let nightK = 0;
   let nightTo = 0;
+  let goldenK = 0;
+  let goldenTo = 0;
+  let rainK = 0;
+  let rainTo = 0;
+  const tmpDay = new THREE.Color();
   const mood = (k: number) => {
-    sky.lerpColors(day.sky, dark.sky, k);
+    const g = goldenK * (1 - rainK * 0.7);
+    tmpDay.lerpColors(day.sky, gold.sky, g);
+    sky.lerpColors(tmpDay, dark.sky, k);
     fog.color.copy(sky);
-    hemi.color.lerpColors(day.hs, dark.hs, k);
-    hemi.groundColor.lerpColors(day.hg, dark.hg, k);
-    hemi.intensity = mix(day.hi, dark.hi, k);
-    key.color.lerpColors(day.kc, dark.kc, k);
-    key.intensity = mix(day.ki, dark.ki, k);
-    fill.color.lerpColors(day.fc, dark.fc, k);
-    fill.intensity = mix(day.fi, dark.fi, k);
-    scene.environmentIntensity = mix(day.env, dark.env, k);
-    renderer.toneMappingExposure = mix(day.ex, dark.ex, k);
+    hemi.color.copy(tmpDay.lerpColors(day.hs, gold.hs, g)).lerp(dark.hs, k);
+    hemi.groundColor.copy(tmpDay.lerpColors(day.hg, gold.hg, g)).lerp(dark.hg, k);
+    hemi.intensity = mix(mix(day.hi, gold.hi, g), dark.hi, k) * (1 - rainK * 0.12);
+    key.color.copy(tmpDay.lerpColors(day.kc, gold.kc, g)).lerp(dark.kc, k);
+    key.intensity = mix(mix(day.ki, gold.ki, g), dark.ki, k) * (1 - rainK * 0.25);
+    fill.color.copy(tmpDay.lerpColors(day.fc, gold.fc, g)).lerp(dark.fc, k);
+    fill.intensity = mix(mix(day.fi, gold.fi, g), dark.fi, k);
+    scene.environmentIntensity = mix(mix(day.env, gold.env, g), dark.env, k);
+    renderer.toneMappingExposure = mix(mix(day.ex, gold.ex, g), dark.ex, k);
     SKY.night.value = k;
     sky.getRGB(SKY.colour.value as unknown as THREE.RGB, THREE.SRGBColorSpace);
+    skyDome.setGolden(g);
     postfx?.setNight(k);
   };
   mood(0);
@@ -288,6 +307,20 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
       nightTo = night ? 1 : 0;
       if (snap || inspect) mood((nightK = nightTo));
     },
+    setGolden(k, snap = false) {
+      goldenTo = THREE.MathUtils.clamp(k, 0, 1);
+      if (snap || inspect) {
+        goldenK = goldenTo;
+        mood(nightK * nightK * (3 - 2 * nightK));
+      }
+    },
+    setRain(on) {
+      rainTo = on ? 1 : 0;
+      if (inspect) {
+        rainK = rainTo;
+        mood(nightK * nightK * (3 - 2 * nightK));
+      }
+    },
     resize(w, h) {
       if (w < 1 || h < 1) return;
       width = w;
@@ -295,12 +328,25 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
       applySize();
     },
     update(dt, t, target, distance) {
+      let dirty = false;
       if (nightK !== nightTo) {
         const step = dt / 0.9;
         nightK = nightTo > nightK ? Math.min(nightTo, nightK + step) : Math.max(nightTo, nightK - step);
-        mood(nightK * nightK * (3 - 2 * nightK));
+        dirty = true;
       }
+      if (goldenK !== goldenTo) {
+        const step = dt / 1.4;
+        goldenK = goldenTo > goldenK ? Math.min(goldenTo, goldenK + step) : Math.max(goldenTo, goldenK - step);
+        dirty = true;
+      }
+      if (rainK !== rainTo) {
+        const step = dt / 1.2;
+        rainK = rainTo > rainK ? Math.min(rainTo, rainK + step) : Math.max(rainTo, rainK - step);
+        dirty = true;
+      }
+      if (dirty) mood(nightK * nightK * (3 - 2 * nightK));
       skyDome.update(t, target);
+      rain.update(t, target, rainK);
       fog.near = distance * 1.3 + 28;
       fog.far = distance * 1.6 + 95;
       if (!inspect) {
@@ -326,6 +372,7 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
     dispose() {
       postfx?.dispose();
       skyDome.dispose();
+      rain.dispose();
       key.shadow.map?.dispose();
       el.removeEventListener("webglcontextrestored", reflect);
       env?.dispose();

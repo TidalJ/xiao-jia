@@ -16,6 +16,7 @@ const SKY_VERT = `
 const SKY_FRAG = `
   uniform vec3 uSkyColor;
   uniform float uNight;
+  uniform float uGolden;
   uniform float uTime;
   varying vec3 vDir;
 
@@ -29,6 +30,12 @@ const SKY_FRAG = `
     vec3 dayHorizon = mix(uSkyColor, vec3(0.99, 0.96, 0.89), 0.42);
     vec3 dayZenith = mix(uSkyColor, vec3(0.68, 0.82, 0.94), 0.55);
     vec3 dayCol = mix(dayHorizon, dayZenith, pow(h, 0.55));
+
+    // Golden hour: warm apricot-peach horizon into lavender-rose zenith
+    vec3 goldHorizon = vec3(1.0, 0.77, 0.56);
+    vec3 goldZenith = vec3(0.56, 0.58, 0.78);
+    vec3 goldCol = mix(goldHorizon, goldZenith, pow(h, 0.58));
+    dayCol = mix(dayCol, goldCol, uGolden);
 
     // Night: soft moonlit horizon fading into deep cozy indigo zenith
     vec3 nightHorizon = mix(uSkyColor, vec3(0.24, 0.30, 0.46), 0.45);
@@ -54,6 +61,7 @@ const SKY_FRAG = `
 
 export interface SkyDome {
   mesh: THREE.Mesh;
+  setGolden(k: number): void;
   update(time: number, target: THREE.Vector3): void;
   dispose(): void;
 }
@@ -66,6 +74,7 @@ export function createSkyDome(
   const uniforms = {
     uSkyColor: { value: skyColor },
     uNight: nightUniform,
+    uGolden: { value: 0 },
     uTime: { value: 0 },
   };
   const mat = new THREE.ShaderMaterial({
@@ -84,6 +93,9 @@ export function createSkyDome(
 
   return {
     mesh,
+    setGolden(k) {
+      uniforms.uGolden.value = THREE.MathUtils.clamp(k, 0, 1);
+    },
     update(time, target) {
       uniforms.uTime.value = time;
       mesh.position.set(target.x, 0, target.z);
