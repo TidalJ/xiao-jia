@@ -5,17 +5,16 @@ import { markStage } from "./perf";
 import { setFailureNoticeText, useSpaceViewer } from "@hatch/space-sdk/client";
 import {
   House3D, INSPECT_MODE, OUTFITS, TV_CHANNELS, weightOf,
-  type DrinkKind, type Focus3D, type HomeViewControls, type OutfitId, type PcMode, type VacuumRoom, type VacuumState,
+  type DrinkKind, type Focus3D, type HomeViewControls, type OutfitId, type PcMode, type VacuumState,
 } from "./House3D";
 import { isAnimationPaused } from "./capture";
-import { HOME_ROOMS, ROOM_LABEL, roomAt, roomBox, toOldPlan, type Point, type RoomId } from "./plan";
+import { HOME_ROOMS, ROOM_LABEL, roomAt, roomBox, type Point, type RoomId } from "./plan";
 import {
   COOK_STEPS, CUP_MARKS, CUP_PARTS, DISHES, GROOM_STEPS, GYM_STEPS, MARKET_HOME, MARKET_STEPS, NAME, OUTINGS, SHOWER_LABEL, SOLO,
   TOILET_STEPS, activityOf, other, roomOfSpot, sceneFor,
   type ActivityId, type CupPart, type Dish, type Doing, type FitnessMode, type Resolved, type Situation, type SoloId,
 } from "./scenes";
 import { LASTS } from "./once";
-import type { DrinkVariant, PersonAction } from "./parts/characters/types";
 import { PLACE_ACTS } from "./placeActs";
 import { expectPlaces } from "./places";
 import { parkingOf } from "./town/plan";
@@ -23,7 +22,7 @@ import type { ActorScene, CatCare, PlaceId, Scene3D, ShowerStage, SpotId, TapTar
 import {
   APP_LABEL, Beside, BottomBar, ChoiceBubble, Icon, ListRow, MOOD_LABEL, MainButton, MeterRow, NoticeLine, PhonePage, Pick, Picks, Progress,
   Grid, Meter, ScreenCanvas, Section, Segments, SettingRow, Sheet, Tabs, Tile, TopBar, VersionBadge,
-  type AnyIcon, type MoodId, type NowDoing, type PhoneApp, type ScreenPoint,
+  type MoodId, type NowDoing, type PhoneApp, type ScreenPoint,
 } from "./HomeUI";
 import { PLACE_ICON } from "./buttonIcons";
 import { useOnce, useSince } from "./app/useOnce";
@@ -36,10 +35,18 @@ import { WeatherAndJournal } from "./app/WeatherAndJournal";
 import { TownMapView } from "./app/TownMapView";
 import { FridgeNotes } from "./app/FridgeNotes";
 import { CozyMiniGame } from "./app/CozyMiniGame";
+import { HomeThemePicker } from "./app/HomeThemePicker";
+import { MilestonesSection } from "./app/MilestonesSection";
+import { loadThemeId, saveThemeId, type HomeThemeId } from "./engine/homeThemes";
 import {
   DAY_OUTFITS, SLEEP_GRACE_MS, WEEK, autoOutfitFor, choiceEnds, isOfficeDay, localNow, msSince17, outfitSlotKey, outfitSlotKeyAt, routineFor,
 } from "./app/homeClock";
-import { CARE, DEEDS, WISHES, faceOf, isStep, isVisit, itemOf, usesAfter, usesOf, type DeedId, type Moment, type Tint, type Use, type Visit } from "./interact";
+import {
+  CAT_DOER, CLINIC_BREAK, COOK_SECONDS, COUPLE, CUP, DISH_ICON, DOCK, DOING_PANEL, LAUNDRY_LOAD, LIBIE_CARE, LIGHT, MARKET_FIRST,
+  NOTICE_ACT, OUTFIT_ICON, PLACE_TINT, SALE_ITEMS, SHORT, VACUUM_MODE_LABEL, VACUUM_ROOMS, pickLine, placeOf, sameTarget, toVacuum,
+  vacuumRoomLabel, type CoupleId, type NoticeAct, type PanelId,
+} from "./app/homeConstants";
+import { CARE, DEEDS, WISHES, faceOf, isStep, isVisit, itemOf, usesAfter, usesOf, type DeedId, type Moment, type Use, type Visit } from "./interact";
 import { CallButtons, NpcPanel, type OpenChat, type PhoneEvent } from "./WeChat";
 import { TV_EPISODE_SECONDS, tvEpisode } from "./tv";
 import {
@@ -112,128 +119,16 @@ setFailureNoticeText(
 
 /* ---------------- what the home knows ---------------- */
 
-const LIBIE_CARE: { id: CatCare; label: string; does: { hunger?: number; mood?: number; coat?: number; litter?: number }; say: string }[] = [
-  { id: "feed", label: "餵食", does: { hunger: 45, mood: 6 }, say: "倒貓糧，libie 低頭大口吃" },
-  { id: "pet", label: "擼貓", does: { mood: 22 }, say: "擼 libie，牠翻肚皮呼嚕呼嚕" },
-  { id: "wand", label: "逗貓棒", does: { mood: 26, hunger: -6 }, say: "逗貓棒揮起來，libie 撲跳追羽毛" },
-  { id: "brush", label: "梳長毛", does: { coat: 45, mood: 10 }, say: "慢慢梳長毛，金漸層蓬鬆發亮" },
-  { id: "scoop", label: "鏟貓砂", does: { litter: 100, mood: 4 }, say: "鏟乾淨貓砂盆，換上新砂" },
-  { id: "come", label: "叫過來", does: { mood: 14 }, say: "叫 libie，牠小跑過來蹭蹭" },
-  { id: "tunnel", label: "鑽隧道", does: { mood: 20, hunger: -4 }, say: "libie 整隻鑽進隧道，一會兒探頭" },
-  { id: "scratch", label: "抓柱子", does: { mood: 16, coat: 4 }, say: "libie 伸長身子抓貓抓柱" },
-  { id: "knead", label: "踩奶", does: { mood: 24 }, say: "libie 趴下來踩奶，呼嚕呼嚕好開心" },
-];
-/* The Sony TV and LG monitor have sold; only the chair remains, no price shown. */
-const SALE_ITEMS = ["Sihoo M57 椅子"];
-
-const VACUUM_ROOMS: { id: VacuumRoom; room: RoomId; icon: AnyIcon }[] = [
-  { id: "master", room: "master", icon: "bedroom" },
-  { id: "living", room: "livingRoom", icon: "living" },
-  { id: "kitchen", room: "kitchen", icon: "kitchen" },
-  { id: "leisure", room: "leisure", icon: "leisure" },
-  { id: "guest", room: "guest", icon: "guest" },
-  { id: "hall", room: "hall", icon: "hall" },
-];
-const vacuumRoomLabel = (id: VacuumRoom) => ROOM_LABEL[VACUUM_ROOMS.find((r) => r.id === id)?.room ?? "hall"];
-/* The robot's place is saved in the units of the first floor plan, within these limits. */
-const toVacuum = (x: number, z: number): { x: number; y: number } => {
-  const [px, py] = toOldPlan(x, z);
-  return { x: Math.round(Math.min(1180, Math.max(60, px))), y: Math.round(Math.min(800, Math.max(90, py))) };
-};
-const DOCK: VacuumState = { mode: "docked", room: "hall", x: 922, y: 798 };
-const VACUUM_MODE_LABEL: Record<VacuumState["mode"], string> = {
-  docked: "充電中",
-  cleaning: "清掃中",
-  paused: "已暫停",
-  manual: "手動遙控",
-};
-
-const CUP: Record<DrinkKind, DrinkVariant> = {
-  "coffee-americano": "coffee", "coffee-latte": "latte", milktea: "milktea", "milktea-pearl": "pearl", tea: "tea", "wellness-tea": "wellness",
-};
 /** A room at home or a place outside. */
 type Here = RoomId | PlaceId;
-
-/* ---- sheets ---- */
-
-/* The three buttons and the clock open the first four; the others belong
-   to one thing in the house or one line of what is going on. None of them
-   leads to another one. */
-type PanelId =
-  | "do" | "outing" | "phone" | "status" | "rooms" | "more" | "notices" | "console"
-  | "dish" | "cook" | "drink" | "snack" | "fridge" | "microwave" | "tv" | "pc" | "roundSofa"
-  | "wellness" | "soak" | "fitness" | "groom" | "toilet" | "shower" | "clothes" | "wardrobe" | "laundry"
-  | "sweep" | "vacuum" | "libie" | "npc" | "patient" | "deals" | "web"
-  | "market" | "gym" | "calendar" | "recipes" | "sale" | "wallet" | "rental";
-/** Sheets that list other sheets. */
-const MENUS: readonly PanelId[] = ["do", "rooms", "more", "status", "notices", "console"];
-void MENUS;
-
-const DOING_PANEL: Record<Doing["kind"], PanelId | null> = {
-  snack: "snack", nap: null,
-  cook: "cook", tv: "tv", roundSofa: "roundSofa", foot: "soak", cupping: "soak", guasha: "soak", acupuncture: "soak", groom: "groom",
-  toilet: "toilet", shower: "shower", laundry: "laundry", microwave: "microwave", drink: "drink", outing: "outing",
-};
-
 type Laundry = Situation["laundry"];
-const LAUNDRY_LOAD = 8;
-/** Who does it when both look after libie; alone, either of them does the same. */
-const CAT_DOER: Partial<Record<CatCare, Who>> = { brush: "shu", wand: "shu", feed: "shu", scoop: "tuan" };
-/** Names too long for a round button. */
-const SHORT: Record<string, string> = { 拔罐刮痧針灸: "拔罐針灸", 抓藥稱藥包藥: "抓藥" };
-/** What one does in the clinic between patients. */
-const CLINIC_BREAK = new Set(["bed", "wait", "rest", "water", "wash", "read"]);
-
-/** What the button on a notice does. */
-type NoticeAct = "greet" | "laundry" | "heat" | "nap" | "snack" | "medicine" | "babyshop";
-const NOTICE_ACT: Record<NoticeAct, string> = { greet: "回早安", laundry: "去晾", heat: "拿去吃", nap: "小睡", snack: "吃點東西", medicine: "喝茶吃藥", babyshop: "去母嬰店買" };
-interface Notice {
-  id: number;
-  time: string;
-  text: string;
-  act?: NoticeAct;
-}
-
-/** A moment of the two of them. Each comes up to the other first. */
-type CoupleId = "hug" | "holdHands" | "talk" | "highFive";
-const COUPLE: Record<CoupleId, { action: PersonAction; seconds: number; line: string }> = {
-  hug: { action: "hug", seconds: 7, line: "抱一下，暖暖的" },
-  holdHands: { action: "holdHands", seconds: 12, line: "牽著手，不說話也很好" },
-  talk: { action: "talk", seconds: 16, line: "面對面聊聊今天的事" },
-  highFive: { action: "highFive", seconds: 4, line: "擊掌！配合得真好" },
-};
+interface Notice { id: number; time: string; text: string; act?: NoticeAct }
 /** One of them busy at one piece in a way the tables of scenes.ts do not have. */
 interface Own { label: string; scene: ActorScene; seconds?: number }
-/** What the hands can put down for a look at the phone. */
-const LIGHT: ReadonlySet<PersonAction | null | undefined> = new Set<PersonAction | null | undefined>([null, undefined, "talk", "drink", "read", "remote", "wave", "cheer", "stretch"]);
-
-/* Things done in steps go on by themselves; the button only hurries them. Seconds at each step, once they are there. */
-const COOK_SECONDS = [11, 12, 14, 8, 7, 24];
-/** Into the shop with the trolley; after that every shelf takes as long as it takes. */
-const MARKET_FIRST = 6;
-
-/* Adelaide clock, daily routine timetable, and outfit-slot rules live in app/homeClock.ts. */
-
-const DISH_ICON: Record<string, AnyIcon> = { "tomato-egg": "tomato", "braised-pork": "meat", veg: "greens", noodles: "noodles" };
-const OUTFIT_ICON: Record<OutfitId, AnyIcon> = { home: "outfitHome", outing: "outfitOut", sport: "outfitSport", pajamas: "pajamas", formal: "outfitFormal" };
-/* Rotating lines: the same scene never says the same sentence twice
-   running — doctor, teacher, parents and baby all vary their wording. */
-const lastLinePick = new Map<string, number>();
-const pickLine = (key: string, pool: string[]): string => {
-  let i = Math.floor(Math.random() * pool.length);
-  if (pool.length > 1 && i === lastLinePick.get(key)) i = (i + 1) % pool.length;
-  lastLinePick.set(key, i);
-  return pool[i]!;
-};
-const PLACE_TINT: Record<PlaceId, Tint> = { it: "home", clinic: "body", tcm: "body", market: "food", pool: "wash", gym: "love", travel: "wash", play: "cat", clothing: "love", jewelry: "love", estate: "home", hospital: "body", babyshop: "love", mountain: "home", onsen: "wash", oldtown: "food", city: "home", farm: "food", island: "wash", carshop: "home", garden: "home", upstairs: "home" };
 /** The clinic's patients the Chinese doctor knows, as the people one can tap there. */
 const patientId = (name: string): string | undefined =>
   NPC_CONTACTS.find((c) => c.id.startsWith("npc-clinic-") && c.name.endsWith(name))?.id;
 const PATIENT_IDS = TCM_PATIENTS.flatMap((p) => patientId(p.name) ?? []);
-const sameTarget = (a: TapTarget, b: TapTarget): boolean =>
-  a.kind === b.kind && ("id" in a ? a.id === (b as typeof a).id : a.kind !== "person" || a.who === (b as typeof a).who);
-/** The place outside a spot belongs to; null at home. */
-const placeOf = (spot: string): string | null => (spot.includes("/") ? spot.slice(0, spot.indexOf("/")) : null);
 
 /** The same object as long as its content is the same, so timers here don't make the 3D home re-apply it. */
 function useStable<T>(value: T): T {
@@ -910,6 +805,8 @@ export function App() {
   workHours.current = workday;
   const night = clock.hour >= 19 || clock.hour < 7;
   const weather = useWeather(clock.hour, clock.time);
+  const [homeTheme, setHomeTheme] = useState<HomeThemeId>(loadThemeId);
+  const pickHomeTheme = (id: HomeThemeId) => { setHomeTheme(id); saveThemeId(id); };
   const out = doing?.kind === "outing" && !(doing.place === "market" && doing.step === MARKET_HOME);
   useAmbientSync(doing?.kind === "outing" ? doing.place : null, night, false, weather.rain);
   /* Every act is done once and is over then (once.ts). */
@@ -5400,6 +5297,13 @@ export function App() {
                 playPurr();
               }}
             />
+            <MilestonesSection
+              money={money}
+              ownedHouses={residence.owned.length}
+              hasCar={Boolean(activeVehicle)}
+              planted={gardenState.plots.filter((p) => p.crop).length}
+              souvenirs={souvenirs.items.length}
+            />
           </div>
         </>
       ),
@@ -5468,6 +5372,7 @@ export function App() {
               <Tile label={`回${NAME[controlWho]}`} tone="main" onClick={() => { closePanel(); requestFollow(); }} />
             </Grid>
           </Section>
+          <HomeThemePicker value={homeTheme} onChange={pickHomeTheme} />
           {tcmSection()}
         </>
       ),
@@ -6577,6 +6482,7 @@ export function App() {
           night={night}
           golden={weather.golden}
           rain={weather.rain}
+          theme={homeTheme}
           vacuum={vacuum}
           onVacuumClick={() => tapped({ kind: "vacuum" })}
           onSaleClick={(item) => piece("sale-", item, `待售：${item}`)}

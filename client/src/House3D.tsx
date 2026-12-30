@@ -123,6 +123,7 @@ export interface House3DProps {
   night: boolean;
   golden?: number;
   rain?: boolean;
+  theme?: import("./engine/homeThemes").HomeThemeId;
   vacuum: VacuumState;
   onVacuumClick: () => void;
   onSaleClick: (item: string) => void;
@@ -1577,6 +1578,7 @@ function openHomeView(
   stage.setNight(props().night, true);
   stage.setGolden(props().golden ?? 0, true);
   stage.setRain(Boolean(props().rain));
+  stage.setTheme(props().theme ?? "warm");
   limitZoom();
   if (props().focus !== "follow") applyFocus(props().focus, true);
   markStage("skeleton-built");
@@ -1608,6 +1610,7 @@ function openHomeView(
       if (p.night !== was.night) stage.setNight(p.night);
       if (p.golden !== was.golden) stage.setGolden(p.golden ?? 0);
       if (p.rain !== was.rain) stage.setRain(Boolean(p.rain));
+      if (p.theme !== was.theme) stage.setTheme(p.theme ?? "warm");
       if (p.vacuum !== was.vacuum) robot?.set(p.vacuum);
       if (p.outfits !== was.outfits || p.fitness !== was.fitness || p.looks !== was.looks) wear();
       if ((p.bottomInset ?? 0) !== inset) {
