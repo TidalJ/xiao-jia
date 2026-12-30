@@ -129,7 +129,7 @@ const LOOK: Partial<Record<PlaceId, Record<string, PlaceView>>> = {
   pool: { main: { yawDeg: 12 }, swim: { yawDeg: 74, dist: 1.1 }, entry: { yawDeg: 40 } },
   gym: { main: { yawDeg: 60 }, "啞鈴": { yawDeg: 60 }, "跑步機": { yawDeg: -32 }, rest: { yawDeg: -34 } },
   travel: { sea: { yawDeg: 170, dist: 1.15 }, stall: { yawDeg: -35 }, sandcastle: { yawDeg: -105, pitchDeg: 24 }, lighthouse: { yawDeg: -28, dist: 1.35 } },
-  play: { main: { yawDeg: 150, pitchDeg: 26, dist: 1.1 }, swing: { yawDeg: -14, pitchDeg: 23, dist: 1.1 }, slide: { yawDeg: 40, pitchDeg: 16, dist: 1.15 }, snack: { yawDeg: 24 } },
+  play: { main: { yawDeg: 56, pitchDeg: 24, dist: 1.15 }, swing: { yawDeg: -14, pitchDeg: 23, dist: 1.1 }, slide: { yawDeg: 40, pitchDeg: 16, dist: 1.15 }, snack: { yawDeg: 24 } },
 };
 
 /** What the two are busy with is never cleared out of the way, even when it covers their knees. */

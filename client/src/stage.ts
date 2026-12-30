@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { createPostFx } from "./engine/postfx";
+import { createSkyDome } from "./engine/sky";
 import { contactShadows, setMaxAnisotropy } from "./surfaces";
 
 /* ------------------------------------------------------------------ */
@@ -42,18 +44,18 @@ interface Mood {
   exposure: number;
 }
 const DAY: Mood = {
-  sky: "#e3ecdc", hemi: ["#fffaf2", "#e4d6c2", 0.82], key: ["#fff1de", 2.28], fill: ["#eaf0fd", 0.62], env: 0.3, exposure: 1,
+  sky: "#e3ecdc", hemi: ["#fffaf2", "#e4d6c2", 0.84], key: ["#fff0da", 2.34], fill: ["#e5edfe", 0.66], env: 0.44, exposure: 1.02,
 };
 const NIGHT: Mood = {
-  sky: "#2c3b57", hemi: ["#b9bfe0", "#c4a47c", 1], key: ["#ffd8a2", 1.3], fill: ["#a3b2e6", 0.6], env: 0.16, exposure: 1,
+  sky: "#2c3b57", hemi: ["#b9bfe0", "#c4a47c", 1], key: ["#ffd8a2", 1.32], fill: ["#a3b2e6", 0.62], env: 0.22, exposure: 1.02,
 };
 /** Indoors with the lamps on: cool and low, the lamps do the rest. */
 const LAMPLIT: Mood = {
-  sky: "#27344f", hemi: ["#aeb9ea", "#8d7a86", 0.72], key: ["#ffe6c8", 0.72], fill: ["#8fa4ea", 0.34], env: 0.12, exposure: 1.04,
+  sky: "#27344f", hemi: ["#aeb9ea", "#8d7a86", 0.72], key: ["#ffe6c8", 0.74], fill: ["#8fa4ea", 0.36], env: 0.16, exposure: 1.05,
 };
 /** Lights out and both asleep: deep blue night, moonlight only. */
 const ASLEEP: Mood = {
-  sky: "#1b2742", hemi: ["#8fa0cc", "#5d5468", 0.36], key: ["#b9c8ee", 0.26], fill: ["#7286b8", 0.16], env: 0.05, exposure: 0.94,
+  sky: "#1b2742", hemi: ["#8fa0cc", "#5d5468", 0.36], key: ["#b9c8ee", 0.28], fill: ["#7286b8", 0.18], env: 0.08, exposure: 0.96,
 };
 /** From the south-east and high: shadows fall short, to the back left. */
 export const KEY_DIR = new THREE.Vector3(7.2, 11, 5).normalize();
@@ -99,6 +101,8 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
   scene.background = sky;
   const fog = new THREE.Fog(sky, 60, 200);
   scene.fog = fog;
+  const skyDome = createSkyDome(sky, SKY.night);
+  scene.add(skyDome.mesh);
   let env: THREE.WebGLRenderTarget | null = null;
   const reflect = () => {
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -122,6 +126,7 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
   key.shadow.camera.far = 90;
   scene.add(hemi, key, key.target, fill, fill.target);
   const camera = new THREE.PerspectiveCamera(35, 1, 0.25, 260);
+  const postfx = inspect ? null : createPostFx(renderer, scene, camera, 1, 1);
 
   /* ---- day and night ---- */
   const moods = [DAY, NIGHT, LAMPLIT, ASLEEP].map((m) => ({
@@ -147,6 +152,7 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
     renderer.toneMappingExposure = mix(day.ex, dark.ex, k);
     SKY.night.value = k;
     sky.getRGB(SKY.colour.value as unknown as THREE.RGB, THREE.SRGBColorSpace);
+    postfx?.setNight(k);
   };
   mood(0);
 
@@ -185,10 +191,15 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    postfx?.setSize(width, height, inspect ? 1 : steps[level]!.ratio);
   };
   const applyLevel = () => {
     const s = steps[level]!;
     if (!inspect && renderer.getPixelRatio() !== s.ratio) renderer.setPixelRatio(s.ratio);
+    if (postfx) {
+      postfx.enabled = level < 5;
+      postfx.setSize(width, height, s.ratio);
+    }
     if (key.shadow.mapSize.x !== s.shadow) {
       key.shadow.mapSize.setScalar(s.shadow);
       key.shadow.map?.dispose();
@@ -283,12 +294,13 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
       height = h;
       applySize();
     },
-    update(dt, _t, target, distance) {
+    update(dt, t, target, distance) {
       if (nightK !== nightTo) {
         const step = dt / 0.9;
         nightK = nightTo > nightK ? Math.min(nightTo, nightK + step) : Math.max(nightTo, nightK - step);
         mood(nightK * nightK * (3 - 2 * nightK));
       }
+      skyDome.update(t, target);
       fog.near = distance * 1.3 + 28;
       fog.far = distance * 1.6 + 95;
       if (!inspect) {
@@ -303,7 +315,8 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
       // three brings a skeleton up to date once per frame number, and counts the shadow pass as the next one: without
       // this step the picture after a new shadow shows last picture's body under this picture's face.
       renderer.info.render.frame++;
-      renderer.render(scene, camera);
+      if (postfx) postfx.render();
+      else renderer.render(scene, camera);
     },
     ready() {
       watching = true;
@@ -311,6 +324,8 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
       restart(last, 2000);
     },
     dispose() {
+      postfx?.dispose();
+      skyDome.dispose();
       key.shadow.map?.dispose();
       el.removeEventListener("webglcontextrestored", reflect);
       env?.dispose();

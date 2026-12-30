@@ -80,7 +80,10 @@ export class Person implements PersonCharacter {
   }
   /** the generated figure takes over: its head for good, its body for the clothes it was made with */
   private become(f: Figure, drawn: Face | null) {
-    const bone = this.motion.rig.bones.head, head = new THREE.Mesh(f.head, f.skin), face = figureFace(f);
+    const bone = this.motion.rig.bones.head,
+      headGeo = f.head.clone(),
+      head = new THREE.Mesh(headGeo, f.skin),
+      face = figureFace(f, headGeo);
     head.name = "head"; head.castShadow = head.receiveShadow = true;
     drawn?.group.removeFromParent();
     bone.add(head, face.group);

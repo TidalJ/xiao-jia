@@ -10,6 +10,7 @@ import { Clearing, cuts, melts, roomRects, stays, type Block, type ClearView, ty
 import {
   fitBox, FOLLOW_DIST, FOLLOW_FOV, FOLLOW_PITCH_DEG, HouseCameraController, type CameraFocus, type CameraFraming, type CameraReadout, type FollowAnchor,
 } from "./camera";
+import { disposeTree } from "./engine/dispose";
 import { furnishSteps, type HomeBuild, type HomeItem } from "./furnish";
 import { attachGestures } from "./gestures";
 import { createHomeState, type HomeState, type HomeStateInput } from "./homeState";
@@ -1621,6 +1622,7 @@ function openHomeView(
       offPause();
       actors?.dispose();
       labels.dispose();
+      disposeTree(world3);
       delete (window as unknown as { __HOME_CAMERA__?: unknown }).__HOME_CAMERA__;
       delete (window as unknown as { __HOME_DEBUG__?: unknown }).__HOME_DEBUG__;
       delete document.documentElement.dataset.camera;

@@ -12,6 +12,7 @@ const triangles = (doc) => doc.getRoot().listMeshes().flatMap((m) => m.listPrimi
 export async function makeSmall(from, to, flags = {}) {
   if (!from || !to) return { faults: ["say which file and where to: model in.glb out.glb"] };
   const want = Number(flags.triangles ?? 20000), size = Number(flags.texture ?? 1024), faults = [];
+  const err = Number(flags.error ?? 0.008);
   await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS)
     .registerDependencies({ "meshopt.decoder": MeshoptDecoder, "meshopt.encoder": MeshoptEncoder });
@@ -19,8 +20,14 @@ export async function makeSmall(from, to, flags = {}) {
   if (!root.listTextures().length) faults.push("no colours in it: export with textures");
   const { min, max } = getBounds(root.getDefaultScene() ?? root.listScenes()[0]);
   const [w, h, d] = max.map((v, i) => v - min[i]);
-  await doc.transform(weld(), simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, want / before), error: 0.05 }),
-    textureCompress({ encoder: sharp, targetFormat: "webp", resize: [size, size] }), dedup(), prune(), meshopt({ encoder: MeshoptEncoder }));
+  await doc.transform(
+    weld(),
+    simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, want / before), error: err, lockBorder: true }),
+    textureCompress({ encoder: sharp, targetFormat: "webp", resize: [size, size], quality: 90 }),
+    dedup(),
+    prune(),
+    meshopt({ encoder: MeshoptEncoder }),
+  );
   await io.write(to, doc);
   const after = triangles(doc), kb = (f) => Math.round(fs.statSync(f).size / 1024);
   if (after > want * 1.1) faults.push(`still ${Math.round(after)} triangles, wanted ${want}`);
