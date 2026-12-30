@@ -33,6 +33,10 @@ import { useForegroundSync } from "./app/useForegroundSync";
 import { useWeather } from "./app/useWeather";
 import { appendJournal, moodFromClock } from "./app/lifeJournal";
 import { WeatherAndJournal } from "./app/WeatherAndJournal";
+import { TownMapView } from "./app/TownMapView";
+import {
+  DAY_OUTFITS, SLEEP_GRACE_MS, WEEK, autoOutfitFor, choiceEnds, isOfficeDay, localNow, msSince17, outfitSlotKey, outfitSlotKeyAt, routineFor,
+} from "./app/homeClock";
 import { CARE, DEEDS, WISHES, faceOf, isStep, isVisit, itemOf, usesAfter, usesOf, type DeedId, type Moment, type Tint, type Use, type Visit } from "./interact";
 import { CallButtons, NpcPanel, type OpenChat, type PhoneEvent } from "./WeChat";
 import { TV_EPISODE_SECONDS, tvEpisode } from "./tv";
@@ -206,126 +210,7 @@ const COOK_SECONDS = [11, 12, 14, 8, 7, 24];
 /** Into the shop with the trolley; after that every shelf takes as long as it takes. */
 const MARKET_FIRST = 6;
 
-/* The home keeps Adelaide time wherever it is opened: the clock, the
-   routine/pajama logic, night lighting, wake-up, wages and the daily
-   outfit rotation all read this one clock, never UTC or the viewing
-   device's timezone. */
-const HOME_TIME_ZONE = "Australia/Adelaide";
-
-function localNow() {
-  const now = new Date();
-  const parts = new Intl.DateTimeFormat("zh-TW", {
-    timeZone: HOME_TIME_ZONE,
-    hour: "numeric",
-    minute: "2-digit",
-    hourCycle: "h23",
-    weekday: "short",
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-  }).formatToParts(now);
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
-  const hour = Number(get("hour")) % 24;
-  const weekdayMap: Record<string, string> = { "週一": "Mon", "週二": "Tue", "週三": "Wed", "週四": "Thu", "週五": "Fri", "週六": "Sat", "週日": "Sun", "周一": "Mon", "周二": "Tue", "周三": "Wed", "周四": "Thu", "周五": "Fri", "周六": "Sat", "周日": "Sun" };
-  const year = Number(get("year"));
-  const month = Number(get("month"));
-  const day = Number(get("day"));
-  return {
-    hour,
-    weekday: weekdayMap[get("weekday")] ?? get("weekday"),
-    time: `${String(hour).padStart(2, "0")}:${get("minute")}`,
-    date: `${month}/${day} ${get("weekday")}`,
-    dateKey: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
-    // Whole days since the epoch for the Adelaide calendar date, so the
-    // daily outfit rotation flips at Adelaide midnight, not UTC midnight.
-    dayIndex: Math.floor(Date.UTC(year, month - 1, day) / 86400000),
-  };
-}
-
-/** Which days they work: 小團 in the office or at the desk at home, 小鼠 at the clinic. */
-const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const isOfficeDay = (weekday: string) => ["Mon", "Tue", "Fri"].includes(weekday);
-const isDeskDay = (weekday: string) => ["Wed", "Thu"].includes(weekday);
-
-function routineFor(hour: number, weekday: string): { activity: Resolved; label: string } {
-  const works = isOfficeDay(weekday) || isDeskDay(weekday);
-  if (hour >= 23 || hour < 7) return { activity: "sleep", label: "睡覺時間" };
-  if (hour < 9) return { activity: "eat", label: works ? "起床早餐牛奶麵包，準備上班" : "週末慢慢吃早餐牛奶麵包" };
-  if (hour < 17) {
-    if (isOfficeDay(weekday)) return { activity: "work", label: "上班 9-5：小團 IT 公司 · 小鼠診所" };
-    if (isDeskDay(weekday)) return { activity: "work", label: "小團居家辦公 coding 開會 · 小鼠休息" };
-    return { activity: "sofa", label: "週末休息" };
-  }
-  if (hour < 18) return { activity: "cook", label: isOfficeDay(weekday) ? "下班回家，做晚飯" : "一起做晚飯" };
-  if (hour < 20) return { activity: "eat", label: "晚飯時間" };
-  if (hour < 22) return { activity: "sofa", label: "晚上放鬆" };
-  return { activity: "spa", label: "睡前泡澡" };
-}
-
-/* A hand-chosen activity always expires: it holds until the day moves
-   to its next part, an hour at most, and never across bedtime — choosing
-   the phone at 22:30 ends at 23:00, not at breakfast. In the sleep
-   window (23:00-07:00) a non-sleep choice gets only a ten-minute grace
-   before auto sleep preempts it; choosing sleep at night holds to 07:00. */
-const DAY_PARTS = [7, 9, 17, 18, 20, 22, 23];
-const SLEEP_GRACE_MS = 10 * 60000;
-function choiceEnds(time: string, id: ActivityId): number {
-  const [h = 0, m = 0] = time.split(":").map(Number);
-  const now = h * 60 + m;
-  const sleepWindow = now >= 23 * 60 || now < 7 * 60;
-  if (sleepWindow) {
-    if (id !== "sleep") return Date.now() + SLEEP_GRACE_MS;
-    const toSeven = now < 7 * 60 ? 7 * 60 - now : 24 * 60 - now + 7 * 60;
-    return Date.now() + toSeven * 60000;
-  }
-  const next = DAY_PARTS.find((b) => b * 60 > now) ?? 24;
-  return Date.now() + Math.min(next * 60 - now, 60) * 60000;
-}
-
-/* Auto outfit by Adelaide time slot. The day slot (07:00-22:00) wears day
-   clothes — the morning getting-ready-for-work hours included — the
-   evening winds down in home clothes, and the night slot (22:00-07:00,
-   bedtime bath and sleep) wears pajamas. This slot logic overrides a
-   hand-picked outfit retained from an earlier slot, so last night's
-   pajamas never carry into the morning; a fresh hand-pick still holds
-   until its slot ends. */
-const DAY_OUTFITS: OutfitId[] = ["home", "outing", "sport", "formal"];
-
-function autoOutfitFor(hour: number, dailyDayOutfit: OutfitId): OutfitId {
-  if (hour >= 22 || hour < 7) return "pajamas";
-  if (hour >= 17) return "home";
-  return dailyDayOutfit;
-}
-
-/** Identity of the day/night outfit slot an Adelaide date+hour falls in. */
-function outfitSlotKey(dateKey: string, hour: number): string {
-  if (hour >= 22) return `${dateKey} night`;
-  if (hour >= 7) return `${dateKey} day`;
-  const [y = 1970, m = 1, d = 1] = dateKey.split("-").map(Number);
-  const prev = new Date(Date.UTC(y, m - 1, d - 1));
-  const prevKey = `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(2, "0")}-${String(prev.getUTCDate()).padStart(2, "0")}`;
-  return `${prevKey} night`;
-}
-
-/** The outfit slot an instant (epoch ms) fell in, in Adelaide time. */
-function outfitSlotKeyAt(epochMs: number): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: HOME_TIME_ZONE,
-    hour: "numeric",
-    hourCycle: "h23",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date(epochMs));
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
-  return outfitSlotKey(`${get("year")}-${get("month")}-${get("day")}`, Number(get("hour")) % 24);
-}
-
-/** Milliseconds since 17:00 today (negative before it). */
-const msSince17 = (time: string): number => {
-  const [h = 0, m = 0] = time.split(":").map(Number);
-  return ((h - 17) * 60 + m + 1) * 60000;
-};
+/* Adelaide clock, daily routine timetable, and outfit-slot rules live in app/homeClock.ts. */
 
 const DISH_ICON: Record<string, AnyIcon> = { "tomato-egg": "tomato", "braised-pork": "meat", veg: "greens", noodles: "noodles" };
 const OUTFIT_ICON: Record<OutfitId, AnyIcon> = { home: "outfitHome", outing: "outfitOut", sport: "outfitSport", pajamas: "pajamas", formal: "outfitFormal" };
@@ -5394,10 +5279,15 @@ export function App() {
 
     outing: () => ({
       title: "去哪裡",
-      note: `錢包 ${moneyText(money)} · 點地圖選地點和交通方式，旅遊有海邊山裡溫泉古鎮城市農場島嶼`,
-      tall: out,
+      note: `錢包 ${moneyText(money)} · 點大地圖或下方按鈕直接走過去，旅遊有海邊山裡溫泉古鎮城市農場島嶼`,
+      tall: true,
       body: (
         <>
+          <TownMapView
+            active={out && doing?.kind === "outing" ? doing.place : null}
+            onGo={(id) => (id === "travel" ? setTravelPicker((v) => !v) : goOut(id))}
+            onHome={goHome}
+          />
           <Picks>
             {OUTINGS.map((o) => (
               <Pick key={o.id} icon={PLACE_ICON[o.label] ?? "door"} label={o.label}

@@ -15,7 +15,7 @@ export async function readFigure(file, { triangles = 60000 } = {}) {
   await doc.transform(dequantize(), weld());
   const before = all().reduce((n, p) => n + count(p), 0);
   await doc.transform(
-    simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, triangles / before), error: 0.012, lockBorder: true }),
+    simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, triangles / before), error: 0.05 }),
     prune(),
   );
   const picture = all()[0]?.getMaterial()?.getBaseColorTexture();
