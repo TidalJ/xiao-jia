@@ -1,31 +1,28 @@
 import * as THREE from "three";
 import { CatActor, type CatCompany } from "./catActor";
-import type { HomeBuild, HomeItem } from "./furnish";
-import { besideCat, inFrontOf, meetHalfway, through, turnTo, wrap, type Floor, type Spot3 } from "./live";
+import type { HomeBuild } from "./furnish";
+import { besideCat, inFrontOf, meetHalfway, through, turnTo, wrap, type Spot3 } from "./live";
 import { KEEP_APART, Mover, pathLength, type Body } from "./mover";
-import { NavGrid } from "./nav";
-import { parkingOf, TOWN_BOUNDS, townFloorAt, townObstacles, type TownId } from "./town/town";
-import { HOME, WALLS, roomAt, wallRects, type Point, type Rect } from "./plan";
-import { getPlace, placeIfBuilt, PLACE_ORIGIN, type SpotLive } from "./places";
+import type { TownId } from "./town/town";
+import { roomAt, type Point } from "./plan";
+import { placeIfBuilt, PLACE_ORIGIN, type SpotLive } from "./places";
 import { buildShu, buildTuan } from "./parts/characters";
 import { nameplate } from "./parts/characters/people";
-import { buildVehicle, childSeat, type CarShape } from "./parts/car/carModel";
-import { vehicleModel, type Garage } from "./vehicles";
+import type { CarShape } from "./parts/car/carModel";
 import { bellyGeometry } from "./parts/characters/body";
-import { buildExtra } from "./parts/characters/extras";
 import { buildBaby, type BabyFigure } from "./parts/characters/baby";
-import { yuesaoById } from "./yuesao";
-import { RENTAL_ROOMS, STAIR, TENANT_SPOTS, tenantById, type RentalState } from "./rental";
-import { isInfluencer } from "./xhs";
 import { babyStage, bellyScale, getPregnancyVisual, personalityById } from "./pregnancy";
 import { areaAt, BACK_HOME, gapsOf, insideOf, laneOf, LEAVING, inTheTown, STREET_PACE, wayInto, type AreaId, type Gate, type Way } from "./journey";
-import { effectsLayer, type Effect, type EffectPool } from "./parts/effects/effects";
 import {
   CONTACT, type ActionOptions, type Effects, type Expression, type Held, type Look,
   type OutfitId, type PersonAction, type PersonCharacter, type PersonPose, type WorldAnchor,
 } from "./parts/characters/types";
 import type { TvMood } from "./tv";
 import { isSoup, type ActorScene, type Errand, type PlaceId, type Scene3D, type SpotId, type Using, type Who, type WorldSpot } from "./sceneTypes";
+import { World, type Doors, type Found } from "./actors/world";
+import { FanActor, Moments } from "./actors/fanAndMoments";
+import { TenantsController, YuesaoController } from "./actors/yuesaoTenants";
+import { VehicleController } from "./actors/vehicleController";
 
 /* ------------------------------------------------------------------ */
 /* Where the two people are: turns the named spots of a scene into      */
@@ -35,13 +32,10 @@ import { isSoup, type ActorScene, type Errand, type PlaceId, type Scene3D, type 
 /* ------------------------------------------------------------------ */
 
 export { CatActor } from "./catActor";
-
+export { World, type Area, type Doors } from "./actors/world";
+export type { FanTalkDetail } from "./actors/fanAndMoments";
 export type { AreaId } from "./journey";
-export interface Area {
-  id: AreaId;
-  bounds: Rect;
-  nav: NavGrid;
-}
+
 const OUTFITS: readonly OutfitId[] = ["home", "outing", "sport", "pajamas", "formal"];
 const NO_EFFECTS: Effects = {
   swim: false, sweat: false, zzz: false, foam: false, sparkles: false, mask: false, towel: false, headTowel: false, cupping: false, cupMarks: false,
@@ -62,252 +56,6 @@ const TV_FACE: Record<TvMood, { face: Expression | null; fx: Effects }> = {
 };
 const NAP: Effects = { zzz: true };
 const TAU = Math.PI * 2;
-
-/* ---------------- floors and spots ---------------- */
-
-interface Found {
-  area: AreaId;
-  spot: WorldSpot;
-  /** The place is not built yet. */
-  standIn?: boolean;
-}
-
-export class World {
-  private readonly areas = new Map<AreaId, Area>();
-  private readonly spots = new Map<string, { area: AreaId; spot: WorldSpot } | null>();
-  private readonly solid: Rect[];
-  private catGrid: NavGrid | null = null;
-  private robotGrid: NavGrid | null = null;
-
-  constructor(readonly home: HomeBuild) {
-    const living = WALLS.find((w) => w.id === "living-east")!;
-    // the corner north of the leisure room is outside the house, not balcony
-    this.solid = [...home.obstacles, ...wallRects(), [living.at, HOME.z1, HOME.x2, HOME.north]];
-    const bounds: Rect = [HOME.x1, HOME.z1, HOME.x2, HOME.z2];
-    this.areas.set("home", { id: "home", bounds, nav: new NavGrid(bounds, this.solid) });
-    for (const w of WALLS) for (const o of w.openings) {
-      const key = home.openings.find((q) => q.id === o.id);
-      if (key && o.kind !== "open") this.doorways.push({ id: o.id, axis: w.axis, at: w.at, from: o.from, to: o.to, action: key.action });
-    }
-  }
-  /** One search for a way per frame is enough: two at once would be felt on a phone. */
-  private searches = 0;
-  newFrame(): void { this.searches = 0; }
-  maySearch(): boolean { return this.searches++ === 0; }
-
-  private readonly doorways: { id: string; axis: "x" | "z"; at: number; from: number; to: number; action: PersonAction }[] = [];
-  /** The shut door somebody is about to walk through: how a hand opens it. `busy`: the hand is on it already. */
-  doorAhead(p: { x: number; z: number }, heading: number, doors: Doors | null, busy: boolean, except: string | null = null): PersonAction | null {
-    for (const d of this.doorways) {
-      if (d.id === except) continue; // that one is what they are going for
-      const across = (d.axis === "x" ? p.z : p.x) - d.at;
-      const along = d.axis === "x" ? p.x : p.z;
-      const dist = Math.abs(across);
-      if (dist > 0.95 || dist < 0.3 || along < d.from || along > d.to) continue;
-      const way = d.axis === "x" ? Math.cos(heading) : Math.sin(heading);
-      if (way * across > -0.6 * dist) continue; // along the wall, or away from it
-      if (!busy && doors?.isOpen(d.id)) continue;
-      return d.action;
-    }
-    return null;
-  }
-
-  /** The floor of an area, for places that are looked for on the spot. */
-  floorOf(id: AreaId): Floor {
-    const nav = this.area(id).nav;
-    if (id !== "home") return { open: (x, z) => !nav.blocked(x, z), together: () => true };
-    const room = (x: number, z: number) => { const r = roomAt(x, z); return r === "hall" ? "kitchen" : r; };
-    return { open: (x, z) => this.reachable(x, z), together: (ax, az, bx, bz) => room(ax, az) === room(bx, bz) };
-  }
-  get catNav(): NavGrid {
-    return (this.catGrid ??= new NavGrid(this.area("home").bounds, this.solid, 0.14));
-  }
-  get robotNav(): NavGrid {
-    return (this.robotGrid ??= new NavGrid(this.area("home").bounds, this.solid, 0.21));
-  }
-  /** They are being driven just now. */
-  onWheels = false;
-  /** The streets: what stands in the way there, once the town is built. */
-  setTown(solid: readonly Rect[]): void {
-    this.areas.set("town", { id: "town", bounds: TOWN_BOUNDS, nav: new NavGrid(TOWN_BOUNDS, solid) });
-  }
-  area(id: AreaId): Area {
-    let a = this.areas.get(id);
-    if (!a && id === "town") {
-      this.setTown(townObstacles());
-      a = this.areas.get(id)!;
-    }
-    if (!a) {
-      const p = placeIfBuilt(id as PlaceId);
-      if (!p) return this.standIn(id as PlaceId);
-      this.areas.set(id, (a = { id, bounds: p.bounds, nav: new NavGrid(p.bounds, p.obstacles) }));
-    }
-    return a;
-  }
-  /** A few steps of empty floor for whoever is at a place that nobody has looked at yet: it is only built when it is needed. */
-  private readonly standIns = new Map<PlaceId, Area>();
-  private standIn(id: PlaceId): Area {
-    let a = this.standIns.get(id);
-    if (!a) {
-      const [x, z] = PLACE_ORIGIN[id];
-      const bounds: Rect = [x - 2, z - 2, x + 2, z + 2];
-      this.standIns.set(id, (a = { id, bounds, nav: new NavGrid(bounds, []) }));
-    }
-    return a;
-  }
-  /** Height of the floor under someone: 0 at home, steps and slopes in some places. */
-  floorY(id: AreaId, x: number, z: number): number {
-    return id === "home" ? 0 : id === "town" ? townFloorAt(x, z) : (placeIfBuilt(id)?.floorAt?.(x, z) ?? 0);
-  }
-
-  /** A named spot in world numbers; null when nothing carries that name. */
-  resolve(id: SpotId): Found | null {
-    const place = id.startsWith("item:") || !id.includes("/") ? null : (id.slice(0, id.indexOf("/")) as PlaceId);
-    if (place && !placeIfBuilt(place)) {
-      const x = PLACE_ORIGIN[place][0] + (id.endsWith("tuan") ? -0.45 : 0.45);
-      const z = PLACE_ORIGIN[place][1];
-      return { area: place, spot: { x, y: 0, z, facing: 0, pose: "stand", approach: [x, z] }, standIn: true };
-    }
-    let r = this.spots.get(id);
-    if (r === undefined) this.spots.set(id, (r = this.find(id)));
-    return r;
-  }
-  /** The side of a door they are on, or get to first: nobody walks through it to open it. */
-  openingSide(id: string, p: { x: number; z: number }): string {
-    const o = this.home.openings.find((q) => q.key === id || q.back === id);
-    const a = o && this.home.spots[o.key];
-    const b = o?.back && this.home.spots[o.back];
-    if (!a || !b) return id;
-    const { together } = this.floorOf("home");
-    const here = together(p.x, p.z, a.x, a.z);
-    if (here !== together(p.x, p.z, b.x, b.z)) return here ? o.key : o.back!;
-    const { nav } = this.area("home");
-    const way = (s: WorldSpot) => { const path = nav.findPath([p.x, p.z], s.approach); return path ? pathLength(p, path) : Math.hypot(s.x - p.x, s.z - p.z) + 50; };
-    return way(b) < way(a) ? o.back! : o.key;
-  }
-  private find(id: string): { area: AreaId; spot: WorldSpot } | null {
-    if (id.startsWith("item:")) {
-      const spot = this.itemSpot(id.slice(5));
-      return spot && { area: "home", spot };
-    }
-    const cut = id.indexOf("/");
-    if (cut < 0) {
-      const spot = this.home.spots[id];
-      return spot ? { area: "home", spot } : null;
-    }
-    const place = id.slice(0, cut) as PlaceId;
-    const key = id.slice(cut + 1);
-    const who = key.slice(key.lastIndexOf(".") + 1);
-    const { spots, framing } = getPlace(place);
-    const spot = spots[key] ?? spots[`main.${who}`];
-    if (spot) return { area: place, spot };
-    const side = who === "tuan" ? -0.45 : 0.45;
-    const [x, z] = this.area(place).nav.nearestOpen([framing.target.x + side, framing.target.z]) ?? [framing.target.x, framing.target.z];
-    return { area: place, spot: { x, y: 0, z, facing: 0, pose: "stand", approach: [x, z] } };
-  }
-
-  /** A point of a piece's own space in the room. False when there is no such piece. */
-  pointOn(id: string, x: number, y: number, z: number, out: THREE.Vector3): boolean {
-    const it = this.home.items[id];
-    if (!it) return false;
-    const cos = Math.cos(it.ry);
-    const sin = Math.sin(it.ry);
-    out.set(it.x + x * cos + z * sin, it.y + y, it.z - x * sin + z * cos);
-    return true;
-  }
-
-  /** "shoe-cabinet.use": an anchor of one piece; without a name the place to use it from, or the floor in front. */
-  itemSpot(ref: string): WorldSpot | null {
-    const dot = ref.indexOf(".");
-    const item = this.home.items[dot < 0 ? ref : ref.slice(0, dot)];
-    if (!item) return null;
-    const cos = Math.cos(item.ry);
-    const sin = Math.sin(item.ry);
-    const at = (x: number, z: number): Point => [item.x + x * cos + z * sin, item.z - x * sin + z * cos];
-    const { footprint } = item.piece.userData.piece;
-    // libie's own places are not for people
-    const anchors = item.piece.userData.piece.anchors.filter((q) => !q.name.startsWith("cat") && q.name !== "scratch" && !(q.pose === "sleep" && q.name !== "lie"));
-    const name = dot < 0 ? "use" : ref.slice(dot + 1);
-    const a = anchors.find((q) => q.name === name) ?? anchors.find((q) => q.name === "use") ?? anchors[0];
-    if (!a) return this.before(item, at(0, footprint[1] / 2 + 0.4));
-    const [x, z] = at(a.at[0], a.at[2]);
-    // on the floor, but behind something: as near as one can get
-    if (a.pose === "stand" && a.at[1] < 0.02 && !this.reachable(x, z)) return this.before(item, [x, z]);
-    const known = this.home.spots[`item:${item.id}.${a.name}`];
-    if (known) return known;
-    const approach = at(a.approach[0], a.approach[1]);
-    return { x, y: a.pose === "stand" ? a.at[1] : item.y + a.at[1], z, facing: wrap(a.facing + item.ry), pose: a.pose, approach };
-  }
-
-  /** Free floor nearest to a point, looking at the piece. */
-  private before(item: HomeItem, near: Point): WorldSpot | null {
-    let best: Point | null = null;
-    for (let r = 0; r < 2.4 && !best; r += 0.15) {
-      let bestD = Infinity;
-      for (let k = 0; k < (r ? 16 : 1); k++) {
-        const p: Point = [near[0] + Math.sin((k / 16) * TAU) * r, near[1] + Math.cos((k / 16) * TAU) * r];
-        const d = Math.hypot(p[0] - item.x, p[1] - item.z);
-        if (d < bestD && roomAt(p[0], p[1]) === item.room && this.reachable(p[0], p[1])) { bestD = d; best = p; }
-      }
-    }
-    return best && { x: best[0], y: 0, z: best[1], facing: wrap(Math.atan2(item.x - best[0], item.z - best[1])), pose: "stand", approach: best };
-  }
-
-  /** Floor of the home that can be walked to: not a pocket between a lamp and a wall. */
-  private floor: Set<number> | null = null;
-  private reachable(x: number, z: number): boolean {
-    const { nav, bounds } = this.area("home");
-    if (nav.blocked(x, z)) return false;
-    const step = 0.16;
-    const row = 1000;
-    const cell = (v: number, from: number) => Math.round((v - from) / step);
-    if (!this.floor) {
-      const seen = (this.floor = new Set<number>());
-      const start = nav.nearestOpen([0.2, -2.4]) ?? [0.2, -2.4];
-      const queue = [cell(start[1], bounds[1]) * row + cell(start[0], bounds[0])];
-      seen.add(queue[0]!);
-      for (let i = 0; i < queue.length; i++) {
-        const c = queue[i]! % row;
-        const r = Math.floor(queue[i]! / row);
-        for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-          const key = (r + dr) * row + c + dc;
-          if (seen.has(key) || c + dc < 0 || r + dr < 0 || nav.blocked(bounds[0] + (c + dc) * step, bounds[1] + (r + dr) * step)) continue;
-          seen.add(key);
-          queue.push(key);
-        }
-      }
-    }
-    const c = cell(x, bounds[0]);
-    const r = cell(z, bounds[1]);
-    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if (this.floor.has((r + dr) * row + c + dc)) return true;
-    return false;
-  }
-
-  /** Like findPath, but when there is no way through it leads as close as one can walk. */
-  route(nav: NavGrid, from: Point, to: Point): Point[] | null {
-    const direct = nav.findPath(from, to);
-    if (direct) return direct;
-    const start = nav.nearestOpen(from);
-    if (!start) return null;
-    const step = 0.3;
-    const seen = new Set<string>();
-    const queue: Point[] = [start];
-    let best = start;
-    let bestD = Infinity;
-    for (let q = queue.shift(); q; q = queue.shift()) {
-      const d = Math.hypot(q[0] - to[0], q[1] - to[1]);
-      if (d < bestD) { bestD = d; best = q; }
-      for (const [dx, dz] of [[step, 0], [-step, 0], [0, step], [0, -step]] as const) {
-        const p: Point = [q[0] + dx, q[1] + dz];
-        const key = `${Math.round((p[0] - start[0]) / step)},${Math.round((p[1] - start[1]) / step)}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        if (!nav.blocked(p[0], p[1])) queue.push(p);
-      }
-    }
-    return nav.findPath(from, best);
-  }
-}
 
 /* ---------------- one person ---------------- */
 
@@ -1604,48 +1352,6 @@ export interface ActorContext {
   /** Is this door on the way open, and what is behind it there? */
   mayPass(gate: Gate): boolean;
 }
-export interface Doors {
-  setOpen(id: string, on: boolean): void;
-  isOpen(id: string): boolean;
-  /** Whoever stands at this point is on the way to open or shut that one by hand: it does not open by itself for them. */
-  aim?(who: THREE.Vector3, id: string | null): void;
-}
-
-/* ---------------- small signs of life ---------------- */
-
-/** Hearts while libie is stroked, a sleepy z over her basket, a twinkle on new clothes: one or two small draws, and only then. */
-class Moments {
-  private readonly layer: EffectPool;
-  private readonly head = new THREE.Object3D();
-  private hearts: Effect | null = null;
-  private sleepy: Effect | null = null;
-  private t = 0;
-
-  constructor(root: THREE.Object3D) {
-    this.layer = effectsLayer(root);
-    // once under the floor, so that everything is prepared before it is needed
-    const cellar = new THREE.Vector3(0, -40, 0);
-    for (const e of [this.layer.play("hearts", cellar, HEARTS), this.layer.play("zzz", cellar, SLEEPY), this.layer.play("sparkles", cellar, TWINKLE)]) e.stop();
-  }
-  twinkle(p: PersonActor): void {
-    this.layer.play("sparkles", p.char.root, TWINKLE);
-  }
-  update(dt: number, cat: CatActor): void {
-    this.t += dt;
-    cat.char.headTop(this.head.position);
-    this.head.updateMatrixWorld(true);
-    if (cat.purring !== (this.hearts !== null)) {
-      if (this.hearts) { this.hearts.stop(); this.hearts = null; } else this.hearts = this.layer.play("hearts", this.head, HEARTS);
-    }
-    if (cat.dozing !== (this.sleepy !== null)) {
-      if (this.sleepy) { this.sleepy.stop(); this.sleepy = null; } else this.sleepy = this.layer.play("zzz", this.head, SLEEPY);
-    }
-    this.layer.update(this.t);
-  }
-}
-const HEARTS = { n: 3, size: 0.062, spread: 0.26, height: 0.42 };
-const SLEEPY = { size: 0.045, height: 0.3, color: "terracotta" as const };
-const TWINKLE = { box: [0.75, 1.3, 0.75] as [number, number, number], n: 10, size: 0.075, once: true };
 /** Seconds on their feet with nothing to do: the one who is not being led about finds something sooner. */
 const SIT_AFTER = 30;
 const LOOK_AFTER = 13;
@@ -1661,283 +1367,6 @@ const PASTIME = /^(plant-|planter-|balcony-tree|guest-plant-stand|bookshelf|leis
 
 /** A tap's goal as one word, for telling whether it is still the same. */
 const sentTo = (to: Point | SpotId | undefined): string => (to === undefined ? "" : typeof to === "string" ? to : `${to[0]},${to[1]}`);
-
-/* ---------------- the fan who recognises an influencer ---------------- */
-
-/** Fan dialogue goes to the app as an event: subtitle bubble + voice,
-    and the selfie is saved into the influencer's album. */
-export interface FanTalkDetail {
-  speaker: string; line: string; who: Who; kind: "talk" | "sign" | "photo"; place: string; pitch?: number; fan?: boolean;
-}
-const fanSay = (detail: FanTalkDetail): void => {
-  try { window.dispatchEvent(new CustomEvent("fan-talk", { detail })); } catch { /* no window in tests */ }
-};
-/* Every fan is a different person: a new face, build, clothes, height,
-   name and lines each time, never the same passer-by twice in a row. */
-const FAN_NAMES: Record<"shu" | "tuan", string[]> = {
-  shu: ["粉絲小美", "粉絲阿欣", "粉絲小雅", "粉絲婷婷", "粉絲小雯", "粉絲阿May", "粉絲小琪", "粉絲阿玲"],
-  tuan: ["粉絲阿強", "粉絲小明", "粉絲阿傑", "粉絲大偉", "粉絲阿豪", "粉絲小宇", "粉絲阿斌", "粉絲子豪"],
-};
-const FAN_HELLO = [
-  "{name}！真的是你！我天天刷你的小紅書，libie 太可愛了！",
-  "哇，{name}！沒想到在這裡遇見你，我關注你好久了！",
-  "{name}你好！你的筆記我每篇都點讚，今天太幸運了！",
-  "天啊是{name}本人！你和小團（小鼠）的日常太甜了！",
-  "{name}！我剛還在看你的筆記，轉頭就遇見真人了！",
-];
-const FAN_SIGN = [
-  "可以幫我簽個名嗎？我帶了本子！",
-  "能簽個名嗎？就簽在這一頁，謝謝！",
-  "我可以要一個簽名嗎？回去要裱起來！",
-  "拜託拜託，幫我簽個名好不好？",
-];
-const FAN_PHOTO = [
-  "再一起拍張合照好不好？茄子！",
-  "可以合照一張嗎？我發小紅書 tag 你！",
-  "我們站一起拍一張吧，三、二、一！",
-  "合照合照！我要發給朋友們羨慕一下！",
-];
-const FAN_BYE = [
-  "謝謝{name}！我會一直關注你的！",
-  "太開心了，祝{name}和 libie 天天開心！",
-  "謝謝你，回去我就把合照發出來！",
-  "拜拜{name}，期待你的新筆記！",
-];
-const FAN_REPLY: Record<Who, string[]> = {
-  shu: ["你好呀，謝謝你喜歡我們和 libie，今天過得好嗎？", "哇謝謝你！你也喜歡 libie 嗎？她在家睡覺呢。", "你好你好，謝謝關注，見到你很開心！"],
-  tuan: ["哈哈謝謝，我們就是普普通通的小日子。", "你好，謝謝支持，libie 在家等我們呢。", "謝謝你喜歡我們的筆記，今天出來逛逛。"],
-};
-const FAN_SIGNED: Record<Who, string[]> = {
-  shu: ["好呀，簽好了，要天天開心哦！", "簽好啦，謝謝你一直支持我們！", "好，寫好了，記得常來看 libie 哦！"],
-  tuan: ["簽好了，謝謝你的支持！", "好，簽在這裡，謝謝你關注我們。", "簽好啦，祝你今天愉快！"],
-};
-/** Fans only appear in public places — never at home, and never where
-    the two of them work (診所 / IT公司 / 中醫院 / 醫院). */
-const FAN_PLACES = new Set(["market", "clothing", "jewelry", "babyshop", "park", "beach", "pool", "gym", "estate", "travel", "play"]);
-const lastPick = new Map<string, number>();
-const pickLine = (key: string, pool: string[]): string => {
-  let i = Math.floor(Math.random() * pool.length);
-  if (pool.length > 1 && i === lastPick.get(key)) i = (i + 1) % pool.length;
-  lastPick.set(key, i);
-  return pool[i]!;
-};
-
-/** When 小團 or 小鼠 is a 小紅書網紅 (over 900 likes) and arrives somewhere
-    outside, a passer-by really appears: walks over waving, says hello,
-    poses for a selfie together, waves goodbye and walks off. Once per
-    visit to a place, per influencer. */
-class FanActor {
-  char: PersonCharacter;
-  private readonly mover: Mover;
-  private fanName = "路人粉絲";
-  private fanPitch = 1.25;
-  private lastSeed = 42;
-  private clock = 0;
-  private nextFanAt = 0;
-  private phase: "idle" | "approach" | "greet" | "leave" = "idle";
-  private t = 0;
-  private area: AreaId = "home";
-  private target: PersonActor | null = null;
-  private spawn: Point = [0, 0];
-  private heading = 0;
-  private readonly prevArea: Record<Who, AreaId> = { tuan: "home", shu: "home" };
-  private readonly serial: Record<Who, number> = { tuan: 0, shu: 0 };
-  private readonly lookAt = new THREE.Vector3();
-  private readonly notebook: THREE.Group;
-  private spoken = new Set<string>();
-  private lines: { hello: string; reply: string; sign: string; signed: string; photo: string; bye: string } | null = null;
-
-  constructor(private readonly world: World) {
-    this.char = buildExtra("shopper", { seed: 42 });
-    this.char.root.visible = false;
-    this.char.nameTag.visible = false;
-    this.char.setExpression("smile");
-    this.mover = new Mover(this.char.root.position, world.area("home").nav);
-    // the autograph notebook the fan holds out when asking for a signature
-    this.notebook = new THREE.Group();
-    const cover = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.4, 0.035),
-      new THREE.MeshStandardMaterial({ color: "#ff2442", roughness: 0.7 }));
-    const page = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.36, 0.04),
-      new THREE.MeshStandardMaterial({ color: "#fff8ec", roughness: 0.9 }));
-    page.position.z = 0.006;
-    const pen = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 8),
-      new THREE.MeshStandardMaterial({ color: "#2c5f6e", roughness: 0.5 }));
-    pen.position.set(0.2, 0, 0.05); pen.rotation.z = 0.5;
-    this.notebook.add(cover, page, pen);
-    this.notebook.position.set(0, 0.95, 0.42);
-    this.notebook.rotation.x = -0.5;
-    this.notebook.visible = false;
-    this.char.root.add(this.notebook);
-  }
-  get pos(): THREE.Vector3 { return this.char.root.position; }
-  get visible(): boolean { return this.phase !== "idle"; }
-
-  private start(person: PersonActor): boolean {
-    const area = person.area;
-    const nav = this.world.area(area).nav;
-    const [bx1, bz1, bx2, bz2] = this.world.area(area).bounds;
-    // beside the influencer, a little in front, on free floor
-    let beside: Point | null = null;
-    for (const r of [0.85, 1.05, 1.3]) {
-      for (let k = 0; k < 16 && !beside; k++) {
-        const a = (k / 16) * TAU;
-        const q: Point = [person.pos.x + Math.sin(a) * r, person.pos.z + Math.cos(a) * r];
-        if (q[0] > bx1 + 0.4 && q[0] < bx2 - 0.4 && q[1] > bz1 + 0.4 && q[1] < bz2 - 0.4 && !nav.blocked(q[0], q[1])) beside = q;
-      }
-      if (beside) break;
-    }
-    if (!beside) return false;
-    // spawn a few metres away, preferring the camera side (+z), with a
-    // real walking route to the influencer that avoids the furniture
-    let best: { spawn: Point; path: Point[] } | null = null;
-    for (const r of [5.2, 4.2, 6.2, 3.4]) {
-      for (let k = 0; k < 24 && !best; k++) {
-        const a = (k / 24) * TAU;
-        const q: Point = [person.pos.x + Math.sin(a) * r, person.pos.z + Math.cos(a) * r];
-        if (q[0] < bx1 + 0.4 || q[0] > bx2 - 0.4 || q[1] < bz1 + 0.4 || q[1] > bz2 - 0.4 || nav.blocked(q[0], q[1])) continue;
-        const path = this.world.route(nav, q, beside);
-        if (path && pathLength({ x: q[0], z: q[1] }, path) > 1.6) best = { spawn: q, path };
-      }
-      if (best) break;
-    }
-    if (!best) return false;
-    // a brand-new passer-by every time: different seed (hair style and
-    // colour, skin, clothes), build, height, name and voice
-    let seed = 1 + Math.floor(Math.random() * 900);
-    if (seed === this.lastSeed) seed += 7;
-    this.lastSeed = seed;
-    const female = Math.random() < 0.55;
-    const parent = this.char.root.parent;
-    this.char.root.remove(this.notebook);
-    this.char.dispose();
-    this.char = buildExtra("shopper", { seed, build: female ? "shu" : "tuan" });
-    this.char.root.scale.multiplyScalar(0.94 + Math.random() * 0.13);
-    this.char.nameTag.visible = false;
-    this.char.setExpression("smile");
-    this.char.root.add(this.notebook);
-    if (parent) parent.add(this.char.root);
-    this.fanName = pickLine(`name${female ? "f" : "m"}`, FAN_NAMES[female ? "shu" : "tuan"]);
-    this.fanPitch = female ? 1.3 + Math.random() * 0.25 : 0.78 + Math.random() * 0.14;
-    this.area = area;
-    this.target = person;
-    this.spawn = best.spawn;
-    this.pos.set(best.spawn[0], this.world.floorY(area, best.spawn[0], best.spawn[1]), best.spawn[1]);
-    this.char.root.visible = true;
-    this.char.setPose("stand", { blend: 0 });
-    this.char.snap(best.spawn[0], best.spawn[1], Math.atan2(person.pos.x - best.spawn[0], person.pos.z - best.spawn[1]));
-    this.mover.nav = nav;
-    this.mover.start(best.path, 1.45);
-    this.heading = this.mover.heading;
-    this.char.setAction("wave", { intensity: 1.1 });
-    this.phase = "approach";
-    this.t = 0;
-    return true;
-  }
-
-  private finish(): void {
-    if (this.target) this.target.fanFace = null;
-    this.phase = "idle";
-    this.target = null;
-    // another, different fan may come by later on the same outing
-    this.nextFanAt = this.clock + 22 + Math.random() * 30;
-    this.char.root.visible = false;
-    this.mover.stop();
-  }
-
-  update(dt: number, people: readonly PersonActor[], bodies: readonly Body[]): void {
-    this.clock += dt;
-    for (const p of people) {
-      if (p.area !== this.prevArea[p.who]) {
-        this.prevArea[p.who] = p.area;
-        if (p.area !== "home" && p.area !== "town") this.serial[p.who]++;
-        // arriving somewhere public: a fan may spot them within seconds
-        if (FAN_PLACES.has(p.area)) this.nextFanAt = Math.min(this.nextFanAt, this.clock + 2 + Math.random() * 4);
-      }
-    }
-    if (this.phase === "idle") {
-      if (this.clock >= this.nextFanAt) {
-        for (const p of people) {
-          if (!FAN_PLACES.has(p.area) || !p.arrived || !isInfluencer(p.who)) continue;
-          if (this.start(p)) break;
-          this.nextFanAt = this.clock + 8;
-        }
-      }
-      if (this.phase === "idle") return;
-    }
-    const target = this.target;
-    if (!target || target.area !== this.area) { this.finish(); return; }
-    this.t += dt;
-    // the influencer stops and turns face to face with the fan at once
-    const selfie = this.phase === "greet" && this.t >= 8.2 && this.t < 10.6;
-    target.fanFace = selfie ? { x: target.pos.x, z: target.pos.z + 6 } : { x: this.pos.x, z: this.pos.z };
-    let speed = 0;
-    if (this.phase === "approach" || this.phase === "leave") {
-      const done = this.mover.step(dt, bodies);
-      speed = this.mover.speed;
-      this.heading = this.mover.heading;
-      this.pos.y = this.world.floorY(this.area, this.pos.x, this.pos.z);
-      if (done) {
-        if (this.phase === "leave") { this.finish(); return; }
-        this.phase = "greet";
-        this.t = 0;
-        this.spoken = new Set();
-        this.lines = null;
-        this.char.setAction("cheer", { intensity: 1.1 });
-      }
-    } else {
-      // Face the influencer: hello and chat, autograph, selfie, goodbye.
-      // 小鼠/小團 answer back, sign the notebook and pose for the photo.
-      this.heading = selfie ? 0 : Math.atan2(target.pos.x - this.pos.x, target.pos.z - this.pos.z);
-      this.char.setLookAt(this.lookAt.set(target.pos.x, target.pos.y + 1.2, target.pos.z));
-      const name = target.who === "shu" ? "小鼠" : "小團";
-      const fill = (line: string) => line.replaceAll("{name}", name).replace("小團（小鼠）", target.who === "shu" ? "小團" : "小鼠");
-      if (!this.lines) {
-        this.lines = {
-          hello: fill(pickLine("hello", FAN_HELLO)),
-          reply: pickLine(`reply${target.who}`, FAN_REPLY[target.who]),
-          sign: pickLine("sign", FAN_SIGN),
-          signed: pickLine(`signed${target.who}`, FAN_SIGNED[target.who]),
-          photo: pickLine("photo", FAN_PHOTO),
-          bye: fill(pickLine("bye", FAN_BYE)),
-        };
-      }
-      const lines = this.lines;
-      const sayOnce = (key: string, at: number, speaker: string, line: string, kind: FanTalkDetail["kind"] = "talk") => {
-        if (this.t >= at && !this.spoken.has(key)) {
-          this.spoken.add(key);
-          const isFan = speaker === this.fanName;
-          fanSay({ speaker, line, who: target.who, kind, place: this.area, fan: isFan, pitch: isFan ? this.fanPitch : undefined });
-        }
-      };
-      sayOnce("hello", 0.1, this.fanName, lines.hello);
-      sayOnce("reply", 2.2, name, lines.reply);
-      sayOnce("sign", 4.2, this.fanName, lines.sign, "sign");
-      sayOnce("signed", 6.4, name, lines.signed, "sign");
-      sayOnce("photo", 8.2, this.fanName, lines.photo, "photo");
-      sayOnce("bye", 10.6, this.fanName, lines.bye);
-      const action: PersonAction =
-        this.t < 2.2 ? "cheer" : this.t < 4.2 ? "talk" : this.t < 8.2 ? "carry" : this.t < 10.6 ? "callVideo" : "wave";
-      if (this.char.action !== action) this.char.setAction(action, { intensity: 1.1 });
-      this.notebook.visible = this.t >= 4.2 && this.t < 8.2;
-      const theirs: PersonAction =
-        this.t < 2.2 ? "wave" : this.t < 4.2 ? "talk" : this.t < 8.2 ? "press" : this.t < 10.6 ? "callVideo" : "wave";
-      if (target.char.action !== theirs) target.char.setAction(theirs, { intensity: 1.05 });
-      if (this.t >= 11.8) {
-        this.notebook.visible = false;
-        const nav = this.world.area(this.area).nav;
-        const path = this.world.route(nav, [this.pos.x, this.pos.z], this.spawn);
-        if (!path) { this.finish(); return; }
-        this.mover.nav = nav;
-        this.mover.start(path, 1.45);
-        this.char.setAction("wave", { intensity: 1 });
-        this.phase = "leave";
-        this.t = 0;
-      }
-    }
-    this.char.update(dt, speed, this.heading);
-  }
-  dispose(): void { this.char.dispose(); }
-}
 
 /* ---------------- everyone together ---------------- */
 
@@ -1976,14 +1405,8 @@ export class Actors {
   private readonly heldFromQuat = new THREE.Quaternion();
   /** The 月嫂: interviewing in the living room, or hired and looking
       after 小鼠 and the baby around the home. */
-  readonly yuesao = new THREE.Group();
-  private yuesaoChar: PersonCharacter | null = null;
-  private yuesaoTag = "";
-  private yuesaoId = "";
-  private yuesaoMover: Mover | null = null;
-  private yuesaoTask = 0;
-  private yuesaoTaskT = 0;
-  private yuesaoCheckT = 0;
+  private readonly yuesaoCtrl: YuesaoController;
+  readonly yuesao: THREE.Group;
   /** The growing child: sits, crawls, stands, toddles, then walks and
       talks. Height, clothes and hair change with age; the parents do not. */
   private readonly child: THREE.Group;
@@ -2015,33 +1438,13 @@ export class Actors {
   private babyT = 0;
   private babyMoodUntil = 0;
   private photoPoseUntil = 0;
-  /** Their vehicle: parked at the front door at home, parked by the
-      entrance while they are out, and driven in with both of them
-      seated (seatbelts on, baby in the child seat) on arrival. */
-  readonly vehicle = new THREE.Group();
-  private vehicleKey = "";
-  private vehicleMesh: THREE.Group | null = null;
-  private driveClones: { tuan: PersonCharacter; shu: PersonCharacter } | null = null;
-  private driveBelts: THREE.Mesh[] = [];
-  /** Boarding, driving past scenery, parking and getting out — one
-      continuous sequence, never a teleport with a caption. */
-  private driveSeq: {
-    mode: "depart" | "arrive"; t: number; shape: CarShape; baby: boolean;
-    carX: number; carZ: number; seated: boolean; done: boolean;
-  } | null = null;
-  /** Road, trees, lamps and houses the car drives past. */
-  readonly road = new THREE.Group();
-  private roadBuilt = false;
-  private vehicleCheckT = 0;
+  /** Their vehicle & road scenery controller. */
+  private readonly vehicleCtrl: VehicleController;
+  readonly vehicle: THREE.Group;
+  readonly road: THREE.Group;
   /** Tenants living upstairs + the applicant interviewing at home. */
-  readonly tenants = new THREE.Group();
-  private tenantChars = new Map<string, {
-    char: PersonCharacter; mover: Mover; room: number; task: number; taskT: number;
-    phase: "inside" | "down" | "street" | "up"; stairT: number;
-  }>();
-  private interviewChar: PersonCharacter | null = null;
-  private interviewId = "";
-  private tenantCheckT = 0;
+  private readonly tenantsCtrl: TenantsController;
+  readonly tenants: THREE.Group;
   private scene: Scene3D | null = null;
   /** Tests can send someone to a spot; the next scene change ends it. */
   private readonly orders: { tuan?: Point | SpotId; shu?: Point | SpotId } = {};
@@ -2060,6 +1463,13 @@ export class Actors {
     this.ctx = { sofa: 0, cat: this.cat, catBusy: false, tv: null, tvMood: null, call: null, doors: null, viewer: null, mayPass: () => true };
     this.moments = new Moments(home.group);
     this.fan = new FanActor(world);
+    this.yuesaoCtrl = new YuesaoController(world);
+    this.yuesao = this.yuesaoCtrl.group;
+    this.vehicleCtrl = new VehicleController({ tuan: this.tuan.char.root, shu: this.shu.char.root });
+    this.vehicle = this.vehicleCtrl.vehicle;
+    this.road = this.vehicleCtrl.road;
+    this.tenantsCtrl = new TenantsController(world);
+    this.tenants = this.tenantsCtrl.group;
     this.bellyMat = new THREE.MeshStandardMaterial({ color: "#e58aa5", roughness: 0.9 });
     this.belly = new THREE.Mesh(bellyGeometry(), this.bellyMat);
     this.belly.visible = false;
@@ -2363,21 +1773,19 @@ export class Actors {
       window.addEventListener("photo-pose", () => { this.photoPoseUntil = performance.now() + 2600; });
       window.addEventListener("drive-arrive", (e) => {
         const d = (e as CustomEvent).detail as { shape: CarShape; color: string; baby: boolean; at: [number, number] };
-        this.startDrive(d.shape, d.color, d.baby, d.at);
+        this.vehicleCtrl.startDrive(d.shape, d.color, d.baby, d.at);
       });
       window.addEventListener("drive-depart", (e) => {
         const d = (e as CustomEvent).detail as { shape: CarShape; color: string; baby: boolean; at: [number, number] };
-        this.startDepart(d.shape, d.color, d.baby, d.at);
+        this.vehicleCtrl.startDepart(d.shape, d.color, d.baby, d.at);
       });
       window.addEventListener("baby-mood", (e) => {
-      const mood = (e as CustomEvent<string>).detail as "sleep" | "awake" | "cry";
-      this.babyFigure.setMood(mood); this.heldBaby.setMood(mood);
-      this.babyMoodUntil = performance.now() + 9000;
-    });
-    window.addEventListener("trunk-open", (e) => {
-        const open = (e as CustomEvent).detail as boolean;
-        const trunk = this.vehicleMesh?.getObjectByName("mv-trunk");
-        if (trunk) trunk.rotation.x = open ? -0.95 : 0;
+        const mood = (e as CustomEvent<string>).detail as "sleep" | "awake" | "cry";
+        this.babyFigure.setMood(mood); this.heldBaby.setMood(mood);
+        this.babyMoodUntil = performance.now() + 9000;
+      });
+      window.addEventListener("trunk-open", (e) => {
+        this.vehicleCtrl.setTrunkOpen((e as CustomEvent).detail as boolean);
       });
     } catch { /* no window in tests */ }
   }
@@ -2408,7 +1816,7 @@ export class Actors {
     this.apply();
   }
   private apply(): void {
-    this.world.onWheels = this.driveSeq !== null;
+    this.world.onWheels = this.vehicleCtrl.active;
     const s = this.scene;
     if (!s) return;
     for (const p of this.people) {
@@ -2697,10 +2105,15 @@ export class Actors {
       this.shu.char.setExpression("happy");
     }
     this.updatePregnancy(dt);
-    this.updateVehicle(dt);
-    this.updateYuesao(dt);
-    this.updateTenants(dt);
+    this.vehicleCtrl.update(dt, this.tuan.area);
+    this.yuesaoCtrl.update(dt, this.clock, this.people.some((p) => p.area === "home" || p.bound === "home"));
+    this.tenantsCtrl.update(dt, this.clock, this.tuan.area);
   }
+
+  /** Cabin view: fade the vehicle shell so the dashboard, wheel, couple and road ahead are visible from inside. */
+  setDriveInside(inside: boolean): void { this.vehicleCtrl.setDriveInside(inside); }
+  /** Where the camera looks while a drive sequence runs: the car itself. */
+  vehicleFocus(): THREE.Vector3 | null { return this.vehicleCtrl.vehicleFocus(); }
 
   /** libie sees them off, and is at the door again when they come back. She herself never goes out. */
   private doorT = 0;
@@ -2721,581 +2134,6 @@ export class Actors {
       who = back ?? null;
     }
     this.cat.door(kind, who, kind === "watch" && who !== null);
-  }
-
-  /** The 月嫂 at home: a candidate standing in the living room for
-      her interview, or the hired 月嫂 moving between the kitchen
-      (月子餐）, the crib (holding / soothing / nappies) and 小鼠.
-      State comes from localStorage, written by the interview panel. */
-  private updateYuesao(dt: number): void {
-    this.yuesaoCheckT -= dt;
-    if (this.yuesaoCheckT <= 0) {
-      this.yuesaoCheckT = 0.6;
-      let want = "";
-      try {
-        const st = JSON.parse(localStorage.getItem("home-yuesao") ?? "{}") as { hiredId?: string; interviewId?: string };
-        want = st.interviewId || st.hiredId || "";
-      } catch { want = ""; }
-      const atHome = this.people.some((p) => p.area === "home" || p.bound === "home");
-      if (!atHome) want = "";
-      if (want !== this.yuesaoId) {
-        this.yuesaoId = want;
-        if (this.yuesaoChar) { this.yuesao.remove(this.yuesaoChar.root); this.yuesaoChar = null; }
-        const cand = yuesaoById(want);
-        if (cand) {
-          this.yuesaoChar = buildExtra("nurse", { seed: cand.seed, build: "shu" });
-          this.yuesaoTag = "";
-          this.yuesaoChar.setExpression("smile");
-          this.yuesaoChar.root.position.set(0.8, 0, -1.2); // living room
-          this.yuesaoChar.root.rotation.y = Math.PI;
-          this.yuesao.add(this.yuesaoChar.root);
-          this.yuesaoMover = new Mover(this.yuesaoChar.root.position, this.world.area("home").nav);
-          this.yuesaoTask = 0; this.yuesaoTaskT = 0;
-        }
-      }
-    }
-    const char = this.yuesaoChar;
-    if (!char || !this.yuesaoMover) return;
-    {
-      const cand = yuesaoById(this.yuesaoId);
-      let hiredNow = false;
-      try {
-        const st = JSON.parse(localStorage.getItem("home-yuesao") ?? "{}") as { hiredId?: string; interviewId?: string };
-        hiredNow = !st.interviewId && st.hiredId === this.yuesaoId;
-      } catch { hiredNow = false; }
-      const label = cand ? (hiredNow ? `月嫂${cand.name}` : `面試·${cand.name}`) : "";
-      if (label && label !== this.yuesaoTag) {
-        this.yuesaoTag = label;
-        char.root.remove(char.nameTag);
-        char.nameTag = nameplate(label, "shu");
-        char.nameTag.scale.set(0.56, 0.175, 1);
-        char.nameTag.visible = true;
-        char.root.add(char.nameTag);
-      }
-    }
-    let hired = false;
-    try {
-      const st = JSON.parse(localStorage.getItem("home-yuesao") ?? "{}") as { hiredId?: string; interviewId?: string };
-      hired = !st.interviewId && st.hiredId === this.yuesaoId;
-    } catch { hired = false; }
-    if (!hired) { // interview: stand facing the couple, answer questions
-      char.setPose("stand");
-      char.setAction("talk");
-      char.root.rotation.y = Math.PI + Math.sin(this.clock * 0.6) * 0.15;
-      char.update(dt, 0, char.root.rotation.y);
-      return;
-    }
-    /* Hired: a round of care — cook 月子餐 in the kitchen, hold and
-       soothe the baby by the crib, change nappies, bring food to 小鼠. */
-    const tasks: { at: Point; facing: number; action: PersonAction; secs: number }[] = [
-      { at: [0.2, 5.2], facing: 0, action: "stir", secs: 14 },        // kitchen: 月子餐
-      { at: [-13.2, -1.6], facing: -Math.PI / 2, action: "holdBaby", secs: 14 }, // by the crib
-      { at: [-13.2, -2.7], facing: -Math.PI / 2, action: "press", secs: 10 },    // nappy change
-      { at: [1.6, -1.4], facing: Math.PI, action: "serve", secs: 10 },           // bring food out
-    ];
-    const task = tasks[this.yuesaoTask % tasks.length]!;
-    this.yuesaoTaskT += dt;
-    if (!this.yuesaoMover.moving && Math.hypot(char.root.position.x - task.at[0], char.root.position.z - task.at[1]) > 0.35) {
-      const nav = this.world.area("home").nav;
-      const from: Point = [char.root.position.x, char.root.position.z];
-      const path = this.world.route(nav, from, nav.nearestOpen(task.at) ?? task.at) ?? [task.at];
-      this.yuesaoMover.start(path, 1.25);
-    }
-    if (this.yuesaoMover.moving) {
-      char.setPose("stand");
-      char.setAction(null);
-      this.yuesaoMover.step(dt, []);
-      char.root.rotation.y = this.yuesaoMover.heading;
-    } else {
-      char.setPose("stand");
-      char.setAction(task.action);
-      char.root.rotation.y = task.facing;
-      if (this.yuesaoTaskT > task.secs) { this.yuesaoTask += 1; this.yuesaoTaskT = 0; }
-    }
-    char.update(dt, this.yuesaoMover.moving ? this.yuesaoMover.speed : 0, char.root.rotation.y);
-  }
-
-  /** Where the vehicle parks: home front door, or the place entrance. */
-  private vehicleSpot(): { x: number; y: number; z: number } | null {
-    const { area } = this.tuan;
-    const away = area !== "town" && localStorage.getItem("home-arrival") === "vehicle";
-    const [x, z] = parkingOf(away ? area : "home");
-    // upstairs is a floor above the street
-    return { x, y: away && area === "upstairs" ? -2.82 : 0, z };
-  }
-  private readGarage(): { shape: CarShape; color: string; baby: boolean } | null {
-    try {
-      const garage = JSON.parse(localStorage.getItem("home-vehicles") ?? "{}") as Partial<Garage>;
-      const active = garage.owned?.find((v) => v.uid === garage.activeUid) ?? garage.owned?.[0];
-      if (!active) return null;
-      const model = vehicleModel(active.modelId);
-      if (!model) return null;
-      return { shape: model.shape, color: active.color, baby: getPregnancyVisual().stage === "born" };
-    } catch { return null; }
-  }
-  private buildVehicleMesh(shape: CarShape, color: string, baby: boolean, babyFigure = true): THREE.Group {
-    const mesh = buildVehicle(shape, color);
-    if (baby && shape !== "scooter" && shape !== "bike" && shape !== "bus") {
-      childSeat(mesh, (mesh.userData.seatX as number) || 0.4, mesh.userData.backZ as number);
-      if (babyFigure) {
-        const seatBaby = buildBaby({ blanket: "#f6c9d4", seed: 7 });
-        seatBaby.group.scale.setScalar(0.72);
-        seatBaby.group.position.set((mesh.userData.seatX as number) || 0.4, 0.78, (mesh.userData.backZ as number) + 0.05);
-        seatBaby.group.rotation.x = -0.55; // reclined in the safety seat, face up, harness on
-        mesh.add(seatBaby.group);
-      }
-    }
-    return mesh;
-  }
-  private fadedShell: { mesh: THREE.Mesh; material: THREE.Material }[] = [];
-  /** Cabin view: fade the vehicle shell so the dashboard, wheel, the
-      couple and the road ahead are actually visible from inside;
-      follow view restores the solid body. People stay solid. */
-  setDriveInside(inside: boolean): void {
-    for (const f of this.fadedShell) f.mesh.material = f.material;
-    this.fadedShell = [];
-    if (!inside || !this.vehicleMesh) return;
-    const people = new Set<THREE.Object3D>();
-    if (this.driveClones) {
-      this.driveClones.tuan.root.traverse((o) => people.add(o));
-      this.driveClones.shu.root.traverse((o) => people.add(o));
-    }
-    /* Dashboard, wheel, gauges and seats stay solid: only the shell fades. */
-    this.vehicleMesh.getObjectByName("mv-interior")?.traverse((o) => people.add(o));
-    this.vehicleMesh.traverse((o) => {
-      if (!(o instanceof THREE.Mesh) || people.has(o)) return;
-      const mat = o.material as THREE.MeshStandardMaterial;
-      if (!mat || mat.transparent) return; // glass stays as it is
-      this.fadedShell.push({ mesh: o, material: mat });
-      const faded = mat.clone();
-      faded.transparent = true;
-      faded.opacity = 0.14;
-      faded.depthWrite = false;
-      o.material = faded;
-    });
-  }
-  /** Where the camera looks while a drive sequence runs: the car itself. */
-  vehicleFocus(): THREE.Vector3 | null {
-    if (!this.driveSeq) return null;
-    return new THREE.Vector3(this.vehicle.position.x, 0.85, this.vehicle.position.z);
-  }
-  private buildRoad(): void {
-    if (this.roadBuilt) return;
-    this.roadBuilt = true;
-    const mat = (hex: string, rough = 0.9) => new THREE.MeshStandardMaterial({ color: hex, roughness: rough });
-    const box = (w: number, h: number, d: number, hex: string, x: number, y: number, z: number, ry = 0) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(hex));
-      m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true;
-      this.road.add(m); return m;
-    };
-    box(76, 0.06, 3.6, "#4a4a52", 8, -0.03, 0);                    // road
-    box(76, 0.09, 0.9, "#cfc4ae", 8, -0.015, -2.25);              // pavements
-    box(76, 0.09, 0.9, "#cfc4ae", 8, -0.015, 2.25);
-    box(76, 0.04, 2.6, "#8fbf7f", 8, -0.04, -4.1);                // grass verges
-    box(76, 0.04, 2.6, "#8fbf7f", 8, -0.04, 4.1);
-    for (let x = -28; x < 46; x += 2.2) box(1.1, 0.02, 0.14, "#fdf6ec", x, 0.012, 0);
-    const treeCols = ["#6d9a62", "#7fae72", "#e8a8bc", "#5c8a54"];
-    for (let i = 0; i < 16; i++) {
-      const x = -26 + i * 4.6 + (i % 3) * 0.7;
-      for (const sd of [-1, 1]) {
-        if ((i + (sd > 0 ? 1 : 0)) % 3 === 2) continue;
-        const z = sd * (4.6 + (i % 2) * 0.8);
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 1.1, 8), mat("#7a5230"));
-        trunk.position.set(x, 0.55, z); trunk.castShadow = true; this.road.add(trunk);
-        const crown = new THREE.Mesh(new THREE.SphereGeometry(0.85 + (i % 3) * 0.16, 14, 11), mat(treeCols[i % 4]!, 0.95));
-        crown.position.set(x, 1.75, z); crown.castShadow = true; this.road.add(crown);
-      }
-    }
-    for (let i = 0; i < 9; i++) {
-      const x = -24 + i * 8.5;
-      for (const sd of [-1, 1]) {
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.5, 8), mat("#3a3f44", 0.6));
-        pole.position.set(x, 1.25, sd * 2.7); this.road.add(pole);
-        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 9),
-          new THREE.MeshStandardMaterial({ color: "#fff6e0", emissive: new THREE.Color("#ffe9b8"), emissiveIntensity: 1.1 }));
-        lamp.position.set(x, 2.58, sd * 2.7); this.road.add(lamp);
-      }
-    }
-    const houseCols = ["#f3e2c8", "#e8d5e0", "#d5e4d8", "#f6e8d3", "#dde6f0"];
-    for (let i = 0; i < 7; i++) {
-      const x = -22 + i * 10.5;
-      for (const sd of [-1, 1]) {
-        if ((i + (sd > 0 ? 2 : 0)) % 3 === 1) continue;
-        const z = sd * 8.6;
-        box(3.6, 2.2, 3.0, houseCols[i % 5]!, x, 1.1, z);
-        const roof = box(4.0, 0.16, 2.1, "#a85a44", x, 2.55, z - sd * 0.72);
-        roof.rotation.x = sd * 0.62;
-        const roof2 = box(4.0, 0.16, 2.1, "#a85a44", x, 2.55, z + sd * 0.72);
-        roof2.rotation.x = -sd * 0.62;
-        for (const ox of [-0.9, 0.9]) {
-          const win = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.8, 0.06),
-            new THREE.MeshStandardMaterial({ color: "#ffe9b8", emissive: new THREE.Color("#ffdf9e"), emissiveIntensity: 0.7 }));
-          win.position.set(x + ox, 1.25, z - sd * 1.53); this.road.add(win);
-        }
-        box(0.75, 1.5, 0.08, "#7a4a30", x, 0.75, z - sd * 1.53);
-      }
-    }
-    this.road.visible = false;
-  }
-  private driveClonesReady(): { tuan: PersonCharacter; shu: PersonCharacter } {
-    if (!this.driveClones) {
-      this.driveClones = { tuan: buildTuan(), shu: buildShu() };
-      this.driveClones.tuan.nameTag.visible = false;
-      this.driveClones.shu.nameTag.visible = false;
-    }
-    return this.driveClones;
-  }
-  /** Seat both clones with seatbelts across their chests; the baby is
-      already in the child seat (car) or in 小鼠's arms (bus). */
-  private seatClones(shape: CarShape, baby: boolean): void {
-    const clones = this.driveClonesReady();
-    const mesh = this.vehicleMesh!;
-    const { seatX, frontZ, backZ, seatY } = mesh.userData as
-      { seatX: number; frontZ: number; backZ: number; seatY: number };
-    const bike = shape === "scooter" || shape === "bike";
-    const seat = (clone: PersonCharacter, x: number, z: number) => {
-      clone.setPose("sit");
-      clone.setOutfit("outing");
-      clone.root.position.set(x, seatY - 0.08, z);
-      clone.root.rotation.set(0, 0, 0);
-      clone.root.visible = true;
-      mesh.add(clone.root);
-      if (!bike) {
-        const belt = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.62, 0.02),
-          new THREE.MeshStandardMaterial({ color: "#2e2c34", roughness: 0.9 }));
-        belt.position.set(x > 0 ? -0.06 : 0.06, 0.78, 0.17);
-        belt.rotation.z = x > 0 ? 0.62 : -0.62;
-        clone.root.add(belt);
-        this.driveBelts.push(belt);
-      }
-    };
-    seat(clones.tuan, bike ? 0 : -seatX, frontZ);
-    seat(clones.shu, bike ? 0 : seatX, bike ? backZ : frontZ);
-    clones.tuan.setAction("push"); // hands on the wheel
-    clones.shu.setAction(baby && shape === "bus" ? "holdBaby" : "talk");
-    if (baby && shape === "bus") {
-      const held = buildBaby({ blanket: "#f6c9d4", seed: 7 });
-      held.group.scale.setScalar(0.72);
-      held.group.position.set(0, 0.62, 0.3);
-      held.group.rotation.set(-0.5, Math.PI / 2, 0.25);
-      clones.shu.root.add(held.group);
-      this.driveBelts.push(held.group as unknown as THREE.Mesh);
-    }
-  }
-  private clearBelts(): void {
-    for (const b of this.driveBelts) b.removeFromParent();
-    this.driveBelts = [];
-  }
-  private setDoors(open: number): void {
-    for (const name of ["mv-door-l", "mv-door-r"]) {
-      const door = this.vehicleMesh?.getObjectByName(name);
-      if (door) door.rotation.y = (name === "mv-door-l" ? -1 : 1) * open * 0.85;
-    }
-  }
-  /** Leave: walk to the car, open the doors, sit, belts on, baby in
-      the child seat, then drive off past trees, lamps and houses. */
-  private startDepart(shape: CarShape, color: string, baby: boolean, at: [number, number]): void {
-    this.buildRoad();
-    this.clearBelts();
-    this.vehicle.clear();
-    this.vehicleMesh = this.buildVehicleMesh(shape, color, baby);
-    this.vehicle.add(this.vehicleMesh);
-    this.vehicle.position.set(shape === "bus" ? at[0] - 17 : at[0], 0, at[1]);
-    this.vehicle.rotation.y = Math.PI / 2;
-    this.vehicle.visible = true;
-    this.road.position.set(at[0], 0, at[1]);
-    this.road.visible = true;
-    const clones = this.driveClonesReady();
-    for (const [clone, dz] of [[clones.tuan, 2.6], [clones.shu, -2.6]] as const) {
-      clone.setPose("stand");
-      clone.setOutfit("outing");
-      clone.setAction(null);
-      clone.root.position.set(at[0] - 3.4, 0, at[1] + dz * 0.55);
-      clone.root.rotation.set(0, Math.PI / 2, 0);
-      clone.root.visible = true;
-      this.road.add(clone.root);
-      clone.root.position.set(-3.4, 0, dz * 0.55);
-    }
-    this.tuan.char.root.visible = false;
-    this.shu.char.root.visible = false;
-    this.driveSeq = { mode: "depart", t: 0, shape, baby, carX: at[0], carZ: at[1], seated: false, done: false };
-  }
-  /** Arrive: drive in past the scenery, park, doors open, both get
-      out and walk to the entrance; then the real people take over. */
-  private startDrive(shape: CarShape, color: string, baby: boolean, at: [number, number]): void {
-    this.buildRoad();
-    this.clearBelts();
-    this.vehicle.clear();
-    this.vehicleMesh = this.buildVehicleMesh(shape, color, baby);
-    this.vehicle.add(this.vehicleMesh);
-    this.vehicle.position.set(at[0] - 17, 0, at[1]);
-    this.vehicle.rotation.y = Math.PI / 2;
-    this.vehicle.visible = true;
-    this.road.position.set(at[0], 0, at[1]);
-    this.road.visible = true;
-    this.seatClones(shape, baby);
-    this.tuan.char.root.visible = false;
-    this.shu.char.root.visible = false;
-    this.driveSeq = { mode: "arrive", t: 0, shape, baby, carX: at[0], carZ: at[1], seated: true, done: false };
-  }
-  private updateVehicle(dt: number): void {
-    const seq = this.driveSeq;
-    if (seq) {
-      seq.t += dt;
-      const t = seq.t;
-      const clones = this.driveClonesReady();
-      const mesh = this.vehicleMesh!;
-      const { frontZ, w } = mesh.userData as { frontZ: number; w: number };
-      const doorSide = (sd: number): [number, number] =>
-        [this.vehicle.position.x + frontZ, seq.carZ + sd * ((w || 1.6) / 2 + 0.62)];
-      const walkClone = (clone: PersonCharacter, from: [number, number], to: [number, number], k: number) => {
-        const x = from[0] + (to[0] - from[0]) * k;
-        const z = from[1] + (to[1] - from[1]) * k;
-        clone.root.position.set(x - seq.carX, 0, z - seq.carZ);
-        clone.root.rotation.y = Math.atan2(to[0] - from[0], to[1] - from[1]);
-        clone.setPose("stand");
-        clone.setAction(null);
-        clone.update(dt, k > 0 && k < 1 ? 1.25 : 0, clone.root.rotation.y);
-      };
-      const wheel = mesh.getObjectByName("mv-wheel");
-      if (seq.mode === "depart") {
-        const busIn = seq.shape === "bus" ? 2.2 : 0;
-        if (seq.shape === "bus" && t < busIn) {
-          const k = 1 - Math.pow(1 - t / busIn, 3);
-          this.vehicle.position.x = seq.carX - 17 + 17 * k;
-        }
-        const boardT = t - busIn;
-        if (boardT >= 0 && boardT < 2.6 && !seq.seated) {
-          const k = Math.min(1, boardT / 2.6);
-          const ease = k * k * (3 - 2 * k);
-          walkClone(clones.tuan, [seq.carX - 3.4, seq.carZ + 1.43], doorSide(1), ease);
-          walkClone(clones.shu, [seq.carX - 3.4, seq.carZ - 1.43], doorSide(-1), ease);
-          this.setDoors(Math.max(0, Math.min(1, (boardT - 1.7) / 0.7)));
-        } else if (boardT >= 2.6 && !seq.seated) {
-          seq.seated = true;
-          this.seatClones(seq.shape, seq.baby);
-        }
-        if (seq.seated) {
-          clones.tuan.update(dt, 0, 0);
-          clones.shu.update(dt, 0, 0);
-          const driveT = boardT - 3.6;
-          this.setDoors(driveT < 0 ? Math.max(0, 1 - (boardT - 2.9) / 0.6) : 0);
-          if (driveT >= 0) {
-            const k = Math.min(1, driveT / 4.6);
-            this.vehicle.position.x = seq.carX + 30 * k * k * (0.35 + 0.65 * k);
-            this.vehicle.position.y = Math.abs(Math.sin(t * 9)) * 0.012;
-            if (wheel) wheel.rotation.z = Math.sin(t * 1.7) * 0.55;
-          }
-          if (boardT > 8.8 && !seq.done) {
-            seq.done = true;
-            this.driveSeq = null;
-            this.road.visible = false;
-            // the arrive half replaces the vehicle; keep clones seated till then
-          }
-        }
-      } else {
-        // arrive
-        if (t < 3.8) {
-          const k = 1 - Math.pow(1 - t / 3.8, 3);
-          this.vehicle.position.x = seq.carX - 17 + 17 * k;
-          this.vehicle.position.y = Math.abs(Math.sin(t * 9)) * 0.012 * (1 - k);
-          if (wheel) wheel.rotation.z = Math.sin(t * 1.7) * 0.55 * (1 - k);
-          clones.tuan.update(dt, 0, 0);
-          clones.shu.update(dt, 0, 0);
-        } else if (t < 4.6) {
-          this.vehicle.position.x = seq.carX;
-          this.vehicle.position.y = 0;
-          this.setDoors(Math.min(1, (t - 3.8) / 0.6));
-          clones.tuan.update(dt, 0, 0);
-          clones.shu.update(dt, 0, 0);
-        } else if (t < 7.0) {
-          if (seq.seated) {
-            seq.seated = false;
-            this.clearBelts();
-            for (const clone of [clones.tuan, clones.shu]) {
-              clone.setPose("stand");
-              clone.setAction(null);
-              this.road.add(clone.root);
-            }
-          }
-          const k = Math.min(1, (t - 4.6) / 2.4);
-          const ease = k * k * (3 - 2 * k);
-          walkClone(clones.tuan, doorSide(1), [seq.carX - 3.4, seq.carZ + 1.43], ease);
-          walkClone(clones.shu, doorSide(-1), [seq.carX - 3.4, seq.carZ - 1.43], ease);
-          this.setDoors(Math.max(0, 1 - (t - 5.4) / 0.7));
-        } else if (!seq.done) {
-          seq.done = true;
-          this.driveSeq = null;
-          this.road.visible = false;
-          clones.tuan.root.visible = false;
-          clones.shu.root.visible = false;
-          this.tuan.char.root.visible = true;
-          this.shu.char.root.visible = true;
-          this.vehicleKey = ""; // parked vehicle takes over (empty child seat)
-        }
-      }
-      return;
-    }
-    this.vehicleCheckT -= dt;
-    if (this.vehicleCheckT > 0) return;
-    this.vehicleCheckT = 0.5;
-    const want = this.readGarage();
-    const spot = this.vehicleSpot();
-    const key = want && spot ? `${want.shape}|${want.color}|${want.baby}|${spot.x}|${spot.z}` : "";
-    if (key === this.vehicleKey) return;
-    this.vehicleKey = key;
-    this.vehicle.clear();
-    this.vehicleMesh = null;
-    if (!want || !spot) { this.vehicle.visible = false; return; }
-    const bayMat = new THREE.MeshStandardMaterial({ color: "#fdf6ec", roughness: 0.9 });
-    for (const sd of [-1, 1]) {
-      const line = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.02, 0.09), bayMat);
-      line.position.set(0, 0.012, sd * 1.05);
-      this.vehicle.add(line);
-    }
-    // parked: child seat fitted, but the baby is with the family, not left in the car
-    this.vehicleMesh = this.buildVehicleMesh(want.shape, want.color, want.baby, false);
-    this.vehicle.add(this.vehicleMesh);
-    this.vehicle.position.set(spot.x, spot.y, spot.z);
-    this.vehicle.rotation.y = Math.PI / 2;
-    this.vehicle.visible = true;
-  }
-
-  /** Tenants upstairs living their day, and the applicant interviewing
-      in the living room at home. State comes from localStorage, written
-      by the rental panel. Tenants cook, do laundry, sit in the living
-      room, eat, wash, rest in their own room, and go down and up the
-      outside staircase. */
-  private updateTenants(dt: number): void {
-    this.tenantCheckT -= dt;
-    let rental: RentalState | null = null;
-    try { rental = JSON.parse(localStorage.getItem("home-rental") ?? "null") as RentalState | null; } catch { rental = null; }
-    const area = this.tuan.area;
-    if (this.tenantCheckT <= 0) {
-      this.tenantCheckT = 0.6;
-      const want = new Map<string, number>();
-      if (rental && area === "upstairs")
-        rental.rooms.forEach((r, i) => { if (r.status === "occupied" && r.tenantId) want.set(r.tenantId, i); });
-      for (const [id, t] of [...this.tenantChars]) {
-        if (!want.has(id)) {
-          this.tenants.remove(t.char.root);
-          this.tenantChars.delete(id);
-        }
-      }
-      const [ox, oz] = PLACE_ORIGIN.upstairs;
-      for (const [id, room] of want) {
-        if (this.tenantChars.has(id)) continue;
-        const cand = tenantById(id);
-        if (!cand) continue;
-        const char = buildExtra("shopper", { seed: cand.seed, build: cand.build });
-        char.setExpression("smile");
-        char.root.remove(char.nameTag);
-        char.nameTag = nameplate(`租客·${cand.name}`, cand.build);
-        char.nameTag.scale.set(0.56, 0.175, 1);
-        char.nameTag.visible = true;
-        char.root.add(char.nameTag);
-        const spot = RENTAL_ROOMS[room]!.spot;
-        char.root.position.set(ox + spot[0], 0, oz + spot[1]);
-        char.root.rotation.y = RENTAL_ROOMS[room]!.facing;
-        this.tenants.add(char.root);
-        this.tenantChars.set(id, {
-          char, room, task: room % 3, taskT: 0, phase: "inside", stairT: 0,
-          mover: new Mover(char.root.position, this.world.area("upstairs").nav),
-        });
-      }
-      // interviewee at home
-      const wantInterview = rental && area === "home" ? rental.interviewId : "";
-      if (wantInterview !== this.interviewId) {
-        this.interviewId = wantInterview;
-        if (this.interviewChar) { this.tenants.remove(this.interviewChar.root); this.interviewChar = null; }
-        const cand = tenantById(wantInterview);
-        if (cand) {
-          const char = buildExtra("shopper", { seed: cand.seed, build: cand.build });
-          char.setExpression("smile");
-          char.root.remove(char.nameTag);
-          char.nameTag = nameplate(`面試·${cand.name}`, cand.build);
-          char.nameTag.scale.set(0.56, 0.175, 1);
-          char.nameTag.visible = true;
-          char.root.add(char.nameTag);
-          char.root.position.set(2.3, 0, -1.1);
-          char.root.rotation.y = Math.PI;
-          this.tenants.add(char.root);
-          this.interviewChar = char;
-        }
-      }
-    }
-    if (this.interviewChar) {
-      const char = this.interviewChar;
-      char.setPose("stand");
-      char.setAction("talk");
-      char.root.rotation.y = Math.PI + Math.sin(this.clock * 0.6) * 0.15;
-      char.update(dt, 0, char.root.rotation.y);
-    }
-    if (area !== "upstairs") return;
-    const [ox, oz] = PLACE_ORIGIN.upstairs;
-    const nav = this.world.area("upstairs").nav;
-    for (const t of this.tenantChars.values()) {
-      const room = RENTAL_ROOMS[t.room]!;
-      const tasks: { at: Point; facing: number; action: PersonAction; secs: number; stairs?: boolean }[] = [
-        { at: [room.spot[0], room.spot[1]], facing: room.facing, action: "read", secs: 16 },
-        { at: [TENANT_SPOTS.kitchen.at[0], TENANT_SPOTS.kitchen.at[1]], facing: TENANT_SPOTS.kitchen.facing, action: "stir", secs: 16 },
-        { at: [TENANT_SPOTS.living.at[0] + (t.room - 2) * 0.55, TENANT_SPOTS.living.at[1]], facing: TENANT_SPOTS.living.facing, action: "talk", secs: 14 },
-        { at: [TENANT_SPOTS.laundry.at[0] + (t.room % 2) * 0.8 - 0.4, TENANT_SPOTS.laundry.at[1]], facing: TENANT_SPOTS.laundry.facing, action: "press", secs: 12 },
-        { at: [TENANT_SPOTS.dining.at[0] + (t.room - 2) * 0.4, TENANT_SPOTS.dining.at[1]], facing: TENANT_SPOTS.dining.facing, action: "eat", secs: 14 },
-        { at: [TENANT_SPOTS.bath.at[0], TENANT_SPOTS.bath.at[1]], facing: TENANT_SPOTS.bath.facing, action: "washHands", secs: 10 },
-        { at: [TENANT_SPOTS.door.at[0], TENANT_SPOTS.door.at[1]], facing: TENANT_SPOTS.door.facing, action: "wave", secs: 4, stairs: true },
-      ];
-      const char = t.char;
-      if (t.phase !== "inside") {
-        // down the outside stairs, a pause at the street, back up
-        t.stairT += dt;
-        const down = 3.2, pause = 2.4, up = 3.2;
-        const total = down + pause + up;
-        const k = t.phase === "down" ? Math.min(1, t.stairT / down)
-          : t.phase === "street" ? 1 : 1 - Math.min(1, t.stairT / up);
-        const x = STAIR.landing[0] + (STAIR.bottom[0] - STAIR.landing[0]) * k;
-        const y = STAIR.groundY * k;
-        char.root.position.set(ox + x, y, oz + STAIR.landing[1]);
-        char.root.rotation.y = t.phase === "up" ? -Math.PI / 2 : Math.PI / 2;
-        char.setPose("stand");
-        char.setAction(null);
-        char.update(dt, t.phase === "street" ? 0 : 1.1, char.root.rotation.y);
-        if (t.phase === "down" && t.stairT >= down) { t.phase = "street"; t.stairT = 0; char.setAction("phone"); }
-        else if (t.phase === "street" && t.stairT >= pause) { t.phase = "up"; t.stairT = 0; }
-        else if (t.phase === "up" && t.stairT >= up) {
-          t.phase = "inside"; t.stairT = 0; t.task += 1; t.taskT = 0;
-          char.root.position.set(ox + TENANT_SPOTS.door.at[0], 0, oz + TENANT_SPOTS.door.at[1]);
-        }
-        void total;
-        continue;
-      }
-      const task = tasks[t.task % tasks.length]!;
-      t.taskT += dt;
-      const target: Point = [ox + task.at[0], oz + task.at[1]];
-      if (!t.mover.moving && Math.hypot(char.root.position.x - target[0], char.root.position.z - target[1]) > 0.35) {
-        const from: Point = [char.root.position.x, char.root.position.z];
-        const path = this.world.route(nav, from, nav.nearestOpen(target) ?? target) ?? [target];
-        t.mover.start(path, 1.2);
-      }
-      if (t.mover.moving) {
-        char.setPose("stand");
-        char.setAction(null);
-        t.mover.step(dt, []);
-        char.root.rotation.y = t.mover.heading;
-        char.root.position.y = 0;
-      } else {
-        char.setPose("stand");
-        char.setAction(task.action);
-        char.root.rotation.y = task.facing;
-        if (t.taskT > task.secs) {
-          if (task.stairs) {
-            t.phase = "down"; t.stairT = 0;
-            char.root.position.set(ox + STAIR.landing[0], 0, oz + STAIR.landing[1]);
-          } else { t.task += 1; t.taskT = 0; }
-        }
-      }
-      char.update(dt, t.mover.moving ? t.mover.speed : 0, char.root.rotation.y);
-    }
   }
 
   /** Belly grows with the weeks (barely there early, a bump in the
@@ -3697,7 +2535,7 @@ export class Actors {
   /** Other clothes, with a twinkle when they change in front of us. */
   dress(who: Who, outfit: OutfitId, look?: Look | null): void {
     const p = this[who];
-    p.dress(outfit, look, () => { if (p.area === "home" && p.phase !== "new") this.moments.twinkle(p); });
+    p.dress(outfit, look, () => { if (p.area === "home" && p.phase !== "new") this.moments.twinkle(p.char.root); });
     if (who === "shu") {
       /* The pregnancy belly wears her clothes: same colour as the top
          or dress she has on, so it reads as cloth over the bump and
