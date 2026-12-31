@@ -13,7 +13,7 @@
 
 ## 第二段：其他超過 400 行的檔案
 界面和內容 — Muse
-- [ ] `HomeUI.tsx`（1,596）：按鈕、頂欄、底欄、彈出頁、泡泡各一個檔案
+- [x] `HomeUI.tsx`（1,614 → 942 行）：按鈕（`ui/Controls.tsx`）、頂欄與底欄（`ui/Chrome.tsx`）、彈出頁與泡泡（`ui/Sheet.tsx`）已拆出獨立模組
 - [ ] `tv.ts`（2,205）：節目內容和畫法分開，一個頻道一個檔案
 - [ ] `WeChat.tsx`（871）、`SyncPanels.tsx`（798）、`social.ts`（702）、`sound.ts`（673）、`photos.tsx`（497）、`screens.ts`（426）
 
