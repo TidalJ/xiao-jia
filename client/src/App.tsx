@@ -17,29 +17,19 @@ import {
 import { LASTS } from "./once";
 import { PLACE_ACTS } from "./placeActs";
 import { expectPlaces } from "./places";
-import { parkingOf } from "./town/plan";
 import type { ActorScene, CatCare, PlaceId, Scene3D, ShowerStage, SpotId, TapTarget, Who } from "./sceneTypes";
 import {
-  APP_LABEL, Beside, BottomBar, ChoiceBubble, Icon, ListRow, MOOD_LABEL, MainButton, MeterRow, NoticeLine, PhonePage, Pick, Picks, Progress,
-  Grid, Meter, ScreenCanvas, Section, Segments, SettingRow, Sheet, Tabs, Tile, TopBar, VersionBadge,
+  APP_LABEL, Beside, BottomBar, ChoiceBubble, Icon, ListRow, MOOD_LABEL, MainButton, NoticeLine, PhonePage, Pick, Picks, Progress,
+  Grid, Meter, Section, Segments, Sheet, Tile, TopBar, VersionBadge,
   type MoodId, type NowDoing, type PhoneApp, type ScreenPoint,
 } from "./HomeUI";
-import { PLACE_ICON } from "./buttonIcons";
 import { useOnce, useSince } from "./app/useOnce";
 import { useOnceFlow } from "./app/useOnceFlow";
 import { useAmbientSync } from "./app/useAmbientSync";
 import { useForegroundSync } from "./app/useForegroundSync";
 import { useWeather } from "./app/useWeather";
 import { useAutonomy } from "./app/useAutonomy";
-import { appendJournal, moodFromClock } from "./app/lifeJournal";
-import { WeatherAndJournal } from "./app/WeatherAndJournal";
-import { TownMapView } from "./app/TownMapView";
-import { FridgeNotes } from "./app/FridgeNotes";
-import { CozyMiniGame } from "./app/CozyMiniGame";
-import { HomeThemePicker } from "./app/HomeThemePicker";
-import { MilestonesSection } from "./app/MilestonesSection";
 import { DecorateBar } from "./app/DecorateBar";
-import { CHECKIN } from "./app/checkinSpots";
 import { WalletPage } from "./app/pages/WalletPage";
 import { EstatePage } from "./app/pages/EstatePage";
 import { CarshopPage } from "./app/pages/CarshopPage";
@@ -57,10 +47,13 @@ import { useEstate } from "./app/hooks/useEstate";
 import { useGarden } from "./app/hooks/useGarden";
 import { useHospitalJourney } from "./app/hooks/useHospitalJourney";
 import { useLaundry } from "./app/hooks/useLaundry";
+import { useOuting } from "./app/hooks/useOuting";
 import { useRental } from "./app/hooks/useRental";
 import { useRomance } from "./app/hooks/useRomance";
 import { useVehicles } from "./app/hooks/useVehicles";
 import { useYuesao } from "./app/hooks/useYuesao";
+import { DoPanel, MorePanel, OutingPanel, RoomsPanel, StatusPanel } from "./app/panels/CorePanels";
+import { ConsolePanel, CookStepPanel, DishPanel, DrinkPanel, FridgePanel, NoticesPanel, PcPanel } from "./app/panels/ActivityPanels";
 import { LaundryPanel, VacuumPanel, WardrobePanel } from "./app/panels/HomeChorePanels";
 import { TvPanel, WebBrowserPanel } from "./app/panels/TvPanel";
 import { SoakPanel, WellnessPanel } from "./app/panels/WellnessPanels";
@@ -69,44 +62,35 @@ import {
   DAY_OUTFITS, SLEEP_GRACE_MS, WEEK, autoOutfitFor, choiceEnds, isOfficeDay, localNow, msSince17, outfitSlotKey, outfitSlotKeyAt, routineFor,
 } from "./app/homeClock";
 import {
-  CAT_DOER, CLINIC_BREAK, COOK_SECONDS, COUPLE, CUP, DISH_ICON, DOCK, DOING_PANEL, LAUNDRY_LOAD, LIBIE_CARE, LIGHT, MARKET_FIRST,
-  NOTICE_ACT, OUTFIT_ICON, PLACE_TINT, SALE_ITEMS, SHORT, VACUUM_MODE_LABEL, VACUUM_ROOMS, pickLine, placeOf, sameTarget, toVacuum,
+  CAT_DOER, COOK_SECONDS, COUPLE, CUP, DOCK, DOING_PANEL, LAUNDRY_LOAD, LIBIE_CARE, LIGHT, MARKET_FIRST,
+  NOTICE_ACT, OUTFIT_ICON, SALE_ITEMS, VACUUM_MODE_LABEL, VACUUM_ROOMS, pickLine, placeOf, sameTarget, toVacuum,
   vacuumRoomLabel, type CoupleId, type NoticeAct, type PanelId,
 } from "./app/homeConstants";
-import { CARE, DEEDS, WISHES, faceOf, isStep, isVisit, itemOf, usesAfter, usesOf, type DeedId, type Moment, type Use, type Visit } from "./interact";
+import { CARE, DEEDS, faceOf, isStep, isVisit, itemOf, usesAfter, usesOf, type DeedId, type Moment, type Use, type Visit } from "./interact";
 import { CallButtons, NpcPanel, type OpenChat, type PhoneEvent } from "./WeChat";
 import { TV_EPISODE_SECONDS, tvEpisode } from "./tv";
 import {
-  MEOW_MEANING, audioReady, playBabyCoo, playCluck, playDrive, playMeow, playPurr, playReaction, playShutter, speak, startTvAudio, stopSpeech, unlockAudio,
+  MEOW_MEANING, audioReady, playBabyCoo, playMeow, playPurr, playReaction, playShutter, speak, startTvAudio, stopSpeech, unlockAudio,
   type MeowKind, type ReactionSound, type TvAudioHandle,
 } from "./sound";
 import { NPC_CONTACTS, contactById, onPartnerMessage } from "./social";
 import { TCM_COURSE_VISITS, TCM_PATIENTS, TCM_POOL, TCM_STAGES, tcmVisit } from "./tcm";
-import { savePhoto, type PhotoKind } from "./photos";
-import { addFanPost, formatCount, followerCount, isInfluencer } from "./xhs";
+import { savePhoto } from "./photos";
+import { addFanPost } from "./xhs";
 import {
   DEFAULT_COMBO, DEFAULT_SUPPLIES, SUPPLIES,
   comboLabel, comboLook, comboOutfit, type Person, type WearItem, type WornCombo,
 } from "./wardrobe";
-import { bedroomsOf, floorsOf, getSelectedListing, listingById, type ListingType } from "./estate";
+import { listingById, type ListingType } from "./estate";
 import {
   BABY_MAX_MONTHS, BABY_MILESTONES, babyAgeLabel, babyAgeNow, babyStage,
   freshPregnancy, setBabyItemsVisual, setPregnancyVisual, type PregnancyState,
 } from "./pregnancy";
 import type { BabyItem } from "./babyshop";
 import { moneyText, signedMoneyText, type LedgerEntry } from "./wallet";
-import {
-  DESTINATIONS, destinationById, isDestination, rollVisit,
-  type Destination, type Souvenir, type TravelVisit,
-} from "./travel";
-import {
-  energyLabel, tripEnergy, vehicleKind, vehicleModel, vehicleName,
-  type Garage, type OwnedVehicle,
-} from "./vehicles";
-import {
-  plotStage, seededChickens, seededPlots, setGardenVisual,
-  type BasketItem, type Chickens, type Plot,
-} from "./garden";
+import { destinationById, isDestination, type Souvenir, type TravelVisit } from "./travel";
+import type { Garage, OwnedVehicle } from "./vehicles";
+import { seededChickens, seededPlots, setGardenVisual, type BasketItem, type Chickens, type Plot } from "./garden";
 import { yuesaoById } from "./yuesao";
 import { freshRental, type RentalState } from "./rental";
 import { freshRomance, type RomanceState } from "./romance";
@@ -1654,169 +1638,6 @@ export function App() {
   const { buyVehicle, serviceVehicle } = useVehicles({
     activeVehicle, carColors, setGarage, spend, doThere: (p, s, k) => doThere(p, s, k), say,
   });
-  /** Leave for a place by the chosen transport. Driving shows the
-      vehicle arriving and parking with both seated; the bus too. */
-  /** One full drive, seen end to end: walk to the vehicle, doors open,
-      sit down, seatbelts on (baby in the child seat), drive past trees,
-      lamps and houses with follow/inside views, park, get out. */
-  const driveTrip = (
-    shape: string, color: string, kind: string,
-    from: [number, number], to: [number, number], arrive: () => void, destName: string,
-  ) => {
-    const baby = pregnancy.stage === "born";
-    const bus = shape === "bus";
-    setDriving(true);
-    setDriveView("follow");
-    try { window.dispatchEvent(new CustomEvent("drive-view", { detail: "follow" })); } catch { /* ignore */ }
-    unlockAudio();
-    playDrive(kind as Parameters<typeof playDrive>[0]);
-    closePanel();
-    try {
-      window.dispatchEvent(new CustomEvent("drive-depart", {
-        detail: { shape, color, baby, at: from },
-      }));
-    } catch { /* ignore */ }
-    const boardMs = bus ? 4800 : 2600;
-    say(bus
-      ? `巴士來啦，停在路邊，車門打開，小團小鼠上車${baby ? "，小鼠抱著小小团" : ""}，坐好系安全帶`
-      : pickLine("drive-board", [
-        "走到車邊，小團開駕駛門，小鼠開副駕門，準備上車",
-        "兩個人走到車邊，車門打開，上車坐穩",
-      ]));
-    window.setTimeout(() => say(bus
-      ? "坐穩啦，巴士開動，靠窗看路上風景"
-      : `上車啦，關門系安全帶${baby ? "，小小团坐後座兒童安全座椅，卡扣扣緊" : ""}，小團握方向盤出發去${destName}`), boardMs + 700);
-    window.setTimeout(() => say(pickLine("drive-road", [
-      "路上風景一排排過去：樹、路燈、房子，方向盤輕輕轉彎",
-      "車開得穩穩的，路邊花草和房子往後退，快到了",
-    ])), boardMs + 3200);
-    const switchMs = bus ? 10900 : 8700;
-    window.setTimeout(() => {
-      arrive();
-      try {
-        window.dispatchEvent(new CustomEvent("drive-arrive", {
-          detail: { shape, color, baby, at: to },
-        }));
-      } catch { /* ignore */ }
-      say(`到${destName}啦，停好車，車門打開，下車${baby ? "，抱小小团下車" : ""}`);
-    }, switchMs);
-    window.setTimeout(() => {
-      setDriving(false);
-      setDriveView("follow");
-      try { window.dispatchEvent(new CustomEvent("drive-view", { detail: "follow" })); } catch { /* ignore */ }
-    }, switchMs + 7200);
-  };
-  const carSpotHere = () => parkingOf(out && doing?.kind === "outing" ? doing.place : "home");
-  const depart = (place: PlaceId, transport: "walk" | "vehicle" | "bus", dest?: Destination) => {
-    setPendingDest(null);
-    setTravelPicker(false);
-    if (driving) { say("正在開車路上呢，到了再選下一個地方"); return; }
-    const placeName = dest?.place ?? OUTINGS.find((o) => o.id === place)?.at ?? "外面";
-    if (transport === "vehicle") {
-      const v = activeVehicle;
-      if (!v) { say("還沒有車哦，先去車行買車，或者選走路、坐車"); setPendingDest(place); return; }
-      const model = vehicleModel(v.modelId)!;
-      if (pregnancy.stage === "born" && model.kind !== "ebike" && !babyItems.ids.includes("baby-carseat")) {
-        say("車後座還沒有兒童安全座椅哦，先去母嬰店買一個裝好，小小团坐進去系好再開車", "babyshop");
-        setPendingDest(place);
-        return;
-      }
-      if (model.kind === "ebike" && pregnancy.stage === "born") {
-        say("電瓶車不載寶寶哦，寶寶要坐汽車或小電車的兒童座椅，換個交通方式吧");
-        setPendingDest(place);
-        return;
-      }
-      if (v.energy < tripEnergy(v)) {
-        say(`${model.name}${energyLabel(v)}只剩 ${Math.round(v.energy)}%，先去車行${model.kind === "car" ? "加油" : "充電"}再出發`);
-        setPendingDest(place);
-        return;
-      }
-      setGarage((g) => ({
-        ...g,
-        owned: g.owned.map((x) => x.uid === v.uid
-          ? { ...x, energy: Math.max(0, x.energy - tripEnergy(v)), clean: Math.max(0, x.clean - 4) } : x),
-      }));
-      setArrival("vehicle");
-      store("home-arrival", "vehicle");
-      const drove = viewRef.current?.startStreetDrive?.({
-        shape: model.shape,
-        color: v.color,
-        dest: place,
-        onArrive: () => goOut(place, dest),
-      });
-      if (drove) {
-        playDrive(model.kind);
-        say(`開著${model.name}沿著小鎮大道前往${placeName}！`);
-        return;
-      }
-      driveTrip(model.shape, v.color, model.kind, carSpotHere(), parkingOf(place),
-        () => goOut(place, dest), placeName);
-      return;
-    }
-    if (transport === "bus") {
-      if (!spend(6, `坐車去${placeName}車費`, "巴士站", "小團小鼠")) return;
-      setArrival("bus");
-      store("home-arrival", "bus");
-      driveTrip("bus", "#7fb3b0", "bus", carSpotHere(), parkingOf(place),
-        () => goOut(place, dest), placeName);
-      return;
-    }
-    setArrival("walk");
-    store("home-arrival", "walk");
-    goOut(place, dest);
-    say(pickLine("walk-out", [
-      `手牽手走路去${placeName}，慢慢逛過去`,
-      `走路去${placeName}，當散步運動啦`,
-      `步行出發去${placeName}，路上聊聊天`,
-    ]));
-  };
-  /** Travel: pick a destination, roll this visit, pay the fee, go. */
-  const goTravel = (dest: Destination, transport: "walk" | "vehicle" | "bus") => {
-    if (money < dest.fee) { say(`去${dest.label}旅費要 $${dest.fee}，錢包只剩 $${money}`); return; }
-    const visit = rollVisit(dest);
-    setTravelVisit({ visit });
-    depart(dest.id, transport, dest);
-  };
-  const travelAct = (dest: Destination, activityId: string) => {
-    const activity = dest.activities.find((a) => a.id === activityId);
-    if (!activity) return;
-    const step = PLACE_ACTS[dest.id].findIndex((a) => a.step === activity.step);
-    if (step >= 0) doThere(dest.id, step, true);
-    bump({ mood: activity.mood, energy: activity.energy });
-    say(pickLine(`travel-${dest.id}-${activity.id}`, activity.lines));
-  };
-  const buyTravelFood = (dest: Destination, foodId: string) => {
-    const food = dest.foods.find((f) => f.id === foodId);
-    if (!food) return;
-    if (!spend(food.price, `${dest.place}${food.name}`, dest.place, "小團小鼠")) return;
-    const step = PLACE_ACTS[dest.id].findIndex((a) => a.step === "stall");
-    if (step >= 0) doThere(dest.id, step, true);
-    bump({ hunger: 16, mood: 8 });
-    say(pickLine("travel-food", [
-      `${food.name}好好吃，${food.note}，兩個人分著吃`,
-      `買了${food.name}，${food.note}，邊走邊吃`,
-      `${food.name}到手，${food.note}，小鼠先吃第一口`,
-    ]));
-  };
-  const buySouvenir = (dest: Destination, itemId: string) => {
-    const item = dest.souvenirs.find((x) => x.id === itemId);
-    if (!item) return;
-    const special = travelVisit.visit?.specialId === itemId;
-    const price = special ? Math.round(item.price * 0.7) : item.price;
-    if (!spend(price, `紀念品：${item.name}`, dest.place, "小團小鼠")) return;
-    setSouvenirs((all) => ({
-      items: [{ id: `${Date.now()}`, name: item.name, from: dest.place, price, color: item.color, at: Date.now() }, ...all.items].slice(0, 60),
-    }));
-    const step = PLACE_ACTS[dest.id].findIndex((a) => a.step === "stall");
-    if (step >= 0) doThere(dest.id, step, true);
-    bump({ mood: 10 });
-    say(pickLine("souvenir", [
-      `${item.name}買好啦${special ? "，今日特價真划算" : ""}，帶回家放紀念品架，${item.note}`,
-      `紀念品 ${item.name} 入手，${item.note}，回家擺出來`,
-      `把${item.name}裝好帶回家，${item.note}，以後看見就想起這次旅行`,
-    ]));
-  };
-
   /* ---- back garden: plant, water, harvest by hand, sell, hens ---- */
   const {
     sowPlot, sowAllEmpty, tendPlot, harvestPlot, useBasketItem, sellBasketItem,
@@ -1825,272 +1646,25 @@ export function App() {
     seedPick, gardenState, setGardenState, setBasket, chickens, setChickens,
     setFridgeStock, spend, earn, doThere: (p, s, k) => doThere(p, s, k), bump, say, showSpeech,
   });
-  const claimWage = () => {
-    if (!isWorkday) return say("週末休息，不用上班，沒有工資");
-    if (wageClaimed) return say("今日工資已經到帳啦");
-    let balance = money;
-    if (tuanDaily > 0) { balance = Math.round((balance + tuanDaily) * 10) / 10; recordLedger(tuanDaily, "小團工資", "IT公司", "小團", balance); }
-    if (shuDaily > 0) { balance = Math.round((balance + shuDaily) * 10) / 10; recordLedger(shuDaily, "小鼠工資", "診所", "小鼠", balance); }
-    setMoney(balance);
-    setWageDay(clock.dateKey);
-    store("home-wage-day", clock.dateKey);
-    say(`工資到帳 $${dailyWage}`);
-  };
-  /* Travel / outing check-in spots: the photo lands in the current
-     person's own album straight away, with place and time. */
-  /* Every place they go out to can be checked in with a photo: the couple
-     posing in front of that place, saved to the album for WeChat/XHS. */
-  /* Check-in spot table lives in app/checkinSpots.ts. */
-  /* Check-in photos are manual: tap 拍照打卡, they raise a phone and pose,
-     shutter + flash, and only then the photo lands in the album. */
   const [photoFlash, setPhotoFlash] = useState(false);
-  const manualCheckin = () => {
-    if (doing?.kind !== "outing") { say("先去一個地點，再點拍照打卡哦"); return; }
-    const place = doing.place;
-    const step = PLACE_ACTS[place][doing.step]?.step ?? "main";
-    const spot = CHECKIN[place]?.[step] ?? CHECKIN[place]?.main ?? {
-      kind: "couple" as PhotoKind,
-      label: `${OUTINGS.find((o) => o.id === place)?.label ?? "外面"}打卡`,
-      place: OUTINGS.find((o) => o.id === place)?.label ?? "外面",
-    };
-    unlockAudio();
-    try { window.dispatchEvent(new CustomEvent("photo-pose")); } catch { /* ignore */ }
-    say(`${NAME[controlWho]}舉起手機，兩個人擺好姿勢，茄子——`);
-    window.setTimeout(() => {
-      playShutter();
-      setPhotoFlash(true);
-      window.setTimeout(() => setPhotoFlash(false), 280);
-      savePhoto(controlWho, spot.kind, spot.label, spot.place);
-      appendJournal({
-        place: spot.place,
-        label: spot.label,
-        caption: `${NAME[controlWho]}在${spot.place}拍下${spot.label}`,
-        mood: moodFromClock(clock.hour, clock.time, weather.rain),
-        who: NAME[controlWho],
-      });
-      say(`咔嚓！拍照打卡完成，照片已存入${NAME[controlWho]}手機相冊：${spot.place} · ${spot.label}`);
-    }, 1500);
-  };
-  const goOut = (place: PlaceId, dest?: Destination) => {
-    const destination = dest ?? destinationById(place);
-    if (destination && money < destination.fee) return say(`去${destination.label}旅費要 $${destination.fee}，錢包只剩 $${money}`);
-    begin({ kind: "outing", place, step: 0 });
-    // At the clinic the view is on 小鼠, who works there; 小團 helps her.
-    requestFollow(place === "clinic" ? "shu" : undefined);
-    if (place === "it") {
-      bump({ energy: -18, mood: 6 });
-      if (wageClaimed || !isWorkday) say("上班啦：小團寫代碼，小鼠在旁邊一起看");
-      else claimWage();
-    } else if (place === "clinic") {
-      say("一起去診所：小鼠照顧病人，小團幫忙（上班日小團在 IT 公司）");
-    } else if (place === "clothing") {
-      say("到衣服店啦：今日新款上架，休閒T恤、牛仔、正裝、晚裝，買完存衣櫃");
-    } else if (place === "jewelry") {
-      say("到首飾店啦：今日新款上架，項鏈、耳環、戒指、手錶，買完存衣櫃配衣服");
-    } else if (place === "babyshop") {
-      say("到母嬰店啦：孕婦裝、嬰兒衣服、奶瓶奶粉、尿布、嬰兒車、嬰兒床、玩具，今日新款上架，買完帶回家");
-    } else if (place === "estate") {
-      say("到地產商啦：看房源、預約進樣板房參觀，喜歡就簽約買房");
-    } else if (place === "hospital") {
-      say(pregnancy.stage === "born"
-        ? "到醫院啦：去嬰兒房看寶寶，護士照顧得很好"
-        : pregnancy.stage === "pregnant"
-          ? `到醫院啦：小鼠懷孕 ${pregnancy.weeks} 週，產檢、B超、上課都可以`
-          : "到醫院啦：婦產科掛號候診，旁邊好多懷孕的媽媽");
-    } else if (place === "tcm") {
-      say("到中醫院啦：候診區等護士喊名字，陳醫師在診室把脈，抓藥部抓藥付錢");
-    } else if (place === "market") {
-      say(MARKET_STEPS[0]!.say);
-    } else if (place === "pool") {
-      bump({ clean: 25, mood: 18, energy: -10 });
-      say("游泳池游水，清爽開心");
-    } else if (place === "gym") {
-      bump({ energy: -14, mood: 12, hunger: -10 });
-      say("健身房：先跑步機熱身");
-    } else if (destination) {
-      const visit = travelVisit.visit?.dest === destination.id ? travelVisit.visit : rollVisit(destination);
-      if (travelVisit.visit?.dest !== destination.id) setTravelVisit({ visit });
-      setMoney(Math.max(0, money - destination.fee));
-      recordLedger(-destination.fee, `去${destination.label}旅遊旅費`, destination.place, "小團小鼠", Math.max(0, money - destination.fee));
-      bump({ mood: 30, energy: -8 });
-      say(`${pickLine(`arrive-${destination.id}`, destination.arrive)}。今天天氣：${visit.weather}，還遇到了${visit.person}`);
-      window.setTimeout(() => showSpeech(visit.person, visit.personLine, 1.02, "#7a6a4a", "happy", 0.98), 2400);
-    } else if (place === "carshop") {
-      say(activeVehicle
-        ? `到車行啦：${vehicleName(activeVehicle)}車牌 ${activeVehicle.plate}，${energyLabel(activeVehicle)} ${Math.round(activeVehicle.energy)}%，清潔 ${Math.round(activeVehicle.clean)}%，可以加油充電洗車，也可以再看新車`
-        : "到車行啦：轎車、SUV、掀背車、小電車、電瓶車都有，挑一輛買回家停家門口");
-    } else if (place === "upstairs") {
-      const occ = rentalRef.current.rooms.filter((r) => r.status === "occupied").length;
-      say(`上外樓梯到二樓出租層啦：五間房、兩間衛浴、客廳、廚房、洗衣區，獨立出入口${occ > 0 ? `，${occ} 間已租出，租客在二樓生活` : "，還沒有租客，去發布出租吧"}`);
-    } else if (place === "garden") {
-      const ready = gardenState.plots.filter((p) => plotStage(p) >= 5).length;
-      say(`到後花園啦：菜畦、花圃、雞舍${ready > 0 ? `，有 ${ready} 畦成熟可以親手摘` : ""}${chickens.count > 0 ? `，${chickens.count} 隻雞在園子走動` : ""}，libie 在花邊玩`);
-      if (chickens.count > 0) { unlockAudio(); playCluck(); }
-    } else {
-      bump({ mood: 24 });
-      say("去玩：公園電影院放鬆");
-    }
-    /* Fans only in public places — never at home, and never where the
-       two of them work （診所 / IT公司 / 中醫院 / 醫院）. The fan walks
-       over in 3D, chats, signs, selfies, then posts @ them on 小紅書. */
-    const FAN_PUBLIC: PlaceId[] = ["market", "clothing", "jewelry", "babyshop", "pool", "gym", "travel", "play", "estate", "mountain", "onsen", "oldtown", "city", "farm", "island", "carshop"];
-    if (FAN_PUBLIC.includes(place)) {
-      for (const who of ["tuan", "shu"] as const) {
-        if (isInfluencer(who)) {
-          say(`${NAME[who]}是網紅（粉絲 ${formatCount(followerCount(who))}），在外面可能被粉絲認出來打招呼`);
-          break;
-        }
-      }
-    }
-    if (place === "market" || place === "gym") openPanel(place);
-    else if (place === "estate" || place === "hospital" || place === "clothing" || place === "jewelry" || place === "tcm" || place === "babyshop" || place === "carshop" || place === "garden" || place === "upstairs" || isDestination(place)) openPanel("outing");
-    else closePanel();
-  };
+  const {
+    depart, goTravel, travelAct, buyTravelFood, buySouvenir, claimWage,
+    manualCheckin, goOut, doThere, goHome, marketGo, gymUse,
+  } = useOuting({
+    doing, out, workday, controlWho, clock, weatherRain: weather.rain,
+    money, setMoney, isWorkday, wageClaimed, tuanDaily, shuDaily, dailyWage, setWageDay,
+    driving, setDriving, setDriveView, arrival, setArrival, setPendingDest, setTravelPicker, setPhotoFlash,
+    activeVehicle, setGarage, pregnancy, babyItemIds: babyItems.ids,
+    travelVisit, setTravelVisit, setSouvenirs, gardenPlots: gardenState.plots, chickens,
+    yuesaoHiredId: yuesao.hiredId, rentalRef, tryOn, setTryOn, wornCombo, setFridgeStock,
+    onceRefs: once.refs, viewRef, begin: (next) => begin(next),
+    goActivity: (id, toast) => goActivity(id, toast), requestFollow, openPanel, closePanel,
+    goTcm: (step) => goTcm(step), bump, spend, recordLedger,
+    recordWorkout: () => recordWorkout.mutate(1), say, showSpeech, store,
+  });
   /** On a working day each of them is somewhere else, so there is no one thing to name. */
   const awayFor = (place: PlaceId, step: number) =>
     PLACE_ACTS[place][step]?.label ?? "在外面";
-  /** Something else in the place they are in; the first one is what they came for. */
-  const doThere = (place: PlaceId, step: number, _keepTry = false, pendingTry?: Partial<Record<Person, WornCombo>>) => {
-    const act = PLACE_ACTS[place][step];
-    if (!act) return;
-    if (place === "market") return marketGo(Math.max(0, MARKET_STEPS.findIndex((m) => m.label === act.step)));
-    if (place === "gym" && GYM_STEPS.some((g) => g.label === act.step)) return gymUse(GYM_STEPS.findIndex((g) => g.label === act.step));
-    if (act.step === "tcm") return void (closePanel(), goTcm(0));
-    if (act.step === "tcmHerbs") return void (closePanel(), goTcm(2));
-    begin({ kind: "outing", place, step });
-    requestFollow(place === "clinic" && step === 0 ? "shu" : undefined);
-    closePanel();
-    say(act.toast);
-    /* Shop sequences run themselves: change behind the curtain, then come
-       out to the mirror wearing it; sit and try the shoes, then stand and
-       walk a few steps. The next one begins when this one is done. Any
-       other tap cancels the sequence. */
-    const there = (run: () => void) => { once.refs.there = run; };
-    const then = (run: () => void) => { once.refs.follow = run; };
-    const goStep = (name: string) => {
-      const i = PLACE_ACTS[place].findIndex((a) => a.step === name);
-      if (i >= 0) doThere(place, i, true);
-    };
-    if (place === "clothing" && act.step === "fitting") {
-      there(() => setTryOn((all) => pendingTry ? { ...all, ...pendingTry } : {
-        tuan: { dress: "shop-suit-black", shoes: "tuan-leather" },
-        shu: { dress: "shop-gown-red", shoes: "shop-heels-silver", jewelry: "jewel-necklace-gold" },
-      }));
-      then(() => goStep("mirror"));
-    } else if (place === "clothing" && act.step === "shoes") {
-      there(() => setTryOn((all) => pendingTry ? { ...all, ...pendingTry } : {
-        tuan: { ...(tryOn.tuan ?? wornCombo.tuan), shoes: "shop-sneakers-color" },
-        shu: { ...(tryOn.shu ?? wornCombo.shu), shoes: "shop-heels-silver" },
-      }));
-      then(() => goStep("shoeWalk"));
-    } else if (place === "estate" && act.step === "tourLiving") {
-      then(() => goStep("tourKitchen"));
-    } else if (place === "estate" && act.step === "tourKitchen") {
-      then(() => goStep("tourDining"));
-    } else if (place === "estate" && act.step === "tourDining") {
-      // two-storey villa: ground bedrooms first, then up the stairs
-      const l = getSelectedListing();
-      then(() => goStep(floorsOf(l) >= 2
-        ? (bedroomsOf(l) > 2 ? "tourBed3" : "tourUp1")
-        : "tourBed1"));
-    } else if (place === "estate" && act.step.startsWith("tourBed")) {
-      // walk every real bedroom of this layout, then the bathroom
-      const l = getSelectedListing();
-      const n = Number(act.step.slice("tourBed".length)) || 1;
-      then(() => {
-        if (floorsOf(l) >= 2) goStep(n === 3 && bedroomsOf(l) > 3 ? "tourBed4" : "tourUp1");
-        else goStep(n < bedroomsOf(l) ? `tourBed${n + 1}` : "tourBath");
-      });
-    } else if (place === "estate" && act.step === "tourUp1") {
-      then(() => goStep("tourUp2"));
-    } else if (place === "estate" && act.step === "tourUp2") {
-      then(() => goStep("tourBath"));
-    } else if (place === "jewelry" && act.step === "try") {
-      there(() => setTryOn((all) => pendingTry ? { ...all, ...pendingTry } : {
-        tuan: { ...(tryOn.tuan ?? wornCombo.tuan), jewelry: "jewel-watch-leather" },
-        shu: { ...(tryOn.shu ?? wornCombo.shu), jewelry: "jewel-necklace-gold" },
-      }));
-    }
-  };
-  const goHome = () => {
-    closePanel();
-    if (driving) { say("正在開車路上呢，到了再回家"); return; }
-    const babyLine = pregnancy.stage === "born"
-      ? (yuesao.hiredId
-        ? `小小团在家裡，月嫂${yuesaoById(yuesao.hiredId)?.name ?? ""}照看著，在嬰兒床睡得香香的`
-        : "小小团在客廳嬰兒床裡睡得香香的，一直都在家等你們")
-      : "";
-    const arriveHome = () => {
-      if (workday) { goActivity("sofa", "今天先回家，窩在沙發休息"); }
-      else begin(null);
-      setArrival("walk"); // the next way begins on foot again
-      store("home-arrival", "walk");
-      if (babyLine) window.setTimeout(() => say(`回到家啦，libie 在門口迎接。${babyLine}`), 7600);
-    };
-    if (arrival === "vehicle" && activeVehicle && out) {
-      const model = vehicleModel(activeVehicle.modelId)!;
-      driveTrip(model.shape, activeVehicle.color, model.kind, carSpotHere(), parkingOf("home"), arriveHome, "家");
-      return;
-    }
-    if (arrival === "bus" && out) {
-      driveTrip("bus", "#7fb3b0", "bus", carSpotHere(), parkingOf("home"), arriveHome, "家");
-      return;
-    }
-    arriveHome();
-    say(babyLine ? `回家囉。${babyLine}` : "回家囉");
-  };
-  const marketGo = (step: number) => {
-    closePanel();
-    const at = doing?.kind === "outing" && doing.place === "market" ? doing.step : null;
-    if (step > MARKET_HOME) return begin(null);
-    begin({ kind: "outing", place: "market", step });
-    requestFollow();
-    if (step === MARKET_HOME - 1 && at !== step) {
-      setMoney((m) => Math.max(0, m - 65));
-      recordLedger(-65, "超市買菜結帳", "超市", "小團小鼠", Math.max(0, money - 65));
-    }
-    if (step === MARKET_HOME) setFridgeStock({ leftover: 2, fruit: 4, yogurt: 3, drink: 5, ingredient: 4 });
-    const byCar = arrival === "vehicle" && activeVehicle && vehicleKind(activeVehicle) !== "ebike";
-    if (step === MARKET_HOME - 1 && byCar) {
-      say(pickLine("trunk-load", [
-        "結帳完推購物車到車邊，打開後備箱，菜一袋袋放進車裡，關好後備箱",
-        "推車到停車位，後備箱打開，蔬菜水果肉類一袋袋碼好",
-        "買好的東西放進後備箱，推車還回去，上車回家",
-      ]));
-      window.setTimeout(() => {
-        try { window.dispatchEvent(new CustomEvent("trunk-open", { detail: true })); } catch { /* ignore */ }
-      }, 600);
-      window.setTimeout(() => {
-        try { window.dispatchEvent(new CustomEvent("trunk-open", { detail: false })); } catch { /* ignore */ }
-      }, 4200);
-    } else if (step === MARKET_HOME && byCar) {
-      say(pickLine("trunk-home", [
-        "開車到家，打開後備箱把菜拿出來，搬進廚房放冰箱和櫃子",
-        "停好車開後備箱，一袋袋提進廚房，食材歸位冰箱補滿",
-        "後備箱的菜搬進屋啦，冰箱櫃子都放好，今晚做大餐",
-      ]));
-      window.setTimeout(() => {
-        try { window.dispatchEvent(new CustomEvent("trunk-open", { detail: true })); } catch { /* ignore */ }
-      }, 800);
-      window.setTimeout(() => {
-        try { window.dispatchEvent(new CustomEvent("trunk-open", { detail: false })); } catch { /* ignore */ }
-      }, 4600);
-    } else if (step === MARKET_HOME && arrival !== "vehicle") {
-      say(pickLine("carry-home", [
-        "手提袋子走回家，食材放進冰箱補貨完成",
-        "提著購物袋回家，菜放冰箱、乾貨放櫃子",
-      ]));
-    } else {
-      say(MARKET_STEPS[step]!.say);
-    }
-  };
-  const gymUse = (step: number) => {
-    closePanel();
-    begin({ kind: "outing", place: "gym", step });
-    requestFollow();
-    say(GYM_STEPS[step]!.say);
-    recordWorkout.mutate(1);
-  };
 
   /* ---- the Chinese medicine room: one patient after the other ---- */
   const tcmThere = doing?.kind === "outing" && doing.place === "clinic" && (PLACE_ACTS.clinic[doing.step]?.step ?? "").startsWith("tcm");
@@ -3317,134 +2891,50 @@ export function App() {
   const canClaim = isWorkday && !wageClaimed;
 
   const pages: Record<PanelId, () => { title: string; note?: string; aside?: ReactNode; tall?: boolean; back?: () => void; body: ReactNode }> = {
-    do: () => {
-      if (place) {
-        return {
-          title: `在${hereLabel}`,
-          note: place === "clinic" ? undefined : "也可以直接點人和東西",
-          aside: place === "clinic" ? <Segments label="種類" options={[["care", "看病"], ["break", "歇會"]] as const} value={clinicPart} onChange={setClinicPart} /> : undefined,
-          body: (
-            <Picks>
-              {PLACE_ACTS[place].flatMap((act, i) => (act.step === "entry" || ["testHappy", "testSad", "ultrasoundResult", "classPractice"].includes(act.step) || ((place === "market" || place === "gym") && act.step === "main") || act.step === "回家補貨"
-                || (place === "clinic" && CLINIC_BREAK.has(act.step) !== (clinicPart === "break")) ? [] : [
-                <Pick key={act.step} icon={PLACE_ICON[act.label] ?? "star"} label={SHORT[act.label] ?? act.label.slice(0, 5)} aria={act.label} tint={place === "clinic" ? "body" : place === "market" ? "food" : "home"}
-                  on={doing?.kind === "outing" && (place === "market" ? MARKET_STEPS[doing.step]?.label === act.step : place === "gym" ? (GYM_STEPS[doing.step]?.label ?? PLACE_ACTS.gym[doing.step]?.step) === act.step : doing.step === i)}
-                  onClick={() => doThere(place, i)} />,
-              ]))}
-            </Picks>
-          ),
-        };
-      }
-      const list = WISHES.find((w) => w.id === wish) ?? WISHES[0]!;
-      return {
-        title: "想做什麼",
-        aside: (
-          <Segments label="誰去做" options={[["both", "一起"], ["one", `只有${NAME[controlWho]}`]] as const} value={onlyOne ? "one" : "both"} onChange={(v) => setOnlyOne(v === "one")} />
-        ),
-        body: (
-          <>
-            <Tabs label="種類" value={list.id} onChange={setWish} items={WISHES.map((w) => [w.id, w.label] as const)} />
-            <div className="mb-2">
-              <Grid cols={2}>
-                <Tile label="冰箱" sub="食物" onClick={() => openPanel("fridge")} />
-                <Tile label="冰箱日曆" sub="兩人行程" onClick={() => openPanel("calendar")} />
-                <Tile label="一周菜譜" sub="小團同步" onClick={() => openPanel("recipes")} />
-                <Tile label="特價遊戲" sub="AUD 價格" onClick={() => openPanel("deals")} />
-              </Grid>
-            </div>
-            <div className="min-h-[170px]">
-              <Picks>
-                {list.wishes.flatMap(([both, one]) => {
-                  const id = onlyOne ? one : both;
-                  if (!id) return [];
-                  const face = faceOf({ deed: id });
-                  return [<Pick key={id} icon={DEEDS[both][1]} label={onlyOne ? face.label : DEEDS[both][0]} tint={face.tint} on={onlyOne ? false : isOn(both)} onClick={() => RUN[id]()} />];
-                })}
-              </Picks>
-              {list.id === "body" && (
-                <div className="mt-2"><SettingRow label="運動強度">
-                  <Segments label="運動強度" options={[[1, "輕鬆"], [2, "標準"], [3, "高強度"]] as const} value={intensity} onChange={setIntensity} />
-                </SettingRow></div>
-              )}
-              {list.id === "cat" && (
-                <p className="mt-3 text-center text-[13px] text-dim">
-                  {libieStats.hunger < 35 ? "libie 餓了，圍著食碗喵喵叫" : libieStats.litter < 35 ? "貓砂盆該鏟了" : libieStats.coat < 40 ? "長毛有點打結，要梳梳"
-                    : libieStats.mood < 40 ? "libie 想玩，逗逗牠吧" : "libie 尾巴搖搖，心情不錯"}
-                </p>
-              )}
-            </div>
-          </>
-        ),
-      };
-    },
+    do: () => ({
+      title: place ? `在${hereLabel}` : "想做什麼",
+      note: place && place !== "clinic" ? "也可以直接點人和東西" : undefined,
+      aside: place === "clinic"
+        ? <Segments label="種類" options={[["care", "看病"], ["break", "歇會"]] as const} value={clinicPart} onChange={setClinicPart} />
+        : !place ? (
+          <Segments
+            label="誰去做"
+            options={[["both", "一起"], ["one", `只有${NAME[controlWho]}`]] as const}
+            value={onlyOne ? "one" : "both"}
+            onChange={(v) => setOnlyOne(v === "one")}
+          />
+        ) : undefined,
+      body: (
+        <DoPanel
+          place={place} clinicPart={clinicPart} doing={doing} wish={wish} setWish={setWish}
+          onlyOne={onlyOne} controlWho={controlWho} intensity={intensity} setIntensity={setIntensity}
+          libieStats={libieStats} isOn={isOn} runDeed={(id) => RUN[id]()} doThere={(p, i) => doThere(p, i)}
+          openPanel={openPanel}
+        />
+      ),
+    }),
 
     outing: () => ({
       title: "去哪裡",
       note: `錢包 ${moneyText(money)} · 點大地圖或下方按鈕直接走過去，旅遊有海邊山裡溫泉古鎮城市農場島嶼`,
       tall: true,
       body: (
-        <>
-          <TownMapView
-            active={out && doing?.kind === "outing" ? doing.place : null}
-            onGo={(id) => (id === "travel" ? setTravelPicker((v) => !v) : goOut(id))}
-            onHome={goHome}
-          />
-          <Picks>
-            {OUTINGS.map((o) => (
-              <Pick key={o.id} icon={PLACE_ICON[o.label] ?? "door"} label={o.label}
-                sub={o.id === "travel" ? "選目的地" : o.id === "carshop" ? (activeVehicle ? vehicleName(activeVehicle) : "買車") : o.id === "garden" ? "種菜養雞" : o.id === "upstairs" ? "5房出租" : undefined}
-                tint={PLACE_TINT[o.id]}
-                on={out && doing?.kind === "outing" && doing.place === o.id}
-                onClick={() => o.id === "travel" ? setTravelPicker((v) => !v) : goOut(o.id)} />
-            ))}
-          </Picks>
-          <div className="mt-2 grid gap-1.5">
-            {(out || atWork) && <MainButton label="回小屋" onClick={goHome} />}
-            <ListRow label={wageLabel} detail={`錢包 ${moneyText(money)}`}
-              action={canClaim ? { label: "領工資", onClick: claimWage } : undefined} />
-          </div>
-          {out && doing?.kind === "outing" && NPC_CONTACTS.some((x) => x.id.startsWith(`npc-${doing.place}-`)) && (
-            <div className="mt-3">
-              <p className="mb-1.5 text-[13px] font-semibold text-dim">這裡的人，點名字打招呼、加微信好友</p>
-              <div className="flex flex-wrap gap-1.5">
-                {NPC_CONTACTS.filter((x) => x.id.startsWith(`npc-${doing.place}-`)).map((x) => (
-                  <button key={x.id} type="button" aria-label={`和${x.name}聊天`}
-                    onClick={() => { setNpcId(x.id); openPanel("npc"); }}
-                    className="min-h-11 rounded-full bg-tile px-3.5 text-[14px] font-semibold">
-                    {x.name}
-                  </button>
-                ))}
-              </div>
-            </div>
+        <OutingPanel
+          out={out} atWork={atWork} doing={doing} money={money} activeVehicle={activeVehicle}
+          wageLabel={wageLabel} canClaim={canClaim} claimWage={claimWage}
+          travelPicker={travelPicker} toggleTravelPicker={() => setTravelPicker((v) => !v)}
+          setPendingDest={setPendingDest} goOut={(id) => goOut(id)} goHome={goHome}
+          openNpc={(id) => { setNpcId(id); openPanel("npc"); }}
+          sections={(
+            <>
+              {mapSection()}{travelSection()}{carshopSection()}{gardenSection()}{shopSection()}
+              {suppliesSection()}{estateSection()}{hospitalSection()}
+              {out && doing?.kind === "outing" && doing.place === "upstairs" && rentalSection()}
+              {yuesaoSection()}{babySection()}{babyshopSection()}
+              {out && doing?.kind === "outing" && doing.place === "tcm" && tcmSection()}
+            </>
           )}
-          {mapSection()}
-          {travelPicker && (
-            <Section title="去旅遊 · 選目的地（每次天氣活動都不同）">
-              <div className="grid grid-cols-2 gap-2">
-                {DESTINATIONS.map((dest) => (
-                  <button key={dest.id} type="button" aria-label={`去${dest.label}旅遊，旅費 ${dest.fee} 元`}
-                    onClick={() => setPendingDest(dest.id)}
-                    className="rounded-2xl bg-tile px-3 py-2.5 text-left">
-                    <span className="block text-sm font-semibold">{dest.label} · 旅費 ${dest.fee}</span>
-                    <span className="block text-[13px] text-dim">{dest.blurb}</span>
-                  </button>
-                ))}
-              </div>
-              <p className="mt-1.5 text-[13px] text-dim">選好目的地在地圖下方選走路、坐車或開車；拍照打卡、買紀念品帶回家。</p>
-            </Section>
-          )}
-          {travelSection()}
-          {carshopSection()}
-          {gardenSection()}
-          {shopSection()}
-          {suppliesSection()}
-          {estateSection()}
-          {hospitalSection()}
-          {out && doing?.kind === "outing" && doing.place === "upstairs" && rentalSection()}
-          {yuesaoSection()}{babySection()}
-          {babyshopSection()}
-          {out && doing?.kind === "outing" && doing.place === "tcm" && tcmSection()}
-        </>
+        />
       ),
     }),
 
@@ -3459,95 +2949,32 @@ export function App() {
       title: MOOD_LABEL[mood],
       note: nowText,
       body: (
-        <>
-          {sick && <div className="mb-2"><MainButton label="喝茶吃藥，休息一下" onClick={takeMedicine} /></div>}
-          <MeterRow label="精力" value={stats.energy} color="#e0b341" help={{ label: "小睡", onClick: () => RUN.nap() }} />
-          <MeterRow label="飽腹" value={stats.hunger} color="#d98452" help={{ label: "吃飯", onClick: () => RUN.eat() }} />
-          <MeterRow label="清潔" value={stats.clean} color="#5a9fbb" help={{ label: "洗澡", onClick: () => RUN.shower() }} />
-          <MeterRow label="心情" value={stats.mood} color="#d3829b" help={{ label: "摸 libie", onClick: () => RUN.pet() }} />
-          <div className="mt-2 grid gap-1.5">
-            <ListRow label={`錢包 $${money}`} detail={!isWorkday ? "週末沒有工資" : wageClaimed ? "今天的工資到帳了" : `今天的工資 $${dailyWage}`}
-              action={canClaim ? { label: "領工資", onClick: claimWage } : undefined} />
-            {running.map((r) => (
-              <ListRow key={r.key} label={r.label} detail={r.detail} action={r.end && { label: r.end.label, tone: "end", aria: `${r.end.label}：${r.label}`, onClick: r.end.onClick }} />
-            ))}
-          </div>
-          <div className="mt-3">
-            <Grid cols={4}>
-              <Tile label="喝咖啡" onClick={() => { makeCoffee("latte"); closePanel(); }} />
-              <Tile label="深睡" onClick={() => { setStats((st) => ({ ...st, energy: 100 })); setSick(false); choose("sleep", "深睡一夜，精神滿格"); }} />
-              <Tile label="小團起床" onClick={() => wakeUp("tuan")} />
-              <Tile label="小鼠起床" onClick={() => wakeUp("shu")} />
-              <Tile label="錢包明細" onClick={() => openPanel("wallet")} />
-              <Tile label="更多" onClick={() => openPanel("more")} />
-              <Tile label="控制台" onClick={() => openPanel("console")} />
-              <Tile label="看家裡" onClick={() => openPanel("rooms")} />
-            </Grid>
-            <p className="mt-2 text-[13px] text-dim">現在住所：{residenceName}{residence.owned.length > 0 ? `（名下 ${residence.owned.length} 間房，去地產商切換住所）` : ""}</p>
-            <p className="mt-1 text-[13px] text-dim">
-              {activeVehicle
-                ? `座駕：${vehicleName(activeVehicle)} 車牌 ${activeVehicle.plate} · ${energyLabel(activeVehicle)} ${Math.round(activeVehicle.energy)}% · 清潔 ${Math.round(activeVehicle.clean)}%，停在家門口`
-                : "還沒有車，去車行買轎車、SUV、小電車或電瓶車"}
-              {souvenirs.items.length > 0 ? ` · 紀念品收藏 ${souvenirs.items.length} 件` : ""}
-              {` · 後花園 ${gardenState.plots.filter((p) => p.crop).length}/6 畦種著，籃子 ${basket.items.length} 件，雞 ${chickens.count} 隻`}
-            </p>
-            <WeatherAndJournal rain={weather.rain} golden={weather.golden} onToggleRain={weather.toggleRain} />
-            <CozyMiniGame
-              onWin={(reward, perfect) => {
-                earn(reward, perfect ? "逗貓完美獎勵" : "逗貓小遊戲", "家裡", NAME[controlWho]);
-                bump({ mood: 14 });
-                playPurr();
-              }}
-            />
-            <MilestonesSection
-              money={money}
-              ownedHouses={residence.owned.length}
-              hasCar={Boolean(activeVehicle)}
-              planted={gardenState.plots.filter((p) => p.crop).length}
-              souvenirs={souvenirs.items.length}
-            />
-          </div>
-        </>
+        <StatusPanel
+          sick={sick} takeMedicine={takeMedicine} stats={stats} money={money}
+          isWorkday={isWorkday} wageClaimed={wageClaimed} dailyWage={dailyWage}
+          canClaim={canClaim} claimWage={claimWage} running={running}
+          residenceName={residenceName} ownedCount={residence.owned.length}
+          activeVehicle={activeVehicle} souvenirCount={souvenirs.items.length}
+          plantedCount={gardenState.plots.filter((p) => p.crop).length}
+          basketCount={basket.items.length} chickenCount={chickens.count}
+          rain={weather.rain} golden={weather.golden} toggleRain={weather.toggleRain}
+          runDeed={(id) => RUN[id]()}
+          drinkLatte={() => { makeCoffee("latte"); closePanel(); }}
+          deepSleep={() => { setStats((st) => ({ ...st, energy: 100 })); setSick(false); choose("sleep", "深睡一夜，精神滿格"); }}
+          wakeUp={wakeUp} openPanel={openPanel}
+          onMiniGameWin={(reward, perfect) => {
+            earn(reward, perfect ? "逗貓完美獎勵" : "逗貓小遊戲", "家裡", NAME[controlWho]);
+            bump({ mood: 14 });
+            playPurr();
+          }}
+        />
       ),
     }),
 
-    more: () => {
-      const items: [string, () => void][] = [
-        ["libie", () => openPanel("libie")],
-        ["出門", () => openPanel("outing")],
-        ["看家裡", () => openPanel("rooms")],
-        ["日曆", () => openPanel("calendar")],
-        ["菜譜", () => openPanel("recipes")],
-        ["電腦", () => openPanel("pc")],
-        ["手機", () => openPhone()],
-        ["電視", () => RUN.tv()],
-        ["掃拖機", () => openPanel("vacuum")],
-        ["洗衣機", () => openPanel("laundry")],
-        ["衣櫃", () => openPanel("wardrobe")],
-        ["換衣服", () => openPanel("clothes")],
-        ["冰箱", () => openPanel("fridge")],
-        ["微波爐", () => openPanel("microwave")],
-        ["養生", () => openPanel("wellness")],
-        ["健身", () => openPanel("fitness")],
-        ["圓沙發", () => openPanel("roundSofa")],
-        ["待售", () => openPanel("sale")],
-        ["二樓出租", () => openPanel("rental")],
-        ["錢包", () => openPanel("wallet")],
-        ["通知", () => openPanel("notices")],
-        ["控制台", () => openPanel("console")],
-      ];
-      return {
-        title: "更多",
-        body: (
-          <Grid cols={5}>
-            {items.map(([label, run]) => (
-              <Tile key={label} label={label} onClick={run}
-                aria={label === "通知" ? `通知中心，${notices.length} 則` : label === "控制台" ? "eclipse 控制台" : label} />
-            ))}
-          </Grid>
-        ),
-      };
-    },
+    more: () => ({
+      title: "更多",
+      body: <MorePanel noticeCount={notices.length} openPanel={openPanel} openPhone={openPhone} runTv={() => RUN.tv()} />,
+    }),
 
     rooms: () => ({
       title: "看家裡",
@@ -3564,21 +2991,12 @@ export function App() {
         </div>
       ),
       body: (
-        <>
-          <Section title="看家裡">
-            <Grid cols={4}>
-              <Tile label="全屋" on={focus === "all"} onClick={() => { closePanel(); lookAt("all"); }} />
-              {HOME_ROOMS.map((r) => (
-                <Tile key={r.id} label={r.label} on={focus === r.id} onClick={() => { closePanel(); lookAt(r.id as Focus3D); }} />
-              ))}
-              <Tile label={`回${NAME[controlWho]}`} tone="main" onClick={() => { closePanel(); requestFollow(); }} />
-              <Tile label="沉浸純享" onClick={() => { closePanel(); setPureView(true); }} />
-              {!out && <Tile label="自由裝修" on={decorating} onClick={() => { closePanel(); setDecorating((d) => !d); }} />}
-            </Grid>
-          </Section>
-          <HomeThemePicker value={homeTheme} onChange={pickHomeTheme} />
-          {tcmSection()}
-        </>
+        <RoomsPanel
+          focus={focus} controlWho={controlWho} out={out} decorating={decorating}
+          homeTheme={homeTheme} pickHomeTheme={pickHomeTheme} closePanel={closePanel}
+          lookAt={lookAt} requestFollow={requestFollow} setPureView={setPureView}
+          toggleDecorating={() => setDecorating((d) => !d)} tcmSection={tcmSection()}
+        />
       ),
     }),
 
@@ -3638,57 +3056,32 @@ export function App() {
       ),
     }),
 
-    dish: () => {
-      const cook = (dish: Dish) => { closePanel(); startCook(dish); };
-      const week = syncData.data?.recipes.filter((r) => r.dish) ?? [];
-      return {
-        title: doing?.kind === "cook" ? "換一道菜" : "今天煮什麼",
-        body: (
-          <>
-            <Picks>{DISHES.map((d) => <Pick key={d.id} icon={DISH_ICON[d.id] ?? "cook"} label={d.name} tint="food" on={doing?.kind === "cook" && doing.dish?.id === d.id} onClick={() => cook(d)} />)}</Picks>
-            {week.length > 0 && (
-              <div className="mt-3"><Section title="這週菜譜">
-                <div className="grid gap-1.5">
-                  {week.map((r) => (
-                    <ListRow key={r.dayIndex} label={r.dish} lead={<span className="w-7 shrink-0 text-[13px] text-dim">{WEEK[r.dayIndex] === clock.weekday ? "今天" : `週${"一二三四五六日"[r.dayIndex]}`}</span>}
-                      action={{ label: "煮", tone: WEEK[r.dayIndex] === clock.weekday ? "main" : "soft", aria: `煮${r.dish}`, onClick: () => cook(recipeDish(r.dish, r.detail)) }} />
-                  ))}
-                </div>
-              </Section></div>
-            )}
-          </>
-        ),
-      };
-    },
+    dish: () => ({
+      title: doing?.kind === "cook" ? "換一道菜" : "今天煮什麼",
+      body: (
+        <DishPanel
+          doing={doing}
+          weekday={clock.weekday}
+          weekRecipes={syncData.data?.recipes.filter((r) => r.dish) ?? []}
+          onCook={(dish) => { closePanel(); startCook(dish); }}
+          recipeDish={recipeDish}
+        />
+      ),
+    }),
 
     drink: () => ({
       title: "泡一杯",
       body: (
-        <>
-          <Picks>
-            <Pick icon="latte" label="拿鐵" tint="food" onClick={() => { makeCoffee("latte"); closePanel(); }} />
-            <Pick icon="coffee" label="美式" tint="food" onClick={() => { makeCoffee("americano"); closePanel(); }} />
-            <Pick icon="milktea" label="奶茶" tint="food" onClick={() => { makeMilktea(false); closePanel(); }} />
-            <Pick icon="milktea" label="珍珠奶茶" tint="food" onClick={() => { makeMilktea(true); closePanel(); }} />
-            <Pick icon="tea" label="熱茶" tint="food" onClick={() => RUN.tea()} />
-            <Pick icon="wellnessTea" label="養生茶" tint="food" onClick={() => RUN.wellnessTea()} />
-          </Picks>
-          <div className="mt-2"><SettingRow label="奶茶甜度">
-            <Segments label="奶茶甜度" options={[["無糖", "無糖"], ["半糖", "半糖"], ["全糖", "全糖"]] as const} value={sweetness} onChange={setSweetness} />
-          </SettingRow></div>
-
-          {(making || kettle !== null) && (
-            <div className="mt-3 rounded-[18px] bg-tile px-3.5 py-3">
-              <Progress value={making ? making.phase : kettle ?? 0} />
-              <p className="mt-2 text-[14px]" role="status">{making ? brewText() : kettleReady ? "水開啦，自動跳停" : "燒水中，水開了會自動跳停"}</p>
-              <div className="mt-2 flex gap-2">
-                {cupReady && <Tile label="喝完了" tone="main" onClick={() => (doing?.kind === "drink" ? endDoing() : setMaking(null))} />}
-                {making && !cupReady && <Tile label="不做了" tone="end" onClick={() => setMaking(null)} />}
-                {kettleReady && !making && <Tile label="泡養生茶" tone="main" onClick={() => makeDrink("wellness-tea", "紅棗枸杞菊花養生茶")} />}
-              </div>
-            </div>
-          )}
-        </>
+        <DrinkPanel
+          sweetness={sweetness} setSweetness={setSweetness} making={making} kettle={kettle}
+          kettleReady={kettleReady} cupReady={cupReady} brewText={brewText()}
+          onCoffee={(k) => { makeCoffee(k); closePanel(); }}
+          onMilktea={(pearls) => { makeMilktea(pearls); closePanel(); }}
+          runDeed={(id) => RUN[id]()}
+          onFinishCup={() => (doing?.kind === "drink" ? endDoing() : setMaking(null))}
+          onCancelMaking={() => setMaking(null)}
+          onBrewWellnessTea={() => makeDrink("wellness-tea", "紅棗枸杞菊花養生茶")}
+        />
       ),
     }),
 
@@ -3702,135 +3095,59 @@ export function App() {
     notices: () => ({
       title: "通知中心",
       note: notices.length > 0 ? `${notices.length} 則` : undefined,
-      body: notices.length === 0 ? hint("暫時沒有通知，狀態變化會出現在這裡") : (
-        <div className="grid gap-2">
-          {notices.map((n) => {
-            const text = (
-              <>
-                <span className="shrink-0 text-[13px] text-dim tabular-nums">{n.time}</span>
-                <span className="min-w-0 flex-1 text-[14px] leading-snug">{n.text}</span>
-              </>
-            );
-            return n.act === "greet" ? (
-              <div key={n.id} className="flex min-h-12 items-center gap-2.5 rounded-[14px] bg-tile pl-3">
-                {text}
-                <button type="button" onClick={() => greetBack(n.id)} className="min-h-12 rounded-[14px] bg-sage px-3.5 text-[14px] font-semibold text-white">回早安</button>
-              </div>
-            ) : (
-              <p key={n.id} className="flex min-h-10 items-center gap-2.5 px-3">{text}</p>
-            );
-          })}
-          <Tile label="清空通知" onClick={() => setNotices([])} />
-        </div>
-      ),
+      body: <NoticesPanel notices={notices} onGreet={greetBack} onClear={() => setNotices([])} />,
     }),
 
     console: () => ({
       title: "eclipse 控制台",
       body: (
-        <>
-          <div role="tablist" aria-label="Eclipse 分類" className="mb-3 flex gap-1.5 overflow-x-auto">
-            {([["life", "生活起居"], ["fun", "娛樂"], ["wellness", "養生"], ["fitness", "健身"], ["home", "家務"], ["view", "視角"]] as const).map(([id, label]) => (
-              <button key={id} type="button" role="tab" aria-selected={consoleTab === id} onClick={() => setConsoleTab(id)}
-                className="shrink-0 rounded-full bg-tile px-3.5 text-[14px] font-semibold aria-selected:bg-sage aria-selected:text-white">
-                {label}
-              </button>
-            ))}
-          </div>
-          <Grid cols={4}>
-            {consoleTab === "life" && actTiles([
-              { label: "窩沙發", run: () => RUN.sofa() }, { label: "刷手機", run: () => RUN.phone() },
-              { label: "睡覺", run: () => RUN.sleep() }, { label: "吃飯", run: () => RUN.eat() },
-              { label: "工作", run: () => RUN.work() }, { ...ACT.wardrobe, label: "衣櫃換衣服" },
-              ACT.groom, ACT.toilet, ACT.shower,
-              { label: "人物狀態", run: () => openPanel("status") },
-              { ...ACT.fridge, label: "冰箱食物" }, ACT.calendar, ACT.recipes,
-              { ...ACT.cook, label: "做飯流程" }, ACT.microwave, ACT.outing,
-              { label: "通知中心", run: () => openPanel("notices") }, { label: "待售", run: () => openPanel("sale") },
-              { label: "錢包", run: () => openPanel("wallet") }, { label: "看家裡", run: () => openPanel("rooms") },
-            ])}
-            {consoleTab === "fun" && actTiles([
-              { ...ACT.tv, label: "電視頻道" }, { ...ACT.computer, label: "打折遊戲" },
-              { label: "上網", run: () => openPanel("web") }, ACT.roundSofa, { ...ACT.phone, label: "手機微信" },
-            ])}
-            {consoleTab === "wellness" && actTiles([
-              ACT.wellness, ACT.foot, ACT.cupping, ACT.guasha, ACT.acupuncture,
-              { label: "養生茶", run: () => { makeTea("wellness-tea"); closePanel(); } },
-              { label: "燒水泡飲品", run: () => openPanel("drink") },
-            ])}
-            {consoleTab === "fitness" && (
-              <>
-                {actTiles([ACT.dumbbell, ACT.hoop, ACT.scale])}
-                {intensityTiles("強度·")}
-              </>
-            )}
-            {consoleTab === "home" && actTiles([
-              ACT.vacuum, { label: "掃哪間", run: () => openPanel("sweep") },
-              { ...ACT.laundry, label: "洗衣機" }, { ...ACT.wardrobe, label: "衣櫃" },
-              { label: "換衣服", run: () => openPanel("clothes") },
-            ])}
-            {consoleTab === "view" && actTiles(
-              ([["all", "全屋"], ["master", "主人房"], ["livingRoom", "客廳"], ["kitchen", "廚房"], ["leisure", "休閒室"]] as [Focus3D, string][])
-                .map(([id, label]) => ({ label, on: focus === id, run: () => { closePanel(); lookAt(id); } })),
-            )}
-          </Grid>
-          {setActivity.isPending && <p role="status" className="mt-2 text-center text-[13px] text-dim">保存中…</p>}
-        </>
+        <ConsolePanel
+          tab={consoleTab} setTab={setConsoleTab} focus={focus} saving={setActivity.isPending}
+          act={ACT} actTiles={actTiles} intensityTiles={intensityTiles}
+          runDeed={(id) => RUN[id]()} openPanel={openPanel} closePanel={closePanel} lookAt={lookAt}
+          brewWellnessTea={() => { makeTea("wellness-tea"); closePanel(); }}
+        />
       ),
     }),
 
     cook: () => {
       if (doing?.kind !== "cook") return pages.dish();
-      const step = COOK_STEPS[doing.step] ?? COOK_STEPS[0]!;
       const last = doing.step >= COOK_STEPS.length - 1;
       return {
         title: doing.dish?.name ?? "洗碗",
         note: doing.dish ? `第 ${doing.step + 1}/${COOK_STEPS.length} 步` : undefined,
         body: (
-          <>
-            <Progress value={(doing.step + 1) / COOK_STEPS.length} />
-            <p className="mt-3 text-[18px] font-bold">{step.label}</p>
-            <p className="mt-0.5 mb-3 text-[14px] text-dim">{step.say(doing.dish)}</p>
-            <Tile wide tone="main" label={last ? (doing.dish ? "吃完收拾" : "洗好了") : "下一步"} onClick={() => {
-              if (last) {
-                endDoing();
-                return;
-              }
+          <CookStepPanel
+            stepIdx={doing.step}
+            dish={doing.dish}
+            onNext={() => {
+              if (last) { endDoing(); return; }
               const next = { ...doing, step: doing.step + 1 };
               begin(next);
               if (COOK_STEPS[next.step]?.id === "eat") bump({ hunger: 48, mood: 12 });
-            }} />
-          </>
+            }}
+          />
         ),
       };
     },
 
-    fridge: () => {
-      return {
-        title: "冰箱",
-        body: (
-          <>
-            <Section>
-              <Grid>
-                <Tile label="隔夜飯" {...left("leftover")} onClick={() => { take("leftover"); openPanel("microwave"); say("隔夜飯拿去微波爐熱"); }} />
-                <Tile label="水果" {...left("fruit")} onClick={() => { take("fruit"); bump({ hunger: 18, mood: 6 }); takeOut("eat"); say("吃水果，清爽"); }} />
-                <Tile label="酸奶" {...left("yogurt")} onClick={() => { take("yogurt"); bump({ hunger: 15 }); takeOut("drink"); say("喝酸奶"); }} />
-                <Tile label="飲料" {...left("drink")} onClick={() => { take("drink"); bump({ energy: 12, mood: 5 }); takeOut("drink"); say("喝飲料提神"); }} />
-                <Tile label="食材做飯" {...left("ingredient")} onClick={() => { take("ingredient"); choose("cook", "拿食材一起做飯"); }} />
-                <Tile label="補貨" onClick={() => { setFridgeStock({ leftover: 2, fruit: 3, yogurt: 2, drink: 4, ingredient: 3 }); say("補貨完成，冰箱滿啦"); }} />
-              </Grid>
-            </Section>
-            <Section title="冰箱門上">
-              <Grid cols={2}>
-                <Tile label="兩人行程日曆" onClick={() => openPanel("calendar")} />
-                <Tile label="一周菜譜" onClick={() => openPanel("recipes")} />
-              </Grid>
-            </Section>
-            <FridgeNotes author={NAME[controlWho]} onPost={(text) => say(`${NAME[controlWho]}在冰箱貼了便利貼：「${text}」`)} />
-          </>
-        ),
-      };
-    },
+    fridge: () => ({
+      title: "冰箱",
+      body: (
+        <FridgePanel
+          controlWho={controlWho}
+          leftOf={left}
+          onLeftover={() => { take("leftover"); openPanel("microwave"); say("隔夜飯拿去微波爐熱"); }}
+          onFruit={() => { take("fruit"); bump({ hunger: 18, mood: 6 }); takeOut("eat"); say("吃水果，清爽"); }}
+          onYogurt={() => { take("yogurt"); bump({ hunger: 15 }); takeOut("drink"); say("喝酸奶"); }}
+          onDrink={() => { take("drink"); bump({ energy: 12, mood: 5 }); takeOut("drink"); say("喝飲料提神"); }}
+          onIngredient={() => { take("ingredient"); choose("cook", "拿食材一起做飯"); }}
+          onRestock={() => { setFridgeStock({ leftover: 2, fruit: 3, yogurt: 2, drink: 4, ingredient: 3 }); say("補貨完成，冰箱滿啦"); }}
+          openPanel={openPanel}
+          onPostNote={(text) => say(`${NAME[controlWho]}在冰箱貼了便利貼：「${text}」`)}
+        />
+      ),
+    }),
 
     microwave: () => ({
       title: "微波爐",
@@ -3851,15 +3168,9 @@ export function App() {
       title: "電腦",
       tall: true,
       body: (
-        <>
-          <div className="mb-3">
-            <Grid cols={4}>
-              {([["deals", "打折遊戲"], ["work", "工作"], ["game", "英雄聯盟"], ["browser", "瀏覽器"]] as const).map(([id, label]) => (
-                <Tile key={id} label={label} on={pcMode === id} onClick={() => setPcMode(id)} />
-              ))}
-            </Grid>
-          </div>
-          {pcMode === "deals" ? (
+        <PcPanel
+          pcMode={pcMode} setPcMode={setPcMode} tvFilm={tvFilm}
+          dealsNode={(
             <Suspense fallback={<PanelLoading />}>
               <GameDealsPanel
                 data={syncData.data}
@@ -3868,16 +3179,11 @@ export function App() {
                 onMarkOwned={(appId, owned) => markGameOwned.mutate({ appId, owned })}
               />
             </Suspense>
-          ) : pcMode === "browser" ? (
-            <WebBrowserPanel
-              compact address={address} setAddress={setAddress} browserUrl={browserUrl} frameKey={frameKey}
-              historyIndex={historyIndex} historyLen={history.length} navigate={navigate}
-              goHistory={goHistory} onRefresh={() => setFrameKey((k) => k + 1)}
-            />
-          ) : (
-            <ScreenCanvas kind="pc" film={tvFilm} playing pcMode={pcMode} />
           )}
-        </>
+          address={address} setAddress={setAddress} browserUrl={browserUrl} frameKey={frameKey}
+          historyIndex={historyIndex} historyLen={history.length} navigate={navigate}
+          goHistory={goHistory} onRefresh={() => setFrameKey((k) => k + 1)}
+        />
       ),
     }),
 
