@@ -5,6 +5,7 @@ import { themeOf, type HomeThemeId } from "./engine/homeThemes";
 import { createPostFx } from "./engine/postfx";
 import { createResidenceBackdrop } from "./engine/residenceBackdrop";
 import { createSkyDome } from "./engine/sky";
+import { SunShafts } from "./engine/sunShafts";
 import { createRainSystem } from "./engine/weather";
 import { contactShadows, setMaxAnisotropy } from "./surfaces";
 
@@ -120,7 +121,8 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
   const rain = createRainSystem();
   const atmo = createAtmosphereParticles();
   const backdrop = createResidenceBackdrop();
-  scene.add(skyDome.mesh, rain.mesh, atmo.mesh, backdrop.group);
+  const shafts = new SunShafts();
+  scene.add(skyDome.mesh, rain.mesh, atmo.mesh, backdrop.group, shafts.mesh);
   let env: THREE.WebGLRenderTarget | null = null;
   const reflect = () => {
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -180,6 +182,7 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
     SKY.night.value = k;
     sky.getRGB(SKY.colour.value as unknown as THREE.RGB, THREE.SRGBColorSpace);
     skyDome.setGolden(g);
+    shafts.setMood(k, g, rainK > 0.3, dark !== outside);
     postfx?.setNight(k);
   };
   mood(0);
@@ -391,6 +394,7 @@ export function createStage(host: HTMLElement, opts: { inspect: boolean }): Stag
       rain.dispose();
       atmo.dispose();
       backdrop.dispose();
+      shafts.dispose();
       key.shadow.map?.dispose();
       el.removeEventListener("webglcontextrestored", reflect);
       env?.dispose();

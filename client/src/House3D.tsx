@@ -14,6 +14,8 @@ import { BurstFx } from "./engine/burst";
 import { disposeTree } from "./engine/dispose";
 import { applyFurnitureManifest } from "./engine/furnitureSwap";
 import { TapJuice } from "./engine/juice";
+import { SelectRing } from "./engine/selectRing";
+import { ThoughtBadge } from "./engine/thoughtBubble";
 import { furnishSteps, type HomeBuild, type HomeItem } from "./furnish";
 import { attachGestures } from "./gestures";
 import { createHomeState, type HomeState, type HomeStateInput } from "./homeState";
@@ -930,10 +932,13 @@ function openHomeView(
     if (!t || now - zoomedAt < 380) return; // the second half of a double tap on a room
     if (t.kind === "person") {
       (actors as Actors & { greet?(who: Who): void }).greet?.(t.who);
+      const pos = actors[t.who].pos;
+      selectRing.show(pos.x, pos.z, 0.52, t.who === "shu" ? "#f497b6" : "#8fc8ff");
       burst.emit(actors[t.who].char.headTop(new THREE.Vector3()), "heart", 5);
     } else if (t.kind === "cat") {
       const { char, pos } = actors.cat;
       if (!char.action && pos.y < 0.05) char.hop();
+      selectRing.show(pos.x, pos.z, 0.42, "#ffd98a");
       burst.emit(pos, "heart", 5);
       catNamed = 2.5;
     } else if (t.kind === "floor") markFloor(t.x, t.z);
@@ -943,11 +948,17 @@ function openHomeView(
   };
   const juice = new TapJuice();
   const burst = new BurstFx();
-  world3.add(burst.group);
+  const selectRing = new SelectRing();
+  const tuanBadge = new ThoughtBadge();
+  const shuBadge = new ThoughtBadge();
+  const badgePos = new THREE.Vector3();
+  world3.add(burst.group, selectRing.mesh, tuanBadge.sprite, shuBadge.sprite);
   const useItem = (id: string): void => {
     const item = home?.items[id];
     if (!item) return;
     juice.pulse(item.piece);
+    const sz = item.bounds.getSize(badgePos);
+    selectRing.show(item.x, item.z, Math.max(0.45, Math.hypot(sz.x, sz.z) * 0.42), "#ffd98a");
     burst.emit(new THREE.Vector3(item.x, 0.7, item.z), "sparkle", 4);
     const tell = listener();
     if (tell) {
@@ -1165,6 +1176,19 @@ function openHomeView(
     clearTheView(dt, still);
     juice.update(dt);
     burst.update(dt);
+    selectRing.update(dt);
+    if (actors && !INSPECT_MODE) {
+      const homeView = area === "home";
+      const pickKey = (p: PersonActor) => {
+        if (!homeView) return null;
+        if (p.char.pose === "sleep") return "sleep";
+        return p.char.action ?? (props().scene.things.tv && p.char.pose === "sit" ? "tv" : null);
+      };
+      tuanBadge.setActivity(pickKey(actors.tuan));
+      shuBadge.setActivity(pickKey(actors.shu));
+      tuanBadge.update(actors.tuan.char.headTop(badgePos), t, 0);
+      shuBadge.update(actors.shu.char.headTop(badgePos), t, 1.8);
+    }
     updateRing(dt);
     placeNames(dt);
     updateNear(dt);
@@ -1648,6 +1672,9 @@ function openHomeView(
       offPause();
       juice.clear();
       burst.dispose();
+      selectRing.dispose();
+      tuanBadge.dispose();
+      shuBadge.dispose();
       actors?.dispose();
       labels.dispose();
       disposeTree(world3);
