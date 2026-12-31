@@ -4,6 +4,7 @@
    flat colour block. */
 import * as THREE from "three";
 import { cyl, put, rbox, sph, torus } from "../shared/kit";
+import { mountSign } from "../shared/signage";
 
 const PI = Math.PI;
 const mats = new Map<string, THREE.MeshStandardMaterial>();
@@ -19,28 +20,11 @@ export function paint(hex: string, rough = 0.85): THREE.MeshStandardMaterial {
 export const woodMat = (hex = "#a97f4e") => paint(hex, 0.8);
 export const leafMat = (hex = "#5f8a5a") => paint(hex, 0.95);
 
-function signTexture(text: string, bg: string, fg: string): THREE.CanvasTexture {
-  const c = document.createElement("canvas"); c.width = 640; c.height = 160;
-  const g = c.getContext("2d")!;
-  g.fillStyle = bg; g.fillRect(0, 0, 640, 160);
-  g.strokeStyle = fg; g.lineWidth = 6; g.strokeRect(6, 6, 628, 148);
-  g.fillStyle = fg; g.textAlign = "center"; g.textBaseline = "middle";
-  g.font = `700 ${Math.min(84, 560 / Math.max(2, text.length))}px "PingFang TC","PingFang SC","Microsoft JhengHei",sans-serif`;
-  g.fillText(text, 320, 84);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  return tex;
-}
 export function sign(
   parent: THREE.Object3D, text: string, w: number,
   at: [number, number, number], ry = 0, bg = "#fff8ec", fg = "#433b31",
 ): THREE.Group {
-  const board = new THREE.Group(); board.position.set(...at); board.rotation.y = ry; parent.add(board);
-  put(board, rbox(w + 0.08, w / 4 + 0.08, 0.045, 0.02), woodMat("#8a5a3c"), { at: [0, 0, -0.012] });
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4),
-    new THREE.MeshStandardMaterial({ map: signTexture(text, bg, fg), roughness: 0.7 }));
-  face.position.z = 0.014; board.add(face);
-  return board;
+  return mountSign(parent, text, w, at, ry, bg, fg, woodMat("#8a5a3c"));
 }
 
 /* Painted ground: grass speckle, stone slabs, pavement grid, sand, soil. */

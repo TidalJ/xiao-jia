@@ -288,7 +288,7 @@ All under `client/src/`. The second half is written by `node tools/xj.mjs guide 
 - `leisure.ts`: 休閒室 leisure room
 - `roundSofa.ts`: 大圓真皮轉椅
 - `sale.ts`: 休閒室 sale corner
-- `soft.ts`: Extra shape helpers for the "other rooms" part
+- `soft.ts`: Re-exported from plants-decor/soft.ts to eliminate duplicate cloth geometry code
 - `wellness.ts`: Wellness things
 
 ### `parts/park/`
@@ -333,6 +333,7 @@ All under `client/src/`. The second half is written by `node tools/xj.mjs guide 
 ### `parts/shared/`
 - `cc0.ts`: Public-domain (CC0) models by Kay Lousberg, KayKit Furniture Bits 1.0 and Restaurant Bits 1.0
 - `kit.ts`: Shared kit for every furniture / object / character module of 小團 & 小鼠's home
+- `signage.ts`: ------------------------------------------------------------------
 
 ### `parts/shops/`
 - `place.ts`: 衣服店 and 首飾店 — two little shops, same shell
