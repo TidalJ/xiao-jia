@@ -25,12 +25,23 @@ export interface LoadGlbOptions {
   maxAnisotropy?: number;
 }
 
+function loadOrParse(url: string): Promise<GLTF> {
+  const b64Idx = url.indexOf(";base64,");
+  if (url.startsWith("data:") && b64Idx >= 0) {
+    const raw = atob(url.slice(b64Idx + 8));
+    const buf = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
+    return loader().parseAsync(buf.buffer, "");
+  }
+  return loader().loadAsync(url);
+}
+
 /** Loads a compressed .glb once, caches it, and returns an independent clone ready for the scene. */
 export async function loadGlb(url: string, opts: LoadGlbOptions = {}): Promise<THREE.Group> {
   const { castShadow = true, receiveShadow = true, maxAnisotropy = 4 } = opts;
   let pending = cache.get(url);
   if (!pending) {
-    pending = loader().loadAsync(url);
+    pending = loadOrParse(url);
     cache.set(url, pending);
   }
   const gltf = await pending;

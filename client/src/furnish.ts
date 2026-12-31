@@ -316,6 +316,7 @@ export function* furnishSteps(): Generator<number, HomeBuild> {
     const home: RoomPiece = {
       piece, known: MOVES[p.id], make: () => atRest(p.make()), loose: Boolean(p.loose || FURNITURE_MODELS[p.id] || DECOR_IDS.has(p.id)), still: p.still ?? false,
       cast: !p.wall && info.height > 0.13 && !(y > 0.3 && info.height < 0.5),
+      skipMerge: Boolean(FURNITURE_MODELS[p.id]),
     };
     if (p.wall) hang(p.room, p.wall).add(piece), wing(p.room).push({ ...home, carrier: piece.parent! });
     else {

@@ -195,7 +195,7 @@ export function applyStudioAssets(home: HomeBuild, aniso = 4): void {
     if (rug) mountWovenRug(rug, aniso);
   }
 
-  for (const sofaId of ["sofa", "round-sofa", "armchair-living"]) {
+  for (const sofaId of ["sofa", "round-sofa", "read-chair", "guest-armchair"]) {
     const sofa = home.items[sofaId];
     if (sofa) drapeStudioPbr(sofa, "boucle", [3, 3], aniso);
   }
