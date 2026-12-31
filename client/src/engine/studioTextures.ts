@@ -17,9 +17,10 @@ import artBayUrl from "../assets/studio/sunset_bay_painting.webp.txt";
 import boucleUrl from "../assets/studio/boucle_sofa_fabric.webp.txt";
 import terrazzoUrl from "../assets/studio/terrazzo_marble_top.webp.txt";
 import linenUrl from "../assets/studio/sage_linen_bedding.webp.txt";
+import zelligeUrl from "../assets/studio/kitchen_zellige_tile.webp.txt";
 
 export type StudioTexId =
-  | "oak" | "rug" | "boucle" | "terrazzo" | "linen"
+  | "oak" | "rug" | "boucle" | "terrazzo" | "linen" | "zellige"
   | "artBotanical" | "artCat" | "artBay";
 
 const URLS: Record<StudioTexId, string> = {
@@ -28,6 +29,7 @@ const URLS: Record<StudioTexId, string> = {
   boucle: boucleUrl,
   terrazzo: terrazzoUrl,
   linen: linenUrl,
+  zellige: zelligeUrl,
   artBotanical: artBotanicalUrl,
   artCat: artCatUrl,
   artBay: artBayUrl,
