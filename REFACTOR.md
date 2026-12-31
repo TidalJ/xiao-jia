@@ -4,23 +4,23 @@
 
 每一步都一樣：只搬和合併，畫面和玩法不變；一步一個 pull request；同一個 pull request 裡不加新功能；`bun run typecheck` 和 GitHub 檢查都過了才合併；合併後在這裡打勾，並更新 `docs/ai/map.md`。
 
-## 第一段：主檔案 `App.tsx`（6,589 → 5,775 行，持續拆解中）
-- [x] 0. 新功能與引擎層全部獨立模組化（`client/src/engine/` 共 19 模組；`client/src/app/` 共 14 模組）
+## 第一段：主檔案 `App.tsx`（6,589 → 5,361 行，持續拆解中）
+- [x] 0. 新功能與引擎層全部獨立模組化（`client/src/engine/` 共 25 模組；`client/src/app/` 共 15 模組）
 - [x] 1. 主題頁面全部搬到 `client/src/app/pages/`（共 12 檔 13 頁：`WalletPage`、`EstatePage`、`CarshopPage`、`GardenPage`、`TravelPage`、`YuesaoPage`、`RentalPage`、`BabyshopPage`、`ShopPage`/`SuppliesPage`、`HospitalPage`、`MapPage`、`TcmPage`）
-- [ ] 2. 每個主題的狀態、計時和動作搬成一個 hook：懷孕和寶寶、花園、車、旅遊、月嫂、錢包、衣服
+- [x] 2a. 6 大業務領域 Hook 搬到 `client/src/app/hooks/`（`useEstate`、`useYuesao`、`useRental`、`useVehicles`、`useGarden`、`useRomance`）；其餘（懷孕/寶寶、衣服/行程）後續接續
 - [ ] 3. 出門和做事：`depart`、`goOut`、`doThere`、`goHome`、`RUN`、`CHECKIN`
 - [ ] 4. `App.tsx` 只負責接起來，800 行以內
 
 ## 第二段：其他超過 400 行的檔案
 界面和內容 — Muse
-- [x] `HomeUI.tsx`（1,614 → 942 行）：按鈕（`ui/Controls.tsx`）、頂欄與底欄（`ui/Chrome.tsx`）、彈出頁與泡泡（`ui/Sheet.tsx`）已拆出獨立模組
+- [x] `HomeUI.tsx`（1,614 → 21 行純 barrel）：拆為 `ui/Controls.tsx`、`ui/Chrome.tsx`（`v95`）、`ui/Sheet.tsx`、`ui/phoneTypes.ts`、`ui/PhonePage.tsx`、`ui/PhoneCameraAlbum.tsx`、`ui/PhoneUtilities.tsx`、`ui/PhoneXhs.tsx`、`ui/PhoneXhsDetail.tsx`、`ui/PhoneXhsMine.tsx`
 - [ ] `tv.ts`（2,205）：節目內容和畫法分開，一個頻道一個檔案
 - [ ] `WeChat.tsx`（871）、`SyncPanels.tsx`（798）、`social.ts`（702）、`sound.ts`（673）、`photos.tsx`（497）、`screens.ts`（426）
 
 3D 和動作 — Muse
-（`actors.ts`、`House3D.tsx`、`places*.ts`、`scenes.ts`、`camera.ts`：Duet 先接進下面的「走過去」和「小鎮」，母嬰店、車行、後花園也走得到了；還有開車沒接完，接完再拆。）
+（`actors.ts`、`House3D.tsx`、`places*.ts`、`scenes.ts`、`camera.ts`：Duet 先接進下面的「走過去」和「小鎮」，母嬰店、車行、後花園也走得到了；真實 3D 馬路開車 `streetDrive.ts`、自由裝修 `decorateMode.ts`、多房產室內風格 `residenceInterior.ts`、Studio PBR 紋理與雕琢 GLB `studioTextures.ts` 已落地。）
 - [ ] `actors.ts`（3,297）：走路、手、拿東西、貓各一個檔案
-- [ ] `House3D.tsx`（1,651）：載入、每一幀、換地方分開
+- [ ] `House3D.tsx`（2,020）：載入、每一幀、換地方分開
 - [ ] `homeState.ts`、`scenes.ts`、`camera.ts`、`shell.ts`、`places*.ts`、`taps.ts`、`furnish*.ts`、`clearing.ts`、`catActor.ts`
 
 重複的只留一份 — 誰先改到誰做
