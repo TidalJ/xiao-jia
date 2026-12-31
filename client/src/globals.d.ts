@@ -8,6 +8,11 @@ declare module "*.glb.txt" {
   const data: string;
   export default data;
 }
+/** studio PBR & artwork textures bundled as base64 WebP data URLs */
+declare module "*.webp.txt" {
+  const data: string;
+  export default data;
+}
 
 interface Window {
   museShopping?: {
