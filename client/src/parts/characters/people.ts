@@ -10,6 +10,7 @@ import { dress, type Dressed, type Feet, type Look, type Wear } from "./outfits"
 import { buildProp, type Prop } from "./props";
 import { blend, both, cut, egg, grow, half, join, mesh, type Part, type Sdf } from "./sdf";
 import { DIMS, makeRig, rigid } from "./skeleton";
+import { CharacterClipLayer } from "../../engine/clipBlender";
 import type { ActionOptions, Effects, Expression, Held, OutfitId, PersonAction, PersonCharacter, PersonKind, PersonPose, PoseOptions, WorldAnchor } from "./types";
 
 export interface PersonOptions {
@@ -63,7 +64,7 @@ function faceMask(f: Figure | null) {
 }
 
 export class Person implements PersonCharacter {
-  root = new THREE.Group(); pickTargets: THREE.Object3D[]; nameTag: THREE.Sprite; motion: Motion;
+  root = new THREE.Group(); pickTargets: THREE.Object3D[]; nameTag: THREE.Sprite; motion: Motion; clips: CharacterClipLayer;
   private skin: THREE.SkinnedMesh; private outfit: OutfitId; private look: Look | null = null; private lookSig = ""; private wear: Wear | null = null; private feet: Feet = "shoes"; private keys = new Set<string>(); private pick: THREE.Mesh; private fx: Effects = {}; private bits = new Map<string, THREE.Object3D>(); private ticks = new Map<string, Prop>(); private wearGoal: Wear; private a = new THREE.Vector3(); private b = new THREE.Vector3(); private figure: Figure | null = null; private sewn = new Map<Wear, Figure>(); cloth?: string; private gone = false;
   constructor(public kind: PersonKind, private o: PersonOptions = {}) {
     const rig = makeRig(DIMS[kind]); this.root.name = o.pick ?? kind; this.outfit = o.outfit ?? "home"; this.wearGoal = this.outfit;
@@ -71,6 +72,7 @@ export class Person implements PersonCharacter {
     this.root.add(rig.bones.hips, this.skin); this.skin.bind(rig.skeleton, new THREE.Matrix4());
     const face = o.face === undefined ? makeFace(kind, HAIR[kind], kind === "shu") : o.face; if (face) rig.bones.head.add(face.group);
     this.motion = new Motion(rig, this.root, kind, face, { phase: o.phase, main: !o.clothes && !o.head && !o.pick });
+    this.clips = new CharacterClipLayer(rig);
     this.motion.setGirth(o.weight ? girthOf(kind, o.weight) : 1.04, true);
     this.pick = new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.8, 3, 8), new THREE.MeshBasicMaterial({ visible: false })); this.pick.userData.character = o.pick ?? kind; this.pick.name = "pick"; this.root.add(this.pick); this.pickTargets = [this.pick];
     this.nameTag = o.noTag ? new THREE.Sprite() : nameplate(o.name ?? (kind === "tuan" ? "小團" : "小鼠"), kind); this.nameTag.visible = !o.noTag; this.root.add(this.nameTag);
@@ -232,6 +234,7 @@ export class Person implements PersonCharacter {
   update(dt: number, speed: number, heading: number) {
     const m = this.motion;
     m.update(dt, speed, heading);
+    this.clips.apply(dt, m.t, speed, m.pose, m.busy);
     if (this.wearGoal !== this.wear || this.unshod() !== (this.feet !== "shoes") || (this.wear === "swim" && m.pose === "stand" && !m.busy && !(this.fx.cupping || this.fx.cupMarks || this.fx.swim))) this.dressNow();
     for (const p of this.ticks.values()) if (p.obj.visible) p.tick?.(m.t, 1);
     if (this.fx.cupMarks && !this.fx.cupping) for (const c of this.bits.get("cups")?.children ?? []) { const q = (c as THREE.Mesh).material as THREE.MeshStandardMaterial; if (q.opacity > 0.22) q.opacity = Math.max(0.22, q.opacity - dt * 0.012); }
@@ -250,6 +253,7 @@ export class Person implements PersonCharacter {
   headTop(out: THREE.Vector3) { const h = this.motion.headPos; return out.set(h.x, h.y + this.above() - 0.1, h.z).applyAxisAngle(UP, this.motion.yaw).add(this.root.position); }
   dispose() {
     this.gone = true;
+    this.clips.dispose();
     for (const k of this.keys) { const n = (users.get(k) ?? 1) - 1; users.set(k, n); if (n <= 0) { cache.get(k)?.g.dispose(); cache.delete(k); users.delete(k); } }
     this.motion.dispose(); this.pick.geometry.dispose(); this.nameTag.material.map?.dispose(); this.nameTag.material.dispose(); this.root.removeFromParent();
   }

@@ -4,9 +4,9 @@
 
 每一步都一樣：只搬和合併，畫面和玩法不變；一步一個 pull request；同一個 pull request 裡不加新功能；`bun run typecheck` 和 GitHub 檢查都過了才合併；合併後在這裡打勾，並更新 `docs/ai/map.md`。
 
-## 第一段：主檔案 `App.tsx`（6,490 行）— Muse
-- [x] 0. 新功能與引擎層全部獨立模組化（`client/src/engine/`：`postfx`、`sky`、`weather`、`atmosphere`、`burst`、`juice`、`ambient`、`dispose`、`glbLoader`、`videoScreen`、`pbrMaps`、`homeThemes`；`client/src/app/`：`homeClock`、`homeConstants`、`useAmbientSync`、`useForegroundSync`、`useWeather`、`lifeJournal`、`WeatherAndJournal`、`TownMapView`、`FridgeNotes`、`CozyMiniGame`、`HomeThemePicker`、`MilestonesSection`）
-- [ ] 1. 頁面搬到 `client/src/app/pages/`，一個主題一個檔案
+## 第一段：主檔案 `App.tsx`（6,589 → 6,115 行，持續拆解中）
+- [x] 0. 新功能與引擎層全部獨立模組化（`client/src/engine/`：`postfx`、`sky`、`weather`、`atmosphere`、`burst`、`juice`、`ambient`、`dispose`、`glbLoader`、`videoScreen`、`pbrMaps`、`homeThemes`、`residenceBackdrop`、`assetManifest`、`furnitureSwap`、`bgmPlayer`、`clipBlender`；`client/src/app/`：`homeClock`、`homeConstants`、`checkinSpots`、`useAmbientSync`、`useForegroundSync`、`useWeather`、`useAutonomy`、`lifeJournal`、`WeatherAndJournal`、`TownMapView`、`FridgeNotes`、`CozyMiniGame`、`HomeThemePicker`、`MilestonesSection`）
+- [ ] 1. 頁面搬到 `client/src/app/pages/`（已完成 `WalletPage`、`EstatePage`、`CarshopPage`、`GardenPage`、`TravelPage`、`YuesaoPage`、`RentalPage`、`BabyshopPage` 共 8 頁）
 - [ ] 2. 每個主題的狀態、計時和動作搬成一個 hook：懷孕和寶寶、花園、車、旅遊、月嫂、錢包、衣服
 - [ ] 3. 出門和做事：`depart`、`goOut`、`doThere`、`goHome`、`RUN`、`CHECKIN`
 - [ ] 4. `App.tsx` 只負責接起來，800 行以內
