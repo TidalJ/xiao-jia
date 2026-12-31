@@ -40,6 +40,13 @@ import { HomeThemePicker } from "./app/HomeThemePicker";
 import { MilestonesSection } from "./app/MilestonesSection";
 import { CHECKIN } from "./app/checkinSpots";
 import { WalletPage } from "./app/pages/WalletPage";
+import { EstatePage } from "./app/pages/EstatePage";
+import { CarshopPage } from "./app/pages/CarshopPage";
+import { GardenPage } from "./app/pages/GardenPage";
+import { TravelPage } from "./app/pages/TravelPage";
+import { YuesaoPage } from "./app/pages/YuesaoPage";
+import { RentalPage } from "./app/pages/RentalPage";
+import { BabyshopPage } from "./app/pages/BabyshopPage";
 import { loadThemeId, saveThemeId, type HomeThemeId } from "./engine/homeThemes";
 import {
   DAY_OUTFITS, SLEEP_GRACE_MS, WEEK, autoOutfitFor, choiceEnds, isOfficeDay, localNow, msSince17, outfitSlotKey, outfitSlotKeyAt, routineFor,
@@ -64,32 +71,30 @@ import {
   CLOTHING_SHOP, DEFAULT_COMBO, DEFAULT_SUPPLIES, JEWELRY_SHOP, SLOT_LABEL, SUPPLIES,
   comboLabel, comboLook, comboOutfit, dailyNewArrivals, itemsFor, type Person, type Slot, type WearItem, type WornCombo,
 } from "./wardrobe";
-import { LISTINGS, LISTING_TYPES, bedroomsOf, floorsOf, getSelectedListing, listingById, setSelectedListing, type Listing, type ListingType } from "./estate";
+import { bedroomsOf, floorsOf, getSelectedListing, listingById, setSelectedListing, type Listing, type ListingType } from "./estate";
 import {
   BABY_MAX_MONTHS, BABY_MILESTONES, babyAgeLabel, babyAgeNow, babyStage, bellyStageLabel,
   freshPregnancy, genderLabel, personalityById, randomGender, randomPersonality, randomTestResult,
   setBabyItemsVisual, setPregnancyVisual, weekNote, type PregnancyState,
 } from "./pregnancy";
-import {
-  BABY_SHOP, MATERNITY_SHOP, babyItemById, dailyBabyNewArrivals, type BabyItem,
-} from "./babyshop";
+import { babyItemById, type BabyItem } from "./babyshop";
 import { moneyText, signedMoneyText, type LedgerEntry } from "./wallet";
 import {
   DESTINATIONS, destinationById, isDestination, rollVisit,
   type Destination, type Souvenir, type TravelVisit,
 } from "./travel";
 import {
-  VEHICLE_MODELS, driveVerb, energyLabel, newPlate, tripEnergy, vehicleKind, vehicleModel, vehicleName,
+  driveVerb, energyLabel, newPlate, tripEnergy, vehicleKind, vehicleModel, vehicleName,
   type Garage, type OwnedVehicle,
 } from "./vehicles";
 import {
-  CROPS, CUSTOMERS, HAGGLE_LINES, SELL_LINES, STAGE_LABEL, cropById, eggsReady, emptyPlot,
-  freshness, plotStage, seededChickens, seededPlots, sellValue, setGardenVisual, stageHint,
+  CUSTOMERS, HAGGLE_LINES, SELL_LINES, cropById, eggsReady, emptyPlot,
+  freshness, plotStage, seededChickens, seededPlots, sellValue, setGardenVisual,
   type BasketItem, type Chickens, type Plot,
 } from "./garden";
-import { YUESAO_CANDIDATES, YUESAO_QUESTIONS, interviewIntro, yuesaoById, type YuesaoCandidate } from "./yuesao";
+import { YUESAO_QUESTIONS, interviewIntro, yuesaoById, type YuesaoCandidate } from "./yuesao";
 import {
-  RENTAL_ROOMS, RENT_PERIOD_MS, TENANT_QUESTIONS, applicantsFor, freshRental, rentDateText, tenantById,
+  RENTAL_ROOMS, RENT_PERIOD_MS, TENANT_QUESTIONS, freshRental, rentDateText, tenantById,
   type RentalState, type TenantCandidate,
 } from "./rental";
 import {
@@ -4073,89 +4078,18 @@ export function App() {
     </>
   );
   const estateSection = () => (
-    <>
-        {out && doing?.kind === "outing" && doing.place === "estate" && (
-          <Section title="地產商房源">
-            <p className="mb-2 text-sm text-dim">
-              不同樓盤有公寓單位、別墅、平層。預約看房進樣板房參觀客廳、廚房、睡房、浴室；喜歡就買，扣錢包並記入錢包明細。
-              現在住所：{residenceName}。錢包 {moneyText(money)}
-            </p>
-            <div className="mb-2 flex flex-wrap gap-1.5" role="group" aria-label="房源類型篩選">
-              {(["全部", ...LISTING_TYPES] as const).map((type) => {
-                const count = type === "全部" ? LISTINGS.length : LISTINGS.filter((x) => x.type === type).length;
-                return (
-                  <button key={type} type="button" aria-label={`看${type}房源，${count} 間`}
-                    aria-pressed={estateFilter === type}
-                    onClick={() => setEstateFilter(type)}
-                    className={`min-h-11 rounded-full px-3.5 text-sm font-semibold ${estateFilter === type ? "bg-sage text-white" : "bg-tile text-ink"}`}>
-                    {type}（{count}）
-                  </button>
-                );
-              })}
-            </div>
-            <div className="grid gap-2">
-              {LISTINGS.filter((x) => estateFilter === "全部" || x.type === estateFilter).map((listing) => {
-                const owned = residence.owned.includes(listing.id);
-                const current = residence.current === listing.id;
-                return (
-                  <div key={listing.id} className="flex gap-3 rounded-2xl bg-tile px-3 py-2.5">
-                    <svg viewBox="0 0 96 72" className="h-[72px] w-24 shrink-0 rounded-lg" role="img"
-                      aria-label={`${listing.name}房子預覽`}>
-                      <rect width="96" height="72" fill="#dff0f5" />
-                      <rect y="56" width="96" height="16" fill="#a8c3a0" />
-                      <rect x="24" y="30" width="48" height="28" fill={listing.color} />
-                      <polygon points="18,32 48,12 78,32" fill={listing.roof} />
-                      <rect x="43" y="42" width="10" height="16" fill="#8a5a3c" />
-                      <rect x="29" y="38" width="9" height="9" fill="#cfe6ec" />
-                      <rect x="58" y="38" width="9" height="9" fill="#cfe6ec" />
-                      <circle cx="84" cy="40" r="9" fill="#61805a" />
-                      <rect x="82" y="46" width="4" height="12" fill="#8a5a3c" />
-                    </svg>
-                    <div className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold">
-                        {listing.name}
-                        {owned && <span className="ml-1.5 rounded-full bg-sage-soft px-2 py-0.5 text-[12px] font-bold text-sage-deep">{current ? "現在住所" : "已買"}</span>}
-                      </span>
-                      <span className="block text-[13px] text-dim">
-                        {listing.development} · {listing.type} · {listing.style} · {listing.place} · {listing.layout} · {listing.area}㎡ · 售價 {moneyText(listing.price)}
-                      </span>
-                      <span className="block text-[13px] text-dim">{listing.features}</span>
-                      <span className="mt-1.5 flex gap-1.5">
-                        <button type="button" aria-label={`預約看房${listing.name}`}
-                          onClick={() => tourListing(listing)}
-                          className="min-h-11 flex-1 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">
-                          預約看房
-                        </button>
-                        {owned ? (
-                          <button type="button" disabled={current}
-                            aria-label={current ? `${listing.name}是現在住所` : `搬進${listing.name}`}
-                            onClick={() => moveIn(listing.id)}
-                            className="min-h-11 flex-1 rounded-full bg-sage px-2 text-sm font-semibold text-white disabled:opacity-50">
-                            {current ? "住這裡" : "搬進去"}
-                          </button>
-                        ) : (
-                          <button type="button"
-                            aria-label={`買房${listing.name}，${listing.price} 元`}
-                            onClick={() => buyHouse(listing)}
-                            className="min-h-11 flex-1 rounded-full bg-sage px-2 text-sm font-semibold text-white">
-                            買房 {moneyText(listing.price)}
-                          </button>
-                        )}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-              {residence.current !== "home" && (
-                <button type="button" aria-label="搬回小團小鼠的小家" onClick={() => moveIn("home")}
-                  className="min-h-11 rounded-full bg-tile px-3 text-sm font-semibold">
-                  切換住所：搬回小團 &amp; 小鼠的小家
-                </button>
-              )}
-            </div>
-          </Section>
-        )}
-    </>
+    out && doing?.kind === "outing" && doing.place === "estate" ? (
+      <EstatePage
+        money={money}
+        residenceName={residenceName}
+        residence={residence}
+        estateFilter={estateFilter}
+        setEstateFilter={setEstateFilter}
+        tourListing={tourListing}
+        moveIn={moveIn}
+        buyHouse={buyHouse}
+      />
+    ) : null
   );
   const hospitalSection = () => {
     const months = babyAgeNow(pregnancy);
@@ -4321,246 +4255,52 @@ export function App() {
   /* 招月嫂: candidates interview at home — read the résumé, ask
      questions, hire the one they like; she then looks after 小鼠 and
      the baby at home for a daily wage, and can be let go. */
-  const yuesaoSection = () => {
-    if (pregnancy.stage !== "born" && pregnancy.stage !== "pregnant") return null;
-    const hired = yuesaoById(yuesao.hiredId);
-    const interviewing = yuesaoById(yuesao.interviewId);
-    return (
-      <Section title="招月嫂 · 面試選人">
-        {hired ? (
-          <>
-            <p className="mb-2 text-sm">
-              <span className="font-bold">{hired.name}</span> 正在家裡照顧小鼠和寶寶：做月子餐、抱寶寶哄睡、換尿布、洗澡。
-              {hired.age} 歲，{hired.years} 年經驗，{hired.personality}，工資 ${hired.wage}/天（每天從錢包扣）。
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" aria-label={`讓${hired.name}說說今天照顧得怎麼樣`}
-                onClick={() => yuesaoSays(hired, pickLine(`ys-work-${hired.id}`, hired.workLines))}
-                className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">聽{hired.name}匯報</button>
-              <button type="button" aria-label={`辭退月嫂${hired.name}，換人面試`} onClick={fireYuesao}
-                className="min-h-11 rounded-full bg-coral-soft px-3 text-sm font-semibold text-coral">辭退換人</button>
-            </div>
-          </>
-        ) : (
-          <>
-            <p className="mb-2 text-sm text-dim">
-              坐月子招個月嫂幫忙：點「請她來面試」，候選人來家裡客廳，小團小鼠看簡歷、提問，再選人錄用。工資按天從錢包扣，可以辭退換人。
-            </p>
-            <div className="grid gap-2">
-              {YUESAO_CANDIDATES.map((c) => {
-                const isInterviewing = interviewing?.id === c.id;
-                const asked = yuesaoAsked[c.id] ?? [];
-                return (
-                  <div key={c.id} className="rounded-2xl bg-tile px-3 py-2.5">
-                    <span className="block text-sm font-semibold">
-                      {c.name} · {c.age} 歲 · {c.years} 年經驗 · 帶過 {c.babies} 個寶寶 · ${c.wage}/天
-                    </span>
-                    <span className="block text-[13px] text-dim">{c.personality}。{c.resume}</span>
-                    <span className="mt-1 block text-[13px]">擅長：{c.skills.join("、")}</span>
-                    {!isInterviewing ? (
-                      <button type="button" aria-label={`請${c.name}來家裡面試`} onClick={() => startInterview(c)}
-                        className="mt-1.5 min-h-11 w-full rounded-full bg-sage px-2 text-sm font-semibold text-white">請她來面試</button>
-                    ) : (
-                      <>
-                        <p className="mt-1.5 text-[13px] font-semibold text-sage-deep">{c.name}在客廳面試中，小團小鼠提問：</p>
-                        <div className="mt-1 grid gap-1.5">
-                          {YUESAO_QUESTIONS.map((q, qi) => (
-                            <button key={q} type="button" aria-label={`問${c.name}：${q}`} onClick={() => askYuesao(c, qi)}
-                              className={`min-h-11 rounded-full px-3 text-left text-sm ${asked.includes(qi) ? "bg-sage-soft text-sage-deep" : "bg-white"}`}>
-                              {asked.includes(qi) ? "✓ " : ""}{q}
-                            </button>
-                          ))}
-                        </div>
-                        <div className="mt-1.5 flex gap-1.5">
-                          <button type="button" aria-label={`錄用${c.name}做月嫂，工資每天 ${c.wage} 元`} onClick={() => hireYuesao(c)}
-                            className="min-h-11 flex-1 rounded-full bg-[#a03a4a] px-2 text-sm font-bold text-white">錄用{c.name}</button>
-                          <button type="button" aria-label={`結束${c.name}的面試，再看看其他人`} onClick={endInterview}
-                            className="min-h-11 flex-1 rounded-full bg-white px-2 text-sm font-semibold">再看看其他人</button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        )}
-      </Section>
-    );
-  };
+  const yuesaoSection = () => (
+    pregnancy.stage === "born" || pregnancy.stage === "pregnant" ? (
+      <YuesaoPage
+        hiredId={yuesao.hiredId}
+        interviewId={yuesao.interviewId}
+        askedMap={yuesaoAsked}
+        onReport={(c) => yuesaoSays(c, pickLine(`ys-work-${c.id}`, c.workLines))}
+        onFire={fireYuesao}
+        onStartInterview={startInterview}
+        onAsk={askYuesao}
+        onHire={hireYuesao}
+        onEndInterview={endInterview}
+      />
+    ) : null
+  );
   /* 二樓出租層: list a room, interview applicants at home, sign,
      collect rent every two weeks, end a lease and list again. */
-  const rentalSection = () => {
-    const occupied = rental.rooms.filter((r) => r.status === "occupied").length;
-    const fortnightIncome = rental.rooms.reduce((sum, r, i) =>
-      sum + (r.status === "occupied" ? RENTAL_ROOMS[i]!.rent : 0), 0);
-    return (
-      <Section title="二樓出租層 · 外樓梯獨立出入口">
-        <p className="mb-2 text-sm text-dim">
-          二樓有 5 房、2 衛浴、1 客廳、1 廚房和洗衣區，家具齊全。租客從外置樓梯獨立出入口上下樓，不經過一樓主人家。
-          發布出租後申請人來申請，請來家裡面試，小團小鼠提問選人，簽約後租客搬入二樓生活，租金每兩星期收一次進錢包。
-          {occupied > 0 ? ` 現在 ${occupied} 間已租出，每兩星期租金收入 $${fortnightIncome}。` : ""}
-        </p>
-        <div className="mb-2 flex flex-wrap gap-2">
-          <button type="button" aria-label="上外樓梯去二樓出租層看看"
-            onClick={() => { closePanel(); goOut("upstairs"); }}
-            className="min-h-11 rounded-full bg-sage px-4 text-sm font-bold text-white">上二樓看看</button>
-          <button type="button" aria-label="打開錢包看租金賬本"
-            onClick={() => openPanel("wallet")}
-            className="min-h-11 rounded-full bg-tile px-4 text-sm font-semibold">錢包賬本</button>
-        </div>
-        <div className="grid gap-2">
-          {RENTAL_ROOMS.map((room, idx) => {
-            const state = rental.rooms[idx]!;
-            const tenant = tenantById(state.tenantId);
-            const applicants = applicantsFor(rental, idx);
-            const interviewing = rental.interviewRoom === idx ? tenantById(rental.interviewId) : null;
-            const rentDue = state.status === "occupied" && Date.now() >= state.nextRentAt;
-            return (
-              <div key={room.id} className="rounded-2xl bg-tile px-3 py-2.5">
-                <span className="block text-sm font-semibold">
-                  二樓{room.name} · ${room.rent}/兩星期
-                  {state.status === "occupied" && tenant ? ` · 已租給${tenant.name}` : state.status === "listed" ? " · 出租中，接受申請" : " · 空房"}
-                </span>
-                <span className="block text-[13px] text-dim">{room.detail}。押金 ${room.rent}，共用客廳、廚房、衛浴和洗衣區。</span>
-                {state.status === "empty" && (
-                  <button type="button" aria-label={`發布出租二樓${room.name}，租金每兩星期 ${room.rent} 元`}
-                    onClick={() => listRoom(idx)}
-                    className="mt-1.5 min-h-11 w-full rounded-full bg-sage px-2 text-sm font-semibold text-white">發布出租</button>
-                )}
-                {state.status === "listed" && (
-                  <>
-                    <p className="mt-1.5 text-[13px] font-semibold text-sage-deep">申請人（{applicants.length} 位），請來家裡面試再選：</p>
-                    <div className="mt-1 grid gap-1.5">
-                      {applicants.map((c) => {
-                        const isInterviewing = interviewing?.id === c.id;
-                        const asked = tenantAsked[c.id] ?? [];
-                        return (
-                          <div key={c.id} className="rounded-xl bg-white px-3 py-2">
-                            <span className="block text-sm font-semibold">
-                              {c.name} · {c.age} 歲 · {c.job} · 週收入 ${c.income}
-                            </span>
-                            <span className="block text-[13px] text-dim">{c.personality}。{c.habits}</span>
-                            {!isInterviewing ? (
-                              <button type="button" aria-label={`請${c.name}來家裡面試二樓${room.name}`}
-                                onClick={() => startTenantInterview(idx, c)}
-                                className="mt-1.5 min-h-11 w-full rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">請他來面試</button>
-                            ) : (
-                              <>
-                                <p className="mt-1.5 text-[13px] font-semibold text-sage-deep">{c.name}在客廳面試中，小團小鼠提問：</p>
-                                <div className="mt-1 grid gap-1.5">
-                                  {TENANT_QUESTIONS.map((q, qi) => (
-                                    <button key={q} type="button" aria-label={`問${c.name}：${q}`}
-                                      onClick={() => askTenant(c, qi)}
-                                      className={`min-h-11 rounded-full px-3 text-left text-sm ${asked.includes(qi) ? "bg-sage-soft text-sage-deep" : "bg-tile"}`}>
-                                      {asked.includes(qi) ? "✓ " : ""}{q}
-                                    </button>
-                                  ))}
-                                </div>
-                                <div className="mt-1.5 flex gap-1.5">
-                                  <button type="button" aria-label={`和${c.name}簽租約，二樓${room.name}租金每兩星期 ${room.rent} 元`}
-                                    onClick={() => signLease(idx, c)}
-                                    className="min-h-11 flex-1 rounded-full bg-[#a03a4a] px-2 text-sm font-bold text-white">簽租約 · {c.name}搬入</button>
-                                  <button type="button" aria-label={`結束${c.name}的面試，再看看其他申請人`}
-                                    onClick={endTenantInterview}
-                                    className="min-h-11 flex-1 rounded-full bg-tile px-2 text-sm font-semibold">再看看其他人</button>
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                    <button type="button" aria-label={`取消出租二樓${room.name}`}
-                      onClick={() => unlistRoom(idx)}
-                      className="mt-1.5 min-h-11 w-full rounded-full bg-white px-2 text-sm font-semibold">先不租了</button>
-                  </>
-                )}
-                {state.status === "occupied" && tenant && (
-                  <>
-                    <p className="mt-1 text-[13px]">
-                      租客{tenant.name}（{tenant.job}）住在二樓{room.name}，{rentDateText(state.signedAt)}簽約。
-                      {rentDue ? "租金到期啦，可以收租。" : `下次收租 ${rentDateText(state.nextRentAt)}，每兩星期一次，自動進錢包。`}
-                    </p>
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      <button type="button" aria-label={`收二樓${room.name}租金 ${room.rent} 元`}
-                        onClick={() => collectRent(idx)}
-                        className={`min-h-11 flex-1 rounded-full px-2 text-sm font-bold ${rentDue ? "bg-sage text-white" : "bg-white"}`}>
-                        {rentDue ? `收租 $${room.rent}` : `下次收租 ${rentDateText(state.nextRentAt)}`}
-                      </button>
-                      <button type="button" aria-label={`聽租客${tenant.name}說說二樓生活`}
-                        onClick={() => tenantSays(tenant, pickLine(`tenant-life-${tenant.id}`, tenant.lines))}
-                        className="min-h-11 flex-1 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">聽{tenant.name}說說</button>
-                      <button type="button" aria-label={`租客${tenant.name}退租，退還押金，${room.name}空出再出租`}
-                        onClick={() => endLease(idx)}
-                        className="min-h-11 flex-1 rounded-full bg-coral-soft px-2 text-sm font-semibold text-coral">退租換人</button>
-                    </div>
-                  </>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </Section>
-    );
-  };
-  const babyshopSection = () => {
-    const daily = dailyBabyNewArrivals();
-    return (
-    <>
-      {out && doing?.kind === "outing" && doing.place === "babyshop" && (
-        <Section title="母嬰店貨架">
-          <p className="mb-2 text-sm text-dim">
-            今日新款（{daily.dateLabel}上新，每天不同）排最前。孕婦裝試穿買完進衣櫃；嬰兒用品拿貨結帳扣錢包，帶回家寶寶能用。錢包 ${money}
-          </p>
-          <h3 className="mb-1.5 text-sm font-bold">孕婦裝（小鼠穿，肚子大也舒服）</h3>
-          <div className="mb-3 grid grid-cols-2 gap-2">
-            {[...daily.maternity, ...MATERNITY_SHOP].map((item) => {
-              const owned = ownedItems.ids.includes(item.id);
-              const isNew = item.id.startsWith("daily-");
-              return (
-                <div key={item.id} className="rounded-2xl bg-tile px-3 py-2.5">
-                  <span aria-hidden="true" className="mb-1 block h-8 rounded-lg" style={{ background: item.color }} />
-                  {isNew && <span className="mb-1 inline-block rounded-full bg-coral-soft px-2 py-0.5 text-[12px] font-bold text-coral">今日新款</span>}
-                  <span className="block text-sm font-semibold">{item.name}</span>
-                  <span className="block text-[13px] text-dim">{item.category} · {owned ? "已在衣櫃" : `$${item.price}`}</span>
-                  <span className="mt-1.5 flex gap-1.5">
-                    <button type="button" aria-label={`試穿${item.name}`} onClick={() => tryItem(item)}
-                      className="min-h-11 flex-1 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">試穿</button>
-                    <button type="button" disabled={owned} aria-label={owned ? `${item.name}已在衣櫃` : `買${item.name}，${item.price} 元`}
-                      onClick={() => buyItem(item)}
-                      className="min-h-11 flex-1 rounded-full bg-sage px-2 text-sm font-semibold text-white disabled:opacity-50">
-                      {owned ? "已買" : "買"}</button>
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-          <h3 className="mb-1.5 text-sm font-bold">嬰兒用品（帶回家寶寶用）</h3>
-          <div className="grid grid-cols-2 gap-2">
-            {[...daily.baby, ...BABY_SHOP].map((item) => {
-              const owned = babyItems.ids.includes(item.id);
-              const isNew = item.id.startsWith("daily-");
-              return (
-                <div key={item.id} className="rounded-2xl bg-tile px-3 py-2.5">
-                  <span aria-hidden="true" className="mb-1 block h-8 rounded-lg" style={{ background: item.color }} />
-                  {isNew && <span className="mb-1 inline-block rounded-full bg-coral-soft px-2 py-0.5 text-[12px] font-bold text-coral">今日新款</span>}
-                  <span className="block text-sm font-semibold">{item.name}</span>
-                  <span className="block text-[13px] text-dim">{item.category} · {owned ? "已帶回家" : `$${item.price}`} · {item.use}</span>
-                  <button type="button" disabled={owned}
-                    aria-label={owned ? `${item.name}已帶回家` : `拿貨結帳${item.name}，${item.price} 元`}
-                    onClick={() => buyBabyItem(item)}
-                    className="mt-1.5 min-h-11 w-full rounded-full bg-sage px-2 text-sm font-semibold text-white disabled:opacity-50">
-                    {owned ? "已在家裡" : "拿貨結帳帶回家"}</button>
-                </div>
-              );
-            })}
-          </div>
-        </Section>
-      )}
-    </>
-    );
-  };
+  const rentalSection = () => (
+    <RentalPage
+      rental={rental}
+      tenantAsked={tenantAsked}
+      onGoUpstairs={() => { closePanel(); goOut("upstairs"); }}
+      onOpenWallet={() => openPanel("wallet")}
+      onListRoom={listRoom}
+      onUnlistRoom={unlistRoom}
+      onStartInterview={startTenantInterview}
+      onAskTenant={askTenant}
+      onSignLease={signLease}
+      onEndInterview={endTenantInterview}
+      onCollectRent={collectRent}
+      onTenantTalk={(t) => tenantSays(t, pickLine(`tenant-life-${t.id}`, t.lines))}
+      onEndLease={endLease}
+    />
+  );
+  const babyshopSection = () => (
+    out && doing?.kind === "outing" && doing.place === "babyshop" ? (
+      <BabyshopPage
+        money={money}
+        ownedItemIds={ownedItems.ids}
+        babyItemIds={babyItems.ids}
+        tryItem={tryItem}
+        buyItem={buyItem}
+        buyBabyItem={buyBabyItem}
+      />
+    ) : null
+  );
   /* Map: tap a pin, then choose how to get there. */
   const MAP_PINS: { place: PlaceId | "home"; label: string; x: number; y: number; color: string }[] = [
     { place: "home", label: "家", x: 50, y: 52, color: "#b34f38" },
@@ -4668,265 +4408,54 @@ export function App() {
     if (!out || doing?.kind !== "outing" || !isDestination(doing.place)) return null;
     const dest = destinationById(doing.place)!;
     const visit = travelVisit.visit?.dest === dest.id ? travelVisit.visit : null;
-    const activities = visit
-      ? dest.activities.filter((a) => visit.activityIds.includes(a.id))
-      : dest.activities;
-    const foods = visit ? dest.foods.filter((f) => visit.foodIds.includes(f.id)) : dest.foods;
-    const souvenirsHere = visit ? dest.souvenirs.filter((x) => visit.souvenirIds.includes(x.id)) : dest.souvenirs;
     return (
-      <Section title={`${dest.place} · 今天的旅行`}>
-        <p className="mb-2 text-sm text-dim">
-          {visit ? `今天天氣：${visit.weather}。遇到${visit.person}。` : ""}{dest.blurb}。每次來天氣、活動、遇到的人和攤位都不同。錢包 ${money}
-        </p>
-        <h3 className="mb-1.5 text-sm font-bold">今天可以玩</h3>
-        <div className="mb-3 grid grid-cols-2 gap-2">
-          {activities.map((activity) => (
-            <button key={activity.id} type="button" aria-label={activity.label}
-              onClick={() => travelAct(dest, activity.id)}
-              className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">
-              {activity.label}
-            </button>
-          ))}
-          <button type="button" aria-label="拍照打卡" onClick={manualCheckin}
-            className="min-h-11 rounded-full bg-[#e8a0a8] px-3 text-sm font-bold text-white">拍照打卡</button>
-        </div>
-        <h3 className="mb-1.5 text-sm font-bold">小吃攤 · 今天賣</h3>
-        <div className="mb-3 grid grid-cols-2 gap-2">
-          {foods.map((food) => (
-            <button key={food.id} type="button" aria-label={`買${food.name}，${food.price} 元`}
-              onClick={() => buyTravelFood(dest, food.id)}
-              className="rounded-2xl bg-tile px-3 py-2.5 text-left">
-              <span aria-hidden="true" className="mb-1 block h-6 rounded-lg" style={{ background: food.color }} />
-              <span className="block text-sm font-semibold">{food.name} ${food.price}</span>
-              <span className="block text-[13px] text-dim">{food.note}</span>
-            </button>
-          ))}
-        </div>
-        <h3 className="mb-1.5 text-sm font-bold">紀念品 · 帶回家</h3>
-        <div className="grid grid-cols-2 gap-2">
-          {souvenirsHere.map((item) => {
-            const special = visit?.specialId === item.id;
-            const price = special ? Math.round(item.price * 0.7) : item.price;
-            return (
-              <div key={item.id} className="rounded-2xl bg-tile px-3 py-2.5">
-                <span aria-hidden="true" className="mb-1 block h-6 rounded-lg" style={{ background: item.color }} />
-                {special && <span className="mb-1 inline-block rounded-full bg-coral-soft px-2 py-0.5 text-[12px] font-bold text-coral">今日特價</span>}
-                <span className="block text-sm font-semibold">{item.name} ${price}{special ? `（原 $${item.price}）` : ""}</span>
-                <span className="block text-[13px] text-dim">{item.note}</span>
-                <button type="button" aria-label={`買紀念品${item.name}，${price} 元`}
-                  onClick={() => buySouvenir(dest, item.id)}
-                  className="mt-1.5 min-h-11 w-full rounded-full bg-sage px-2 text-sm font-semibold text-white">
-                  買回家
-                </button>
-              </div>
-            );
-          })}
-        </div>
-        {souvenirs.items.length > 0 && (
-          <p className="mt-2 text-[13px] text-dim">
-            紀念品收藏（{souvenirs.items.length}）：{souvenirs.items.slice(0, 8).map((x) => `${x.name}（${x.from}）`).join("、")}
-          </p>
-        )}
-      </Section>
+      <TravelPage
+        dest={dest}
+        visit={visit}
+        money={money}
+        souvenirs={souvenirs.items}
+        travelAct={travelAct}
+        manualCheckin={manualCheckin}
+        buyTravelFood={buyTravelFood}
+        buySouvenir={buySouvenir}
+      />
     );
   };
   const carshopSection = () => {
     if (!out || doing?.kind !== "outing" || doing.place !== "carshop") return null;
     return (
-      <Section title="車行 · 看車買車">
-        <p className="mb-2 text-sm text-dim">
-          選顏色買車，結帳扣錢包，車停在家門口車位；出門地圖選開車、開小電車或騎電瓶車。
-          寶寶坐汽車和小電車的兒童座椅，電瓶車不載寶寶。錢包 {moneyText(money)}
-        </p>
-        <div className="grid gap-2">
-          {VEHICLE_MODELS.map((model) => {
-            const color = carColors[model.id] ?? model.colors[0]!;
-            const owned = garage.owned.filter((v) => v.modelId === model.id);
-            return (
-              <div key={model.id} className="rounded-2xl bg-tile px-3 py-2.5">
-                <div className="flex items-center gap-3">
-                  <span aria-hidden="true" className="flex h-12 w-20 shrink-0 items-end justify-center rounded-xl" style={{ background: color }}>
-                    <span className="mb-1 flex gap-4">
-                      <span className="h-3.5 w-3.5 rounded-full bg-[#26262c]" />
-                      <span className="h-3.5 w-3.5 rounded-full bg-[#26262c]" />
-                    </span>
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <span className="block text-sm font-semibold">
-                      {model.name} · {moneyText(model.price)}
-                      {owned.length > 0 && <span className="ml-1.5 rounded-full bg-sage-soft px-2 py-0.5 text-[12px] font-bold text-sage-deep">已有 {owned.length} 輛</span>}
-                    </span>
-                    <span className="block text-[13px] text-dim">{model.blurb} · {model.seats} 座</span>
-                  </div>
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label={`${model.name}顏色`}>
-                  {model.colors.map((c) => (
-                    <button key={c} type="button" aria-label={`${model.name}選這個顏色`} aria-pressed={color === c}
-                      onClick={() => setCarColors((all) => ({ ...all, [model.id]: c }))}
-                      className={`h-11 w-11 rounded-full border-2 ${color === c ? "border-sage-deep" : "border-white"}`}
-                      style={{ background: c }} />
-                  ))}
-                  <button type="button" aria-label={`買${model.name}，${model.price} 元`}
-                    onClick={() => buyVehicle(model.id)}
-                    className="min-h-11 flex-1 rounded-full bg-sage px-3 text-sm font-bold text-white">
-                    買{model.name} {moneyText(model.price)}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        {garage.owned.length > 0 && (
-          <>
-            <h3 className="mb-1.5 mt-3 text-sm font-bold">我們的車（停在家門口）</h3>
-            <div className="grid gap-2">
-              {garage.owned.map((v) => {
-                const model = vehicleModel(v.modelId)!;
-                const active = activeVehicle?.uid === v.uid;
-                return (
-                  <div key={v.uid} className="rounded-2xl bg-tile px-3 py-2.5">
-                    <span className="block text-sm font-semibold">
-                      <span aria-hidden="true" className="mr-1.5 inline-block h-3.5 w-3.5 rounded-full align-middle" style={{ background: v.color }} />
-                      {model.name} · 車牌 {v.plate}{active ? " · 現在開這輛" : ""}
-                    </span>
-                    <span className="block text-[13px] text-dim">
-                      {energyLabel(v)} {Math.round(v.energy)}% · 清潔 {Math.round(v.clean)}%
-                      {v.energy < 25 ? ` · ${energyLabel(v)}低，快${model.kind === "car" ? "加油" : "充電"}` : ""}
-                      {v.clean < 45 ? " · 有點髒，該洗車啦" : ""}
-                    </span>
-                    <span className="mt-1.5 flex gap-1.5">
-                      {!active && (
-                        <button type="button" aria-label={`改開${model.name}`}
-                          onClick={() => { setGarage((g) => ({ ...g, activeUid: v.uid })); say(`改開${model.name}啦，停在家門口`); }}
-                          className="min-h-11 flex-1 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">開這輛</button>
-                      )}
-                      <button type="button" aria-label={`${model.kind === "car" ? "加油" : "充電"}${model.name}`}
-                        onClick={() => { setGarage((g) => ({ ...g, activeUid: v.uid })); window.setTimeout(() => serviceVehicle("energy"), 0); }}
-                        className="min-h-11 flex-1 rounded-full bg-white px-2 text-sm font-semibold">
-                        {model.kind === "car" ? "加油 $38" : "充電 $22"}
-                      </button>
-                      <button type="button" aria-label={`洗車${model.name}`}
-                        onClick={() => { setGarage((g) => ({ ...g, activeUid: v.uid })); window.setTimeout(() => serviceVehicle("wash"), 0); }}
-                        className="min-h-11 flex-1 rounded-full bg-white px-2 text-sm font-semibold">洗車 $18</button>
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        )}
-      </Section>
+      <CarshopPage
+        money={money}
+        carColors={carColors}
+        setCarColors={setCarColors}
+        garage={garage}
+        activeVehicle={activeVehicle}
+        buyVehicle={buyVehicle}
+        selectVehicle={(uid, name) => { setGarage((g) => ({ ...g, activeUid: uid })); say(`改開${name}啦，停在家門口`); }}
+        serviceVehicleFor={(uid, mode) => { setGarage((g) => ({ ...g, activeUid: uid })); window.setTimeout(() => serviceVehicle(mode), 0); }}
+      />
     );
   };
   const gardenSection = () => {
     if (!out || doing?.kind !== "outing" || doing.place !== "garden") return null;
-    const eggs = eggsReady(chickens);
     return (
-      <Section title="後花園 · 種植收穫養雞">
-        <p className="mb-2 text-sm text-dim">
-          菜畦種菜種花，澆水施肥隨天數長大，成熟了親手摘進籃子：做菜吃、果子直接吃、花插瓶，或擺攤賣錢。
-          libie 在花園玩，不嚇雞。錢包 {moneyText(money)}
-        </p>
-        {(gardenState.plots.some((p) => !p.crop) || chickens.count === 0) && (
-          <div className="mb-2 flex flex-wrap gap-1.5 rounded-2xl bg-sage-soft px-3 py-2.5" role="group" aria-label="後花園快速開始">
-            <span className="w-full text-sm font-bold text-sage-deep">後花園還空著，點一下立刻有菜苗和雞：</span>
-            {gardenState.plots.some((p) => !p.crop) && (
-              <button type="button" aria-label="一鍵播種空菜畦，菜苗立刻出現" onClick={sowAllEmpty}
-                className="min-h-11 rounded-full bg-sage px-4 text-sm font-bold text-white">一鍵播種六畦</button>
-            )}
-            {chickens.count === 0 && (
-              <>
-                <button type="button" aria-label="買母雞，85 元，立刻進雞舍" onClick={() => buyChicken("hen")}
-                  className="min-h-11 rounded-full bg-[#e8a541] px-4 text-sm font-bold text-white">買母雞 $85</button>
-                <button type="button" aria-label="買小雞，45 元，立刻進雞舍" onClick={() => buyChicken("chick")}
-                  className="min-h-11 rounded-full bg-white px-4 text-sm font-bold text-sage-deep">買小雞 $45</button>
-              </>
-            )}
-          </div>
-        )}
-        <div className="mb-2 flex flex-wrap gap-1.5" role="group" aria-label="選種子">
-          {CROPS.map((crop) => (
-            <button key={crop.id} type="button" aria-label={`選${crop.name}種子，${crop.seedPrice} 元`} aria-pressed={seedPick === crop.id}
-              onClick={() => setSeedPick(crop.id)}
-              className={`min-h-11 rounded-full px-3 text-sm font-semibold ${seedPick === crop.id ? "bg-sage text-white" : "bg-tile"}`}>
-              {crop.name} ${crop.seedPrice}
-            </button>
-          ))}
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          {gardenState.plots.map((plot, i) => {
-            const crop = plot.crop ? cropById(plot.crop) : undefined;
-            const stage = plotStage(plot);
-            return (
-              <div key={i} className="rounded-2xl bg-tile px-3 py-2.5">
-                <span aria-hidden="true" className="mb-1 block h-7 rounded-lg"
-                  style={{ background: crop ? `linear-gradient(90deg, ${crop.leaf}, ${stage >= 4 ? crop.fruit : crop.leaf})` : "#b9a888" }} />
-                <span className="block text-sm font-semibold">菜畦{i + 1} · {crop ? crop.name : "空地"}</span>
-                <span className="block text-[13px] text-dim">{STAGE_LABEL[stage]} · {stageHint(plot)}</span>
-                <span className="mt-1.5 flex gap-1.5">
-                  {!crop ? (
-                    <button type="button" aria-label={`菜畦${i + 1}鬆土播種${cropById(seedPick)?.name ?? ""}`}
-                      onClick={() => sowPlot(i)}
-                      className="min-h-11 flex-1 rounded-full bg-sage px-2 text-sm font-bold text-white">
-                      種{cropById(seedPick)?.name}
-                    </button>
-                  ) : stage >= 5 ? (
-                    <button type="button" aria-label={`親手摘菜畦${i + 1}的${crop.name}`}
-                      onClick={() => harvestPlot(i)}
-                      className="min-h-11 flex-1 rounded-full bg-[#c94f72] px-2 text-sm font-bold text-white">
-                      親手摘{crop.name}
-                    </button>
-                  ) : (
-                    <>
-                      <button type="button" aria-label={`給菜畦${i + 1}澆水`} onClick={() => tendPlot(i, "water")}
-                        className="min-h-11 flex-1 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">澆水</button>
-                      <button type="button" aria-label={`給菜畦${i + 1}施肥，9 元`} onClick={() => tendPlot(i, "fertilize")}
-                        className="min-h-11 flex-1 rounded-full bg-white px-2 text-sm font-semibold">施肥 $9</button>
-                    </>
-                  )}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-        <h3 className="mb-1.5 mt-3 text-sm font-bold">雞舍（{chickens.count} 隻雞{eggs > 0 ? ` · 雞窩有 ${eggs} 個蛋` : ""}）</h3>
-        <div className="flex flex-wrap gap-1.5">
-          <button type="button" aria-label="買小雞，45 元" onClick={() => buyChicken("chick")}
-            className="min-h-11 rounded-full bg-tile px-3.5 text-sm font-semibold">買小雞 $45</button>
-          <button type="button" aria-label="買母雞，85 元" onClick={() => buyChicken("hen")}
-            className="min-h-11 rounded-full bg-tile px-3.5 text-sm font-semibold">買母雞 $85</button>
-          <button type="button" aria-label="餵雞餵水，12 元" onClick={feedChickens}
-            className="min-h-11 rounded-full bg-sage-soft px-3.5 text-sm font-semibold text-sage-deep">餵食餵水 $12</button>
-          <button type="button" aria-label="去雞窩撿蛋" onClick={collectEggs}
-            className="min-h-11 rounded-full bg-[#e8a541] px-3.5 text-sm font-bold text-white">撿蛋{eggs > 0 ? `（${eggs}）` : ""}</button>
-        </div>
-        <h3 className="mb-1.5 mt-3 text-sm font-bold">籃子（{basket.items.length}）· 自己摘的</h3>
-        {basket.items.length === 0 ? (
-          <p className="text-[13px] text-dim">籃子空空的，種點東西，成熟了親手摘，或者去雞窩撿蛋。</p>
-        ) : (
-          <div className="grid grid-cols-2 gap-2">
-            {basket.items.map((item) => (
-              <div key={item.id} className="rounded-2xl bg-tile px-3 py-2.5">
-                <span className="block text-sm font-semibold">{item.name}</span>
-                <span className="block text-[13px] text-dim">
-                  新鮮度 {freshness(item)}% · 能賣 ${sellValue(item)}
-                </span>
-                <span className="mt-1.5 flex gap-1.5">
-                  <button type="button"
-                    aria-label={item.kind === "fruit" ? `吃${item.name}` : item.kind === "flower" ? `${item.name}插花瓶` : `${item.name}拿回廚房`}
-                    onClick={() => useBasketItem(item)}
-                    className="min-h-11 flex-1 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">
-                    {item.kind === "fruit" ? "直接吃" : item.kind === "flower" ? "插花瓶" : "回廚房"}
-                  </button>
-                  <button type="button" aria-label={`擺攤賣${item.name}`}
-                    onClick={() => sellBasketItem(item)}
-                    className="min-h-11 flex-1 rounded-full bg-sage px-2 text-sm font-bold text-white">賣</button>
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </Section>
+      <GardenPage
+        money={money}
+        plots={gardenState.plots}
+        chickens={chickens}
+        basket={basket.items}
+        seedPick={seedPick}
+        setSeedPick={setSeedPick}
+        sowAllEmpty={sowAllEmpty}
+        buyChicken={buyChicken}
+        sowPlot={sowPlot}
+        harvestPlot={harvestPlot}
+        tendPlot={tendPlot}
+        feedChickens={feedChickens}
+        collectEggs={collectEggs}
+        useBasketItem={useBasketItem}
+        sellBasketItem={sellBasketItem}
+      />
     );
   };
   type Act = { label: string; sub?: string; on?: boolean; run: () => void };
