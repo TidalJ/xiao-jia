@@ -1340,7 +1340,10 @@ function openHomeView(
       applyStudioAssets(home!, stage.renderer.capabilities.getMaxAnisotropy());
       decor.attach(home!);
       applyResidenceInterior(props().residence ?? "home", shell.group, home!.group);
-      applyFurnitureManifest(home!, stage.renderer.capabilities.getMaxAnisotropy());
+      applyFurnitureManifest(home!, stage.renderer.capabilities.getMaxAnisotropy(), (mounted) => {
+        lamps?.night.light(mounted);
+        if (still()) redraw();
+      });
       homeClearing = new Clearing([
         ...homeBlocks(home!), ...shell.tall.map((q): Block => ({ id: q.id, room: null, x: q.x, z: q.z, ry: 0, hx: q.r, hz: q.r, top: q.h })),
       ]);

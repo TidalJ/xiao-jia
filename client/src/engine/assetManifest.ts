@@ -8,6 +8,9 @@
 import type { AmbientKind } from "./ambient";
 import coffeeTableGlb from "../models/coffee-table.glb.txt";
 import floorLampGlb from "../models/floor-lamp.glb.txt";
+import sideTableGlb from "../models/side-table.glb.txt";
+import tableLampGlb from "../models/table-lamp.glb.txt";
+import poufGlb from "../models/pouf-cushion.glb.txt";
 
 export interface FurnitureAsset {
   /** URL or imported asset path to a Meshopt/WebP compressed PBR .glb. */
@@ -29,6 +32,9 @@ export const FURNITURE_MODELS: Partial<Record<string, FurnitureAsset>> = {
   "coffee-table": { url: coffeeTableGlb, scale: 1.0 },
   "floor-lamp": { url: floorLampGlb, scale: 1.0 },
   "reading-lamp": { url: floorLampGlb, scale: 1.0 },
+  "side-table": { url: sideTableGlb, scale: 1.0 },
+  "side-table-lamp": { url: tableLampGlb, scale: 1.0 },
+  "pouf-living": { url: poufGlb, scale: 1.0 },
 };
 
 /**

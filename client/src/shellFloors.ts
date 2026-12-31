@@ -34,6 +34,7 @@ const LINE_W = 0.07;
 const PATTERN = `
 varying vec2 vFloor; varying float vKind; varying float vSize;
 uniform sampler2D uOakMap;
+uniform sampler2D uTileMap;
 float h1(float n) { return fract(sin(n * 91.7 + 13.1) * 4375.85); }
 float h2(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 4375.85); }
 float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -63,8 +64,11 @@ vec3 floorColour(vec3 base, out float rough) {
     float s = vSize; vec2 q = vFloor; vec2 f = min(fract(q), 1.0 - fract(q)) * s;
     float line = max(hair(f.x, 0.008, px.x * s), hair(f.y, 0.008, px.y * s));
     float tone = h2(floor(q));
-    rough = 0.36 + line * 0.4;
-    return base * (0.975 + tone * 0.04) * (1.0 - line * vec3(0.23, 0.21, 0.19));
+    vec3 tileTex = texture2D(uTileMap, q * 0.25).rgb;
+    float hasTile = step(0.01, tileTex.r + tileTex.g + tileTex.b);
+    vec3 procTile = base * (0.975 + tone * 0.04) * (1.0 - line * vec3(0.23, 0.21, 0.19));
+    rough = 0.30 + line * 0.42;
+    return mix(procTile, tileTex * (base * 1.08), 0.45 * hasTile);
   }
   if (vKind > 2.5) { rough = 0.5; return base; }
   vec2 b = boards(vFloor.yx, px.yx, vSize, 4.2, 0.011);
@@ -129,6 +133,7 @@ export function buildFloors(): THREE.Mesh {
   g.setAttribute("aFloor", new THREE.Float32BufferAttribute(uv, 3));
   g.setIndex(idx);
   const oakTex = getStudioTexture("oak", [2, 2], false, 4).map;
+  const tileTex = getStudioTexture("zellige", [2, 2], false, 4).map;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   m.name = "floor";
   m.onBeforeCompile = (s) => {
@@ -142,6 +147,7 @@ export function buildFloors(): THREE.Mesh {
         "totalEmissiveRadiance += diffuseColor.rgb * vec3(0.04, 0.03, 0.015) * uNight * (1.0 - step(1.5, vKind) * step(vKind, 2.5));");
     s.uniforms.uNight = SKY.night;
     s.uniforms.uOakMap = { value: oakTex };
+    s.uniforms.uTileMap = { value: tileTex };
   };
   const mesh = new THREE.Mesh(g, m);
   mesh.name = "floor";

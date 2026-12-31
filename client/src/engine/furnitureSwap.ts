@@ -42,7 +42,11 @@ function fitModelToItem(model: THREE.Group, item: HomeItem, spec: FurnitureAsset
 }
 
 /** Lazily loads and mounts any GLB furniture registered in FURNITURE_MODELS. */
-export function applyFurnitureManifest(home: HomeBuild, maxAnisotropy = 4): void {
+export function applyFurnitureManifest(
+  home: HomeBuild,
+  maxAnisotropy = 4,
+  onMounted?: (group: THREE.Group) => void,
+): void {
   const entries = Object.entries(FURNITURE_MODELS);
   if (!entries.length) return;
   for (const [id, spec] of entries) {
@@ -58,6 +62,7 @@ export function applyFurnitureManifest(home: HomeBuild, maxAnisotropy = 4): void
         const mounted = fitModelToItem(model, item, spec);
         item.piece.add(mounted);
         item.piece.updateMatrixWorld(true);
+        onMounted?.(mounted);
       })
       .catch((err: unknown) => console.warn("furnitureSwap", id, err));
   }
