@@ -14,8 +14,10 @@ import { BurstFx } from "./engine/burst";
 import { disposeTree } from "./engine/dispose";
 import { applyFurnitureManifest } from "./engine/furnitureSwap";
 import { TapJuice } from "./engine/juice";
+import { applyPbrFurnitureUpgrade } from "./engine/pbrFurniture";
 import { SelectRing } from "./engine/selectRing";
 import { ThoughtBadge } from "./engine/thoughtBubble";
+import { playFoleyDoor, playFoleyTap } from "./sound";
 import { furnishSteps, type HomeBuild, type HomeItem } from "./furnish";
 import { attachGestures } from "./gestures";
 import { createHomeState, type HomeState, type HomeStateInput } from "./homeState";
@@ -932,6 +934,7 @@ function openHomeView(
     if (!t || now - zoomedAt < 380) return; // the second half of a double tap on a room
     if (t.kind === "person") {
       (actors as Actors & { greet?(who: Who): void }).greet?.(t.who);
+      actors[t.who].char.clips?.playOneShot("warmWave");
       const pos = actors[t.who].pos;
       selectRing.show(pos.x, pos.z, 0.52, t.who === "shu" ? "#f497b6" : "#8fc8ff");
       burst.emit(actors[t.who].char.headTop(new THREE.Vector3()), "heart", 5);
@@ -943,7 +946,10 @@ function openHomeView(
       catNamed = 2.5;
     } else if (t.kind === "floor") markFloor(t.x, t.z);
     // the door they stand at already: the other way round
-    if ((t.kind === "door" || t.kind === "window") && actors) actors.tapAgain(t.id);
+    if ((t.kind === "door" || t.kind === "window") && actors) {
+      actors.tapAgain(t.id);
+      playFoleyDoor();
+    }
     listener()?.(t, { x: px, y: py });
   };
   const juice = new TapJuice();
@@ -957,6 +963,7 @@ function openHomeView(
     const item = home?.items[id];
     if (!item) return;
     juice.pulse(item.piece);
+    playFoleyTap();
     const sz = item.bounds.getSize(badgePos);
     selectRing.show(item.x, item.z, Math.max(0.45, Math.hypot(sz.x, sz.z) * 0.42), "#ffd98a");
     burst.emit(new THREE.Vector3(item.x, 0.7, item.z), "sparkle", 4);
@@ -1288,6 +1295,7 @@ function openHomeView(
     () => {
       state = createHomeState(home!);
       freezeStill(home!.group);
+      applyPbrFurnitureUpgrade(home!);
       applyFurnitureManifest(home!, stage.renderer.capabilities.getMaxAnisotropy());
       homeClearing = new Clearing([
         ...homeBlocks(home!), ...shell.tall.map((q): Block => ({ id: q.id, room: null, x: q.x, z: q.z, ry: 0, hx: q.r, hz: q.r, top: q.h })),

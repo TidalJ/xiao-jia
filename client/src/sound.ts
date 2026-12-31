@@ -9,9 +9,12 @@ import libieMeow2 from "./assets/libie-meow2.mp3";
 import libieMeow3 from "./assets/libie-meow3.mp3";
 import { AmbientBed, type AmbientKind } from "./engine/ambient";
 import { BgmPlayer } from "./engine/bgmPlayer";
+import { CozyMusicEngine } from "./engine/cozyMusic";
+import { foleyCelebrateChime, foleyCeramicClink, foleyDoorLatch, foleyFootstep, foleyTapWood } from "./engine/foley";
 
 const ambientBed = new AmbientBed();
 const bgm = new BgmPlayer();
+const cozyMusic = new CozyMusicEngine();
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -678,11 +681,22 @@ export function setMasterVolume(volume: number): void {
   if (ac && master) master.gain.setTargetAtTime(clamped, ac.currentTime, 0.03);
   bgm.setVolume(clamped * 0.35);
   bgm.setMuted(clamped <= 0.001);
+  if (clamped <= 0.001) cozyMusic.stop();
 }
 
-/** Smoothly crossfades the subtle background soundscape for the current place/time. */
+/** Smoothly crossfades the subtle background soundscape & cozy felt-piano BGM. */
 export function setAmbient(kind: AmbientKind): void {
   bgm.setMood(kind);
   const ac = unlockAudio();
-  if (ac && master) ambientBed.set(ac, master, bgm.isActive() ? "off" : kind);
+  if (ac && master) {
+    const ext = bgm.isActive();
+    ambientBed.set(ac, master, ext ? "off" : kind);
+    cozyMusic.set(ac, master, ext ? "off" : kind);
+  }
 }
+
+export function playFoleyTap(): void { const ac = unlockAudio(); if (ac && master) foleyTapWood(ac, master); }
+export function playFoleyDoor(): void { const ac = unlockAudio(); if (ac && master) foleyDoorLatch(ac, master); }
+export function playFoleyStep(outdoor = false): void { const ac = unlockAudio(); if (ac && master) foleyFootstep(ac, master, outdoor); }
+export function playFoleyCup(): void { const ac = unlockAudio(); if (ac && master) foleyCeramicClink(ac, master); }
+export function playFoleyCelebrate(): void { const ac = unlockAudio(); if (ac && master) foleyCelebrateChime(ac, master); }

@@ -127,6 +127,7 @@ export interface PersonCharacter {
   readonly pose: PersonPose;
   setAction(action: PersonAction | null, o?: ActionOptions): void;
   readonly action: PersonAction | null;
+  clips?: { playOneShot(name: "warmWave" | "happySpin" | "stretch" | "cheer" | "dance" | "heartHug", fadeSec?: number): void };
   /** Something in the hands besides the action's own props; stays there while walking. */
   setCarry?(held: Held | null): void;
   /** True while the working hand really lies on the point given as `at` (or on the other one, for things done together). */
