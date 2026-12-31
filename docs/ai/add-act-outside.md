@@ -13,7 +13,7 @@ row("bench", "樹下休息", "坐在大樹下乘涼", "bench-tuan", "bench-shu",
 `row(step, label, line said, where 小團, where 小鼠, his pose, hers, floor to walk to first)`
 - where: a name from `spots` of the part, `"piece:anchor"`, or `at(x, z, facing, seatHeight?, [walkToX, walkToZ]?)`.
 - pose: `STAND`, or `does("sit" | "lounge" | "floor" | …, action?)`. With a script the script says the actions.
-- label: 5 characters or fewer, or give it a short form in `SHORT` of `App.tsx`.
+- label: 5 characters or fewer, or give it a short form in `SHORT` of `app/homeConstants.ts`.
 
 Traps: the game stores the number of the row, so never insert above another one than `entry`. `market` only knows the rows that are also in `MARKET_STEPS` of `scenes.ts`; the first four of `gym` are `GYM_STEPS`.
 

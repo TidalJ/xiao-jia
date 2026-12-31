@@ -12,7 +12,7 @@ Building and furniture are generated ([add-model.md](add-model.md)); the code gi
    `places.ts`: `SOURCE`, `VIEW` (first view), `CAST` (who stands where, by number in `people`), maybe `LOOK`.
 6. `placesNight.ts`, `EVENING`: how bright its lamps are.
 7. `placesLive.ts`: `taps`, `scripts`, `tick` in `newPlaceExtras`, or an own `places<Name>.ts` and a line in `LIFE`.
-8. `App.tsx`: `PLACE_TINT`, the line said and the money in `goOut`, the panel that opens, a name for the photo in `CHECKIN`.
+8. `app/homeConstants.ts`: `PLACE_TINT`; `app/hooks/outingHelpers.ts` & `app/hooks/useOuting.ts`: the line said and the money in `goOut`, the panel that opens; `app/checkinSpots.ts`: a name for the photo in `CHECKIN`.
 9. `social.ts`: everybody in `CAST` can be talked to; the contact is `npc("<id>", …, number in CAST, …)`.
 
 Budget: about 60 draw calls and 150,000 triangles for the whole place with its people; background people from `buildLight` (`placesPeople.ts` does that).
