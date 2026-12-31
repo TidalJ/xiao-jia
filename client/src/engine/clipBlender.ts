@@ -9,6 +9,9 @@
 
 import * as THREE from "three";
 import type { Joint, Rig } from "../parts/characters/skeleton";
+import { getExpressiveClips, type ExpressiveClipId } from "./mocapLibrary";
+
+export type { ExpressiveClipId };
 
 const MIXAMO_TO_JOINT: Record<string, Joint> = {
   mixamorigHips: "hips",
@@ -56,9 +59,13 @@ export class CharacterClipLayer {
   private actions = new Map<string, THREE.AnimationAction>();
   private active: THREE.AnimationAction | null = null;
   private activeName: string | null = null;
+  private oneShotLeft = 0;
 
   constructor(private readonly rig: Rig) {
     this.mixer = new THREE.AnimationMixer(rig.bones.hips);
+    for (const [name, clip] of Object.entries(getExpressiveClips())) {
+      this.actions.set(name, this.mixer.clipAction(clip));
+    }
   }
 
   registerClip(name: string, clip: THREE.AnimationClip): void {
@@ -71,20 +78,44 @@ export class CharacterClipLayer {
     if (name === this.activeName) return;
     const next = name ? (this.actions.get(name) ?? null) : null;
     if (this.active && next) {
-      next.reset().play();
+      next.reset().setLoop(THREE.LoopRepeat, Infinity).play();
       this.active.crossFadeTo(next, fadeSec, false);
     } else if (next) {
-      next.reset().fadeIn(fadeSec).play();
+      next.reset().setLoop(THREE.LoopRepeat, Infinity).fadeIn(fadeSec).play();
     } else if (this.active) {
       this.active.fadeOut(fadeSec);
     }
     this.active = next;
     this.activeName = next ? name : null;
+    this.oneShotLeft = 0;
+  }
+
+  /** Plays an expressive gesture clip once and smoothly returns to procedural pose. */
+  playOneShot(name: ExpressiveClipId, fadeSec = 0.16): void {
+    const action = this.actions.get(name);
+    if (!action) return;
+    if (this.active && this.active !== action) this.active.fadeOut(fadeSec);
+    action.reset().setLoop(THREE.LoopOnce, 1);
+    action.clampWhenFinished = false;
+    action.fadeIn(fadeSec).play();
+    this.active = action;
+    this.activeName = name;
+    this.oneShotLeft = action.getClip().duration;
   }
 
   /** Steps active mocap clip (if any) and layers natural breathing & weight shift. */
   apply(dt: number, t: number, speed: number, pose: string, busy: boolean): void {
-    if (this.active) this.mixer.update(dt);
+    if (this.active) {
+      this.mixer.update(dt);
+      if (this.oneShotLeft > 0) {
+        this.oneShotLeft -= dt;
+        if (this.oneShotLeft <= 0) {
+          this.active.stop();
+          this.active = null;
+          this.activeName = null;
+        }
+      }
+    }
     // Keep deterministic pose snapshots (dt <= 0.001) and lying/sleep untouched
     if (dt <= 0.001 || pose === "sleep" || pose === "side" || pose === "prone") return;
     const b = this.rig.bones;
