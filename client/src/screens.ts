@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { HomeBuild } from "./furnish";
 import { TV_CHANNELS, drawTvScreen } from "./tv";
+import { FONT, txt as text } from "./tv/helpers";
 import { VIDEO_CLIPS } from "./engine/assetManifest";
 import { createVideoScreen, type VideoScreen } from "./engine/videoScreen";
 
@@ -147,15 +148,8 @@ export function drawPcScreen(
 
 /* ---------------- on the fridge ---------------- */
 
-const FONT = "'PingFang TC','Noto Sans TC','Microsoft JhengHei',sans-serif";
 const INK = "#4a3a33";
 const SOFT = "#a8988a";
-
-function text(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, px: number, color: string, weight = 700) {
-  ctx.font = `${weight} ${px}px ${FONT}`;
-  ctx.fillStyle = color;
-  ctx.fillText(s, x, y);
-}
 
 /** Month sheet, 256 x 320: today ringed. `month` is 1..12. */
 export function drawMonthSheet(
