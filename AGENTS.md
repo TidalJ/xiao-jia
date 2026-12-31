@@ -2,7 +2,7 @@
 
 These rules hold for everybody who writes code here, any AI, any person.
 
-A cut-away 3D house for a phone. Two people, 小團 (`tuan`) and 小鼠 (`shu`), and the cat libie live there, walk to things, use them, cook, go out to 22 places. React 19, three.js. About 94,000 lines, most of them shapes in `parts/`.
+A cut-away 3D house for a phone. Two people, 小團 (`tuan`) and 小鼠 (`shu`), and the cat libie live there, walk to things, use them, cook, go out to 22 places. React 19, three.js. About 104,000 lines, most of them shapes in `parts/`.
 
 ## Spend little
 1. Read this page, one recipe, the files it names.
