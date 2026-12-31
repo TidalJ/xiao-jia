@@ -101,7 +101,7 @@ export function TopBar({ time, date, mood, onMood, who, following, onWho, house,
   );
 }
 
-export const HOME_VERSION = "v96";
+export const HOME_VERSION = "v97";
 export const HOME_UPDATED = "2026-12-31 更新";
 
 export function VersionBadge() {
