@@ -8,8 +8,10 @@ import libieMeow1 from "./assets/libie-meow1.mp3";
 import libieMeow2 from "./assets/libie-meow2.mp3";
 import libieMeow3 from "./assets/libie-meow3.mp3";
 import { AmbientBed, type AmbientKind } from "./engine/ambient";
+import { BgmPlayer } from "./engine/bgmPlayer";
 
 const ambientBed = new AmbientBed();
+const bgm = new BgmPlayer();
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -671,12 +673,16 @@ export function startMusic(title: string): MusicHandle {
 }
 
 export function setMasterVolume(volume: number): void {
+  const clamped = Math.max(0, Math.min(1, volume));
   const ac = unlockAudio();
-  if (ac && master) master.gain.setTargetAtTime(Math.max(0, Math.min(1, volume)), ac.currentTime, 0.03);
+  if (ac && master) master.gain.setTargetAtTime(clamped, ac.currentTime, 0.03);
+  bgm.setVolume(clamped * 0.35);
+  bgm.setMuted(clamped <= 0.001);
 }
 
 /** Smoothly crossfades the subtle background soundscape for the current place/time. */
 export function setAmbient(kind: AmbientKind): void {
+  bgm.setMood(kind);
   const ac = unlockAudio();
-  if (ac && master) ambientBed.set(ac, master, kind);
+  if (ac && master) ambientBed.set(ac, master, bgm.isActive() ? "off" : kind);
 }

@@ -12,6 +12,7 @@ import {
 } from "./camera";
 import { BurstFx } from "./engine/burst";
 import { disposeTree } from "./engine/dispose";
+import { applyFurnitureManifest } from "./engine/furnitureSwap";
 import { TapJuice } from "./engine/juice";
 import { furnishSteps, type HomeBuild, type HomeItem } from "./furnish";
 import { attachGestures } from "./gestures";
@@ -1263,6 +1264,7 @@ function openHomeView(
     () => {
       state = createHomeState(home!);
       freezeStill(home!.group);
+      applyFurnitureManifest(home!, stage.renderer.capabilities.getMaxAnisotropy());
       homeClearing = new Clearing([
         ...homeBlocks(home!), ...shell.tall.map((q): Block => ({ id: q.id, room: null, x: q.x, z: q.z, ry: 0, hx: q.r, hz: q.r, top: q.h })),
       ]);

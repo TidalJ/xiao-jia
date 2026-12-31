@@ -5,6 +5,8 @@ import { C, cyl, lathe, mat, mergeStatic, piece, put, rbox, sph, torus, type Pie
 import { atOnce } from "./types";
 import { makeFilm } from "./film";
 import { creased, stick } from "./seats";
+import { VIDEO_CLIPS } from "../../engine/assetManifest";
+import { createVideoScreen } from "../../engine/videoScreen";
 
 /** picture size and the height of its lower edge */
 export const PICTURE = { w: 5, h: 2.8125, y: 0.85 } as const;
@@ -111,7 +113,9 @@ export function* growScreen(): Generator<void, Piece> {
   yield;
   const film = makeFilm(), tex = new THREE.CanvasTexture(film.canvas);
   tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = false; tex.minFilter = tex.magFilter = THREE.LinearFilter;
-  const pic = new THREE.MeshBasicMaterial({ map: typeof document === "undefined" ? null : tex, toneMapped: false, name: "park-film" });
+  const clip = typeof document !== "undefined" && VIDEO_CLIPS.cinema ? createVideoScreen(VIDEO_CLIPS.cinema) : null;
+  if (clip) clip.play();
+  const pic = new THREE.MeshBasicMaterial({ map: typeof document === "undefined" ? null : (clip ? clip.texture : tex), toneMapped: false, name: "park-film" });
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(PICTURE.w, PICTURE.h), pic); screen.name = "mv-screen"; screen.position.set(0, mid, 0.012); g.add(screen);
 
   /* pelmet: an arched board with a brass line, a row of bulbs and a paper-boat badge */
@@ -162,7 +166,13 @@ export function* growScreen(): Generator<void, Piece> {
   const setNight = (n: boolean) => { isNight = n; bulb.emissiveIntensity = n ? 2.1 : 0.45; halo.visible = n; pic.color.setScalar(n ? 1.02 : 0.97); };
   setNight(false);
   g.userData.setNight = setNight;
-  g.userData.update = (t: number, night: boolean) => { if (night !== isNight) setNight(night); const f = Math.floor(t * 12); if (f === last) return; last = f; film.draw(t); tex.needsUpdate = true; };
+  g.userData.update = (t: number, night: boolean) => {
+    if (night !== isNight) setNight(night);
+    if (clip) return;
+    const f = Math.floor(t * 12);
+    if (f === last) return;
+    last = f; film.draw(t); tex.needsUpdate = true;
+  };
   yield;
   film.draw(5); tex.needsUpdate = true;
   return piece("park-screen", g, { label: "露天電影", footprint: [6.2, 1.0], height: 4.41, anchors: [{ name: "watch", at: [0, 0, 1.4], facing: Math.PI, pose: "stand", approach: [0, 1.4] }] }, (_k, t) => g.userData.update(t, isNight));
