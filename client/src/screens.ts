@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import type { HomeBuild } from "./furnish";
 import { TV_CHANNELS, drawTvScreen } from "./tv";
+import { VIDEO_CLIPS } from "./engine/assetManifest";
+import { createVideoScreen, type VideoScreen } from "./engine/videoScreen";
 
 export { TV_CHANNELS, drawTvScreen };
 
@@ -372,6 +374,8 @@ export function createScreens(home: HomeBuild): Screens {
   const named = (id: string, name: string) => (data(id).screens as Record<string, Plane> | undefined)?.[name];
   const tvPlane = named("tv-stand", "tv");
   const tv = new LiveScreen(tvPlane ? [tvPlane] : [], 320, 182);
+  let tvClip: VideoScreen | null = null;
+  let tvClipOn = false;
   const pc = new LiveScreen(Object.values(data("desk").screens ?? {}), 320, 200);
 
   // paper on the fridge doors
@@ -400,7 +404,27 @@ export function createScreens(home: HomeBuild): Screens {
     update(dt, t, input) {
       time = t;
       film = input.tvFilm; playing = input.tvPlaying; mode = input.pcMode;
-      tv.update(dt, input.tv, (TV_KEY[film] ?? TV_KEY[0]!)[playing ? 1 : 0], playing, input.camera, drawTv);
+      const clipUrl = VIDEO_CLIPS.tv;
+      if (clipUrl && tvPlane && typeof document !== "undefined") {
+        const want = input.tv && input.tvPlaying;
+        if (want && !tvClip) tvClip = createVideoScreen(clipUrl);
+        if (want !== tvClipOn) {
+          tvClipOn = want;
+          if (want && tvClip) {
+            tvPlane.material.map = tvClip.texture;
+            tvPlane.material.color.set("#ffffff");
+            tvPlane.material.needsUpdate = true;
+            tvClip.play();
+          } else {
+            tvClip?.pause();
+            tvPlane.material.map = null;
+            tvPlane.material.color.set("#1c1f27");
+            tvPlane.material.needsUpdate = true;
+          }
+        }
+      } else {
+        tv.update(dt, input.tv, (TV_KEY[film] ?? TV_KEY[0]!)[playing ? 1 : 0], playing, input.camera, drawTv);
+      }
       pc.update(dt, input.pc, mode, true, input.camera, drawPc);
       dayCheck -= dt;
       if (dayCheck <= 0) {
