@@ -52,8 +52,11 @@ import { ShopPage, SuppliesPage } from "./app/pages/ShopPage";
 import { HospitalPage } from "./app/pages/HospitalPage";
 import { MapPage } from "./app/pages/MapPage";
 import { TcmPage } from "./app/pages/TcmPage";
+import { useBabyAndSymptoms } from "./app/hooks/useBabyAndSymptoms";
 import { useEstate } from "./app/hooks/useEstate";
 import { useGarden } from "./app/hooks/useGarden";
+import { useHospitalJourney } from "./app/hooks/useHospitalJourney";
+import { useLaundry } from "./app/hooks/useLaundry";
 import { useRental } from "./app/hooks/useRental";
 import { useRomance } from "./app/hooks/useRomance";
 import { useVehicles } from "./app/hooks/useVehicles";
@@ -71,7 +74,7 @@ import { CARE, DEEDS, WISHES, faceOf, isStep, isVisit, itemOf, usesAfter, usesOf
 import { CallButtons, NpcPanel, type OpenChat, type PhoneEvent } from "./WeChat";
 import { TV_EPISODE_SECONDS, tvEpisode } from "./tv";
 import {
-  MEOW_MEANING, audioReady, playBabyCoo, playBabyCry, playCluck, playDrive, playMeow, playMorningSickness, playPurr, playReaction, playShutter, playYawn, speak, startTvAudio, stopSpeech, unlockAudio,
+  MEOW_MEANING, audioReady, playBabyCoo, playCluck, playDrive, playMeow, playPurr, playReaction, playShutter, speak, startTvAudio, stopSpeech, unlockAudio,
   type MeowKind, type ReactionSound, type TvAudioHandle,
 } from "./sound";
 import { NPC_CONTACTS, contactById, onPartnerMessage } from "./social";
@@ -84,11 +87,10 @@ import {
 } from "./wardrobe";
 import { bedroomsOf, floorsOf, getSelectedListing, listingById, type ListingType } from "./estate";
 import {
-  BABY_MAX_MONTHS, BABY_MILESTONES, babyAgeLabel, babyAgeNow, babyStage, bellyStageLabel,
-  freshPregnancy, genderLabel, personalityById, randomGender, randomPersonality, randomTestResult,
-  setBabyItemsVisual, setPregnancyVisual, weekNote, type PregnancyState,
+  BABY_MAX_MONTHS, BABY_MILESTONES, babyAgeLabel, babyAgeNow, babyStage,
+  freshPregnancy, setBabyItemsVisual, setPregnancyVisual, type PregnancyState,
 } from "./pregnancy";
-import { babyItemById, type BabyItem } from "./babyshop";
+import type { BabyItem } from "./babyshop";
 import { moneyText, signedMoneyText, type LedgerEntry } from "./wallet";
 import {
   DESTINATIONS, destinationById, isDestination, rollVisit,
@@ -1160,286 +1162,16 @@ export function App() {
   const { tourListing, buyHouse, moveIn } = useEstate({
     residence, setResidence, spend, doThere: (p, s, k) => doThere(p, s, k), goHome: () => goHome(), say,
   });
-  /** Hospital: 小鼠's pregnancy journey — test, ultrasound (random gender
-      revealed), check-ups as weeks pass and the belly grows, parenting
-      class, delivery, then the baby (random personality) in the nursery. */
-  const hospitalStep = (name: string) => {
-    const step = PLACE_ACTS.hospital.findIndex((a) => a.step === name);
-    if (step >= 0) doThere("hospital", step, true);
-  };
-  const [testWaiting, setTestWaiting] = useState(false);
-  const hospitalSeq = useRef(0);
+  /** Hospital: 小鼠's pregnancy journey — delegated to useHospitalJourney hook. */
   const babySeq = useRef(0);
-  /** 驗孕 is random every time: two lines and a happy hug, or one line,
-      a little sadness and 小團 comforting 小鼠. Retry any time. */
-  const pregnancyTest = () => {
-    unlockAudio();
-    if (testWaiting) { say("等一下，驗孕棒還在等結果……"); return; }
-    if (pregnancy.stage === "pregnant") { say(`小鼠已經懷孕 ${pregnancy.weeks} 週啦，${bellyStageLabel(pregnancy.weeks)}，記得產檢`); return; }
-    if (pregnancy.stage === "born") { say("寶寶已經出生啦，去嬰兒房看寶寶吧"); hospitalStep("nursery"); return; }
-    const seq = ++hospitalSeq.current;
-    setTestWaiting(true);
-    hospitalStep("test");
-    say("小鼠拿著驗孕棒等結果，小團握著她的手一起等……隨機結果，成功或沒成功都有可能");
-    window.setTimeout(() => {
-      setTestWaiting(false);
-      if (hospitalSeq.current !== seq) return;
-      const result = randomTestResult();
-      if (result === "positive") {
-        updatePregnancy((p) => ({
-          ...p, stage: "pregnant", weeks: 6, gender: randomGender(), genderRevealed: false,
-          personality: randomPersonality().id, checkups: 0, ultrasoundDone: false, classDone: false,
-          bornAt: 0, testAttempts: p.testAttempts + 1, lastTest: "positive", lastTestAt: Date.now(),
-          babyAgeMonths: 0, babyAgeAt: 0,
-        }));
-        hospitalStep("testHappy");
-        bump({ mood: 18 });
-        say(pickLine("test-happy", [
-          "兩條線！小鼠懷孕啦！小團抱著小鼠又笑又哭，libie 要當姐姐啦",
-          "驗孕棒兩條線，成功啦！兩個人開心抱抱，肚子慢慢會有變化",
-          "兩條線！小鼠眼睛亮了，小團把她抱起來轉圈圈",
-        ]));
-        tuanSays(pickLine("test-happy-tuan", [
-          "兩條線！老婆，我們有寶寶啦！",
-          "懷孕了！我要當爸爸了，老婆你太棒了！",
-          "真的嗎真的嗎，兩條線！抱抱，我們的寶寶來了！",
-        ]));
-        window.setTimeout(() => { if (hospitalSeq.current === seq) shuSays(pickLine("test-happy-shu", [
-          "我懷孕啦！肚子裡有小寶寶了，好開心好開心。",
-          "兩條線……我們等到了。寶寶，媽媽在這裡哦。",
-          "太好了！小團，我們要一起迎接寶寶啦。",
-        ])); }, 2600);
-      } else {
-        updatePregnancy((p) => ({
-          ...p, stage: "none", weeks: 0,
-          testAttempts: p.testAttempts + 1, lastTest: "negative", lastTestAt: Date.now(),
-        }));
-        hospitalStep("testSad");
-        bump({ mood: -8 });
-        say(pickLine("test-sad", [
-          "一條線，這次沒懷上。小鼠有點傷心，小團抱著她安慰：沒關係，下次再試",
-          "驗孕棒一條線，沒成功。小鼠低著頭，小團輕輕抱住她",
-          "這次是一條線。小鼠眼圈紅了，小團握著她的手陪著她",
-        ]));
-        shuSays(pickLine("test-sad-shu", [
-          "一條線……這次沒有寶寶，有一點傷心。",
-          "沒懷上……我本來好期待的。",
-          "又是 一條線。沒關係，我緩一緩就好。".replace(" ", ""),
-        ]), "cry");
-        window.setTimeout(() => { if (hospitalSeq.current === seq) tuanSays(pickLine("test-sad-tuan", [
-          "沒關係老婆，我們慢慢來，寶寶會來的。我陪著你。",
-          "別傷心，抱抱。下次再試，我一直都在。",
-          "這次沒有，不代表下次沒有。今晚我做你愛吃的，好不好？",
-        ]), "affection"); }, 2800);
-      }
-    }, 4500);
-  };
-  /** B超: the doctor is there, faces 小鼠小團 and reads the result aloud
-      in Mandarin; the couple react. Wording varies every time. */
-  const doUltrasound = () => {
-    unlockAudio();
-    if (pregnancy.stage !== "pregnant") { say("先驗孕，確認懷孕再做B超哦"); return; }
-    const seq = ++hospitalSeq.current;
-    hospitalStep("ultrasound");
-    const weeks = Math.max(pregnancy.weeks, 12);
-    const gender = genderLabel(pregnancy.gender);
-    const firstReveal = !pregnancy.genderRevealed;
-    window.setTimeout(() => {
-      if (hospitalSeq.current !== seq) return;
-      doctorSays(pickLine("us-intro", [
-        "來，小鼠躺好，放鬆。我們看看寶寶，探頭有點涼，忍一下哦。",
-        "小團站在旁邊牽著手就好。屏幕上這個小小的，就是你們的寶寶。",
-        "開始檢查了，聽，這是寶寶的心跳，咚咚咚，很有力。",
-      ]));
-    }, 2200);
-    window.setTimeout(() => {
-      if (hospitalSeq.current !== seq) return;
-      updatePregnancy((p) => ({ ...p, weeks: Math.max(p.weeks, 12), ultrasoundDone: true, genderRevealed: true }));
-      hospitalStep("ultrasoundResult");
-      doctorSays(firstReveal ? pickLine("us-result", [
-        `檢查結果很好，寶寶發育正常，心跳很有力。現在懷孕${weeks}週，恭喜你們，是${gender}。`,
-        `寶寶很健康，小手小腳都長好了。懷孕${weeks}週，這一胎是${gender}，恭喜小團小鼠。`,
-        `一切正常，羊水和胎盤都很好。${weeks}週了，告訴你們一個好消息，是${gender}。`,
-      ]) : pickLine("us-again", [
-        `複查結果很好，${gender}長大了一點，活動很有勁。懷孕${weeks}週，繼續保持。`,
-        `寶寶一切正常，${gender}在肚子裡翻身呢。${weeks}週，記得按時產檢。`,
-        `檢查完了，${gender}很健康。${weeks}週，肚子會慢慢變大，注意休息。`,
-      ]), "happy");
-      say(`醫生面對小鼠小團說B超結果：寶寶健康，懷孕 ${weeks} 週，是${gender}。兩個人開心得不得了`);
-      bump({ mood: 14 });
-      window.setTimeout(() => { if (hospitalSeq.current === seq) shuSays(pickLine("us-shu", [
-        `是${gender}！寶寶，媽媽聽到你的心跳了。`,
-        `太好了，寶寶健康就好。${gender}，我們等你哦。`,
-        `心跳咚咚咚，好有力。寶寶要乖乖長大呀。`,
-      ])); }, 4200);
-      window.setTimeout(() => { if (hospitalSeq.current === seq) tuanSays(pickLine("us-tuan", [
-        `醫生說是${gender}！老婆辛苦了，回家我給你燉湯。`,
-        `寶寶健康太好了。我要開始準備嬰兒床和奶瓶了！`,
-        `聽到心跳那一刻，我差點哭出來。我們的小寶寶呀。`,
-      ])); }, 7600);
-    }, 6500);
-  };
-  const doCheckup = () => {
-    unlockAudio();
-    if (pregnancy.stage !== "pregnant") { say("先驗孕，懷孕了再產檢哦"); return; }
-    const seq = ++hospitalSeq.current;
-    hospitalStep("checkup");
-    const weeks = Math.min(38, pregnancy.weeks + 8);
-    window.setTimeout(() => {
-      if (hospitalSeq.current !== seq) return;
-      updatePregnancy((p) => ({ ...p, weeks, checkups: p.checkups + 1 }));
-      say(`產檢完成：懷孕 ${weeks} 週，${bellyStageLabel(weeks)}。醫生說：${weekNote(weeks)}`);
-      doctorSays(pickLine("checkup", [
-        `懷孕${weeks}週，${weekNote(weeks)}。下次產檢記得帶產檢本。`,
-        `這次產檢一切順利，已經${weeks}週了。${weekNote(weeks)}，有不舒服隨時來。`,
-        `${weeks}週，寶寶和媽媽都很好。${weekNote(weeks)}，小團要多陪陪小鼠散步。`,
-      ]));
-    }, 4500);
-  };
-  /** 孕期課程: the teacher teaches aloud in Mandarin, facing the class;
-      小鼠小團 listen, answer and practise. Content varies each lesson. */
-  const doParentClass = () => {
-    unlockAudio();
-    if (pregnancy.stage === "none") { say("先驗孕，懷孕了再來上孕婦課哦"); return; }
-    const seq = ++hospitalSeq.current;
-    hospitalStep("class");
-    const lessons: [string, string, string][] = [
-      ["同學們好，今天我們學抱寶寶：托住頭和屁股，貼近胸口，寶寶最有安全感。",
-       "餵完奶要輕輕拍嗝，豎抱靠在肩膀上，拍到打嗝為止。",
-       "換尿布先擦乾淨再包好，動作輕一點。大家拿娃娃練習一下。"],
-      ["歡迎小團小鼠，今天講餵奶：姿勢舒服最重要，媽媽背後墊個枕頭。",
-       "寶寶哭不一定是餓，也可能是尿布濕了或者想被抱，先檢查再安撫。",
-       "爸爸也要學會抱和拍嗝，媽媽休息的時候就靠爸爸啦。"],
-      ["今天的課程是新生兒護理：洗澡水溫三十七度左右，先洗臉再洗身子。",
-       "寶寶睡覺要仰睡，嬰兒床裡不要放枕頭和毛絨玩具，安全第一。",
-       "半夜寶寶哭，抱起來安撫、餵奶、換尿布，慢慢就會重新睡著。"],
-    ];
-    const lesson = lessons[Math.floor(Math.random() * lessons.length)]!;
-    window.setTimeout(() => { if (hospitalSeq.current === seq) teacherSays(lesson[0]); }, 2000);
-    window.setTimeout(() => { if (hospitalSeq.current === seq) teacherSays(lesson[1]); }, 6500);
-    window.setTimeout(() => {
-      if (hospitalSeq.current !== seq) return;
-      teacherSays(lesson[2]);
-      hospitalStep("classPractice");
-      updatePregnancy((p) => ({ ...p, classDone: true }));
-      say("老師面對學員講課，小鼠小團認真聽，拿娃娃練習抱寶寶、餵奶拍嗝、換尿布");
-      bump({ mood: 8 });
-    }, 11000);
-    window.setTimeout(() => { if (hospitalSeq.current === seq) shuSays(pickLine("class-shu", [
-      "老師，我學會托住頭了，這樣抱對嗎？",
-      "拍嗝要輕輕的，我記住了。寶寶出生就這樣照顧。",
-      "換尿布先擦乾淨，記住了。謝謝老師，講得真清楚。",
-    ])); }, 14500);
-    window.setTimeout(() => { if (hospitalSeq.current === seq) tuanSays(pickLine("class-tuan", [
-      "我也來練習，抱娃娃的手勢老師幫我看看。",
-      "半夜寶寶哭就交給我，我抱起來安撫，讓小鼠多睡一會兒。",
-      "學到了學到了，爸爸也要能幹，餵奶換尿布我都行。",
-    ])); }, 18000);
-  };
-  const doDelivery = () => {
-    unlockAudio();
-    if (pregnancy.stage === "born") { say("寶寶已經出生啦，去嬰兒房看寶寶"); hospitalStep("nursery"); return; }
-    if (pregnancy.stage !== "pregnant") { say("先驗孕，一步步來哦"); return; }
-    if (pregnancy.weeks < 36) { say(`寶寶才 ${pregnancy.weeks} 週，還沒足月，先產檢到 36 週再生產`); return; }
-    const seq = ++hospitalSeq.current;
-    hospitalStep("delivery");
-    window.setTimeout(() => {
-      if (hospitalSeq.current !== seq) return;
-      if (money >= 300) spend(300, "醫院生產費", "醫院", "小團小鼠");
-      const bornAt = Date.now();
-      updatePregnancy((p) => ({ ...p, stage: "born", weeks: 40, genderRevealed: true, bornAt, babyAgeMonths: 0, babyAgeAt: bornAt }));
-      const pers = personalityById(pregnancy.personality);
-      say(`寶寶出生啦！是${genderLabel(pregnancy.gender)}，哭聲響亮。性格是「${pers.label}」：${pers.desc}。小鼠肚子慢慢恢復，小團握著她的手，兩個人都哭了`);
-      playBabyCry(0.45);
-      window.setTimeout(() => doctorSays(pickLine("delivery", [
-        `恭喜，${genderLabel(pregnancy.gender)}出生啦，母子平安。寶寶哭聲響亮，很健康。`,
-        `生出來了，是${genderLabel(pregnancy.gender)}！媽媽辛苦了，寶寶一切正常。`,
-        `恭喜小團小鼠，${genderLabel(pregnancy.gender)}平安出生，先抱給媽媽看看。`,
-      ]), "happy"), 1200);
-      savePhoto("shu", "couple", `寶寶出生：${genderLabel(pregnancy.gender)}`, "醫院產房");
-      /* 住院一晚: mother and baby stay in the postnatal ward, 小團
-         keeps her company, the nurse does rounds and brings meals;
-         tomorrow they hold the baby and go home. */
-      window.setTimeout(() => { if (hospitalSeq.current === seq) stayWardNight(); }, 8000);
-    }, 9000);
-  };
-  /** 住院一晚: the postnatal ward — 小鼠 rests in the ward bed, the
-      baby sleeps in the crib beside her, 小團 keeps her company and
-      sleeps on the companion sofa-bed, the nurse does rounds. */
-  const stayWardNight = () => {
-    unlockAudio();
-    if (pregnancy.stage !== "born") { say("寶寶還沒出生，先去醫院一步步來哦"); return; }
-    const seq = ++hospitalSeq.current;
-    hospitalStep("ward");
-    say(pickLine("ward", [
-      "生產後住院一晚：小鼠躺在病房病床上休息，寶寶在旁邊嬰兒床睡覺，小團陪床握著她的手",
-      "轉到產後病房啦，母嬰同室。小鼠好好休息，寶寶萌萌的臉睡得香香的，小團在旁邊陪著",
-      "住院一晚觀察：小鼠睡病床，寶寶睡嬰兒床，小團陪床，護士定時查房送月子餐",
-    ]));
-    window.setTimeout(() => { if (hospitalSeq.current === seq) nurseSays(pickLine("ward-nurse", [
-      "小鼠，我來查房啦。傷口恢復得很好，寶寶吃奶也正常。這是月子餐，趁熱吃。",
-      "量一下體溫……正常。寶寶睡得很香，你們也休息，夜裡有事按鈴叫我。",
-      "母子平安，今晚好好睡。明天醫生檢查完，就可以抱寶寶回家啦。",
-    ])); }, 3500);
-    window.setTimeout(() => { if (hospitalSeq.current === seq) shuSays(pickLine("ward-shu", [
-      "寶寶就在旁邊睡著，小臉粉粉的，我看著就安心。",
-      "小團，謝謝你陪我。寶寶的小手小腳好可愛。",
-      "有點累，但好幸福。明天我們就抱寶寶回家啦。",
-    ]), "affection"); }, 8000);
-    window.setTimeout(() => {
-      if (hospitalSeq.current !== seq) return;
-      hospitalStep("wardNight");
-      say("夜裡病房安安靜靜：小鼠和寶寶睡了，小團在陪床沙發上睡。半夜寶寶哼哼，小團起來看看，拍拍哄哄又睡著了");
-      playBabyCoo(0.35);
-    }, 14000);
-    window.setTimeout(() => {
-      if (hospitalSeq.current !== seq) return;
-      say("第二天早上啦，醫生檢查完說母子平安，可以出院。點「抱寶寶出院回家」，小鼠抱著寶寶回家");
-      nurseSays(pickLine("ward-morning", [
-        "早上好，檢查都正常，可以出院啦。回家好好坐月子，記得回來複查。",
-        "小鼠恢復得很好，寶寶也健康。出院手續辦好了，抱寶寶回家吧。",
-      ]));
-    }, 21000);
-  };
-  /** 第二天抱寶寶回家: 小鼠 holds the baby properly, 小團 carries the
-      bags, libie waits at the door, and they can hire a 月嫂. */
-  const dischargeHome = () => {
-    unlockAudio();
-    if (pregnancy.stage !== "born") { say("寶寶還沒出生，先去醫院一步步來哦"); return; }
-    const seq = ++hospitalSeq.current;
-    hospitalStep("discharge");
-    try { localStorage.setItem("home-held-baby", "1"); } catch { /* ignore */ }
-    say(pickLine("discharge", [
-      "出院啦：小鼠抱著寶寶，托住頭和屁股貼近胸口，寶寶萌萌的臉靠著媽媽；小團提著待產包，兩個人抱寶寶回家",
-      "第二天抱寶寶回家：小鼠抱姿正確，寶寶在懷裡揮揮小手；小團在旁邊護著，慢慢走回家",
-    ]));
-    shuSays(pickLine("discharge-shu", [
-      "寶寶，我們回家啦。libie 姐姐在家等你哦。",
-      "抱著你好安心，媽媽帶你回家，爸爸提東西。",
-    ]), "affection");
-    window.setTimeout(() => { if (hospitalSeq.current === seq) tuanSays(pickLine("discharge-tuan", [
-      "慢點走老婆，我護著你們。回家我給你燉湯。",
-      "寶寶到家啦，我們一家四口，libie 也在。",
-    ])); }, 4000);
-    window.setTimeout(() => {
-      if (hospitalSeq.current !== seq) return;
-      goHome();
-      say("抱寶寶到家啦！libie 在門口迎接，聞聞寶寶。坐月子可以招月嫂幫忙：在出門面板醫院區或狀態裡點月嫂面試，選人錄用");
-      savePhoto("shu", "couple", "抱小小团出院回家", "家門口");
-      // then she carries the baby to the crib and puts her down gently
-      const hour = localNow().hour;
-      const cribSpot = hour >= 7 && hour < 22 ? "crib.shu" as const : "cribNight.shu" as const;
-      window.setTimeout(() => {
-        if (hospitalSeq.current !== seq) return;
-        setOwn((all) => ({ ...all, shu: { label: "抱小小团回嬰兒床", scene: { spot: cribSpot, pose: "stand" as const, action: "holdBaby" as const }, seconds: 20 } }));
-      }, 9000);
-      window.setTimeout(() => {
-        if (hospitalSeq.current !== seq) return;
-        try { localStorage.removeItem("home-held-baby"); } catch { /* ignore */ }
-        setOwn((all) => ({ ...all, shu: { label: "放小小团進嬰兒床", scene: { spot: cribSpot, pose: "stand" as const, action: "putDown" as const }, seconds: 6 } }));
-      }, 15000);
-    }, 7500);
-  };
+  const {
+    testWaiting, hospitalStep, pregnancyTest, doUltrasound, doCheckup,
+    doParentClass, doDelivery, stayWardNight, dischargeHome,
+  } = useHospitalJourney({
+    pregnancy, updatePregnancy, money, spend,
+    doThere: (p, s, k) => doThere(p, s, k), goHome: () => goHome(),
+    say, bump, setOwn, doctorSays, teacherSays, nurseSays, shuSays, tuanSays,
+  });
   /* ---- 招月嫂, 二樓出租, 小小团戀愛: delegated to domain hooks ---- */
   const { yuesaoAsked, yuesaoSays, startInterview, askYuesao, hireYuesao, fireYuesao, endInterview } = useYuesao({
     yuesao, setYuesao, out: Boolean(out), goHome: () => goHome(), spend, say, bump, showSpeech, shuSays, tuanSays,
@@ -1458,249 +1190,10 @@ export function App() {
     romance, updateRomance, money, moneyRef, setMoney, recordLedger,
     closePanel: () => setPanel(null), goOut: (p) => goOut(p), say, showSpeech,
   });
-  const careBaby = () => {
-    unlockAudio();
-    if (pregnancy.stage !== "born") { say("寶寶還沒出生，先去醫院一步步來哦"); return; }
-    const months = babyAgeNow(pregnancy);
-    const stage = babyStage(months);
-    const next = Math.min(BABY_MAX_MONTHS, months + 1);
-    const nextStage = babyStage(next);
-    const owned = babyItems.ids.map((id) => babyItemById(id)).filter(Boolean);
-    const helper = months < 6
-      ? owned.find((i) => i!.id.includes("bottle") || i!.id.includes("formula"))
-      : owned.find((i) => i!.id.includes("toy") || i!.id.includes("blanket") || i!.id.includes("stroller"));
-    updatePregnancy((p) => ({ ...p, babyAgeMonths: next, babyAgeAt: Date.now() }));
-    bump({ mood: 10, energy: -4 });
-    say(`${stage.care}${helper ? `，用上母嬰店買的${helper!.name}` : ""}。寶寶現在${babyAgeLabel(next)}，${nextStage.label}：${nextStage.line}${nextStage.label !== stage.label ? "，長大啦，進入新階段！" : ""}`);
-    if (next < 12) { playBabyCoo(0.45); }
-    else showSpeech("寶寶", pickLine("baby-talk", next < 24
-      ? ["媽媽！爸爸！抱抱！", "咿呀，球球，玩！", "奶奶，喝奶奶！"]
-      : ["媽媽爸爸，我們一起玩積木好不好？", "我會自己走路啦，看我看我！", "libie 姐姐，陪我玩嘛。"]),
-      1.8, "#b34f68", "happy", 1.05);
-    window.setTimeout(() => shuSays(pickLine("care-shu", [
-      `寶寶${babyAgeLabel(next)}啦，${nextStage.care}，慢慢長大哦。`,
-      `看，寶寶${nextStage.label}了。媽媽陪你，爸爸也陪你。`,
-      `照顧寶寶真幸福，${nextStage.line}。`,
-    ]), "affection"), 2400);
-  };
-  /* 半夜寶寶哭: soft crying (not shrill), 小鼠 or 小團 wakes, goes to the
-     crib, holds / feeds / changes the baby until they settle, then back
-     to bed. Older babies cry at night less and less. */
-  const nightCryRef = useRef<{ running: boolean; nextAt: number; turn: Who; care: number }>(
-    { running: false, nextAt: 0, turn: "shu", care: 0 });
-  useEffect(() => {
-    const tick = () => {
-      const st = nightCryRef.current;
-      if (st.running || pregnancyRef.current.stage !== "born") return;
-      const hour = localNow().hour;
-      if (!(hour >= 23 || hour < 7)) return;
-      if (doing?.kind === "outing") return;
-      const months = babyAgeNow(pregnancyRef.current);
-      if (months >= 24) return; // toddlers sleep through
-      const now = Date.now();
-      if (!st.nextAt) { st.nextAt = now + (months < 3 ? 20000 : months < 12 ? 45000 : 90000); return; }
-      if (now < st.nextAt) return;
-      // chance per check falls with age: newborns often, 1-year-olds rarely
-      const chance = months < 3 ? 0.85 : months < 6 ? 0.6 : months < 12 ? 0.35 : 0.15;
-      if (Math.random() > chance) { st.nextAt = now + 60000; return; }
-      st.running = true;
-      const who = st.turn;
-      st.turn = who === "shu" ? "tuan" : "shu";
-      const careKind = ["抱起安撫", "餵奶", "換尿布"][st.care % 3]!;
-      st.care += 1;
-      const itemName = careKind === "餵奶"
-        ? babyItems.ids.map((id) => babyItemById(id)).find((i) => i?.id.includes("bottle") || i?.id.includes("formula"))?.name
-        : careKind === "換尿布"
-          ? babyItems.ids.map((id) => babyItemById(id)).find((i) => i?.id.includes("diaper") || i?.id.includes("wipes"))?.name
-          : babyItems.ids.map((id) => babyItemById(id)).find((i) => i?.id.includes("blanket") || i?.id.includes("teddy"))?.name;
-      playBabyCry(0.5);
-      say(`半夜寶寶哭了，嗚哇嗚哇。${NAME[who]}被吵醒，揉揉眼睛起床去嬰兒床邊`);
-      window.setTimeout(() => {
-        setOwn((all) => ({
-          ...all,
-          [who]: { label: `半夜${careKind}`, scene: { spot: `bedside.${who}` as const, pose: "stand" as const, action: "carry" as const }, seconds: 14 },
-        }));
-        if (who === "shu") shuSays(pickLine("night-shu", [
-          "寶寶不哭不哭，媽媽來了，抱抱哦。",
-          "乖，媽媽在這裡。是不是餓了，慢慢喝奶。",
-          "哦哦，不哭了，換好尿布就舒服啦。",
-        ]), "affection");
-        else tuanSays(pickLine("night-tuan", [
-          "寶寶乖，爸爸來了。抱起來搖一搖，不哭了哦。",
-          "來，爸爸餵奶，慢慢喝，喝完就睡覺覺。",
-          "尿布換好了，屁屁乾爽。寶寶最乖了，睡吧。",
-        ]), "affection");
-        say(`${NAME[who]}在嬰兒床邊${careKind}${itemName ? `，用上母嬰店買的${itemName}` : ""}，輕輕拍著寶寶`);
-      }, 2600);
-      window.setTimeout(() => playBabyCry(0.32, true), 6500);
-      window.setTimeout(() => {
-        playBabyCoo(0.45);
-        say(`寶寶慢慢不哭了，咿呀兩聲，重新睡著。${NAME[who]}輕手輕腳回床，兩人繼續睡覺`);
-        setOwn((all) => ({ ...all, [who]: undefined }));
-        bump({ energy: -3, mood: 4 });
-        st.running = false;
-        const gap = months < 3 ? 150000 : months < 6 ? 240000 : months < 12 ? 420000 : 720000;
-        st.nextAt = Date.now() + gap + Math.random() * 60000;
-      }, 12500);
-    };
-    const t = window.setInterval(tick, 5000);
-    return () => window.clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doing?.kind, babyItems.ids]);
-  /* 孕期症狀, true to life but gentle: morning sickness in the first
-     three months （捂嘴跑廁所、小團拍背遞水）, sleepier and hungrier the
-     whole pregnancy （打哈欠午睡、加餐）, easing by stage and gone after
-     the birth. Only at home, only while awake, never exaggerated. */
-  const symptomRef = useRef<{ running: boolean; sickAt: number; sleepyAt: number; hungryAt: number }>(
-    { running: false, sickAt: 0, sleepyAt: 0, hungryAt: 0 });
-  useEffect(() => {
-    const tick = () => {
-      const st = symptomRef.current;
-      const preg = pregnancyRef.current;
-      if (st.running || preg.stage !== "pregnant") return;
-      if (doing?.kind === "outing") return;
-      const hour = localNow().hour;
-      if (hour < 7 || hour >= 23) return;
-      const now = Date.now(), weeks = preg.weeks;
-      if (!st.sickAt) {
-        st.sickAt = now + 60000 + Math.random() * 60000;
-        st.sleepyAt = now + 90000 + Math.random() * 90000;
-        st.hungryAt = now + 120000 + Math.random() * 120000;
-        return;
-      }
-      const clearBoth = () => setOwn((all) => ({ ...all, shu: undefined, tuan: undefined }));
-      /* ---- 孕吐: first trimester only, easing towards week 12 ---- */
-      if (weeks < 12 && now >= st.sickAt) {
-        st.sickAt = now + 240000 + Math.random() * 180000;
-        if (Math.random() > (weeks < 10 ? 0.85 : 0.45)) return;
-        st.running = true;
-        shuSays(pickLine("sick-shu", [
-          "唔……胃裡翻翻的，我想吐……",
-          "等一下，我有點噁心，捂著嘴去廁所……",
-          "聞到味道就想吐，寶寶你乖一點嘛……",
-        ]), "cry");
-        say("小鼠臉色不舒服，捂著嘴小跑去廁所，小團趕緊跟在後面");
-        setOwn((all) => ({
-          ...all,
-          shu: { label: "孕吐", scene: { spot: "flush.shu" as const, pose: "crouch" as const, action: "tissue" as const }, seconds: 16 },
-          tuan: { label: "陪著拍背", scene: { spot: "flush.tuan" as const, pose: "stand" as const, action: "talk" as const }, seconds: 16 },
-        }));
-        window.setTimeout(() => {
-          playMorningSickness(0.5);
-          say("小鼠扶著馬桶吐了一陣，小團在旁邊輕輕拍她的背");
-          tuanSays(pickLine("sick-tuan", [
-            "慢慢來，我拍拍背。吐完漱漱口，我給你倒溫水。",
-            "我在這裡，扶著你。頭三個月辛苦你了，寶寶也在努力長大。",
-            "不急，喘口氣。水在這裡，小口小口喝。",
-          ]), "affection");
-        }, 4200);
-        window.setTimeout(() => {
-          setOwn((all) => ({
-            ...all,
-            shu: { label: "漱口喝水", scene: { spot: "vanity.shu" as const, pose: "stand" as const, action: "drink" as const }, seconds: 10 },
-          }));
-          shuSays(pickLine("sick-better", [
-            "好一點了……喝口溫水，胃裡舒服多了。",
-            "吐完輕鬆些。謝謝你陪我，拍背很有用。",
-            "嗯，緩過來了。想吃一點清淡的蘇打餅乾。",
-          ]), "affection");
-          say("小鼠漱口喝了溫水，臉色慢慢恢復，小團扶她回來休息");
-        }, 9500);
-        window.setTimeout(() => { clearBoth(); bump({ energy: -3, mood: 2 }); st.running = false; }, 15000);
-        return;
-      }
-      /* ---- 容易困: the whole pregnancy, strongest early and late ---- */
-      if (now >= st.sleepyAt) {
-        const strong = weeks < 12 || weeks >= 28;
-        st.sleepyAt = now + (strong ? 180000 : 300000) + Math.random() * 120000;
-        if (Math.random() > (strong ? 0.85 : 0.6)) return;
-        st.running = true;
-        playYawn(0.45);
-        const napTime = (hour >= 13 && hour < 16) || hour >= 21;
-        shuSays(pickLine("sleepy-shu", napTime ? [
-          "哈啊……好睏，眼睛都睜不開了，我想睡一會兒。",
-          "懷孕以後好容易困，沙發借我躺一下下。",
-          "睏意來了，寶寶說媽媽要休息啦。",
-        ] : [
-          "哈啊……又打哈欠了，懷孕真的好容易困。",
-          "眼皮好重，昨晚明明睡夠了還是睏。",
-          "我先靠一下，緩一緩再繼續。",
-        ]), "affection");
-        if (napTime) {
-          say(hour >= 21 ? "小鼠困得直打哈欠，今晚早點睡，小團陪她在沙發上先眯一會兒" : "小鼠睏了，去沙發午睡一會兒，小團輕輕給她蓋毯子");
-          setOwn((all) => ({
-            ...all,
-            shu: { label: "孕期午睡", scene: { spot: "sofa.shu" as const, pose: "lounge" as const, action: null }, seconds: 26 },
-            tuan: { label: "陪著休息", scene: { spot: "sofa.tuan" as const, pose: "lounge" as const, action: "talk" as const }, seconds: 26 },
-          }));
-          window.setTimeout(() => {
-            tuanSays(pickLine("sleepy-tuan", [
-              "睡吧，我在旁邊守著，醒了叫我。",
-              "毯子蓋好，慢慢睡，不用趕時間。",
-              "寶寶和媽媽一起休息，我去倒杯水放旁邊。",
-            ]), "affection");
-          }, 5000);
-          window.setTimeout(() => { clearBoth(); bump({ energy: 8, mood: 3 }); st.running = false; }, 26000);
-        } else {
-          tuanSays(pickLine("sleepy-tuan2", [
-            "困了就靠著我休息一下，別硬撐。",
-            "要不要去沙發躺一會兒？我陪你。",
-            "懷孕容易困很正常，累了就睡，家裡有我。",
-          ]), "affection");
-          say("小鼠打了個大哈欠，靠著小團休息了一會兒");
-          window.setTimeout(() => { bump({ energy: 2 }); st.running = false; }, 6000);
-        }
-        return;
-      }
-      /* ---- 容易餓: snacks between meals, 小團 prepares them ---- */
-      if (now >= st.hungryAt) {
-        const strong = weeks >= 12;
-        st.hungryAt = now + (strong ? 240000 : 360000) + Math.random() * 120000;
-        if (Math.random() > (strong ? 0.85 : 0.55)) return;
-        st.running = true;
-        const food = pickLine("hungry-food", weeks < 12
-          ? ["蘇打餅乾", "熱牛奶", "一小碗白粥", "蘋果片"]
-          : weeks < 28
-            ? ["小餛飩", "紅棗湯", "全麥三明治", "酸奶加堅果", "蒸蛋羹"]
-            : ["小碗麵條", "紅豆湯", "牛奶加燕麥", "水果拼盤", "小籠包"]);
-        shuSays(pickLine("hungry-shu", [
-          `肚子咕咕叫了，我想吃${food}……`,
-          `又餓了，寶寶長得快。想吃一點${food}。`,
-          `餓得有點心慌，想吃${food}，可以嗎？`,
-        ]), "affection");
-        say(`小鼠餓了想加餐，小團去廚房準備${food}`);
-        setOwn((all) => ({
-          ...all,
-          tuan: { label: "準備加餐", scene: { spot: "stove.tuan" as const, pose: "stand" as const, action: "wipe" as const }, seconds: 14 },
-          shu: { label: "等加餐", scene: { spot: "dining.shu" as const, pose: "sit" as const, action: "talk" as const }, seconds: 14 },
-        }));
-        window.setTimeout(() => {
-          tuanSays(pickLine("hungry-tuan", [
-            `${food}好了，趁熱慢慢吃，不夠我再做。`,
-            `來，你的${food}。懷孕容易餓，餓了就跟我說。`,
-            `${food}端來啦，寶寶和媽媽一起補充營養。`,
-          ]), "affection");
-          setOwn((all) => ({
-            ...all,
-            tuan: { label: "陪吃加餐", scene: { spot: "dining.tuan" as const, pose: "sit" as const, action: "talk" as const }, seconds: 14 },
-            shu: { label: "吃加餐", scene: { spot: "dining.shu" as const, pose: "sit" as const, action: "eat" as const }, seconds: 14 },
-          }));
-          say(`小鼠開心吃著${food}，小團坐在對面陪她`);
-        }, 7000);
-        window.setTimeout(() => {
-          shuSays(pickLine("hungry-full", [
-            "吃飽了，肚子暖暖的，寶寶也安靜啦。",
-            "嗯，滿足。謝謝你隨時給我做吃的。",
-            "加餐真幸福，餓的感覺沒有了。",
-          ]), "happy");
-          clearBoth(); bump({ mood: 5, energy: 3 }); st.running = false;
-        }, 16000);
-      }
-    };
-    const t = window.setInterval(tick, 5000);
-    return () => window.clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doing?.kind]);
+  const { careBaby } = useBabyAndSymptoms({
+    pregnancy, pregnancyRef, updatePregnancy, babyItemIds: babyItems.ids,
+    isOuting: doing?.kind === "outing", say, bump, setOwn, showSpeech, shuSays, tuanSays,
+  });
   /** Try a shop piece on the body first: clothes in the fitting room,
       shoes on the bench, jewellery at the mirror. Buying is separate. */
   const tryItem = (item: WearItem) => {
@@ -1739,38 +1232,10 @@ export function App() {
 
   // Kept, or the clothes in the machine would be gone after a reload.
   const [wash, setWash] = useKept<{ stage: Laundry; min: number }>("home-wash", { stage: "idle", min: 0 });
-  const { stage: laundry, min: laundryMin } = wash;
-  const setLaundry = (stage: Laundry) => setWash((w) => ({ ...w, stage }));
-  const setLaundryMin = (min: number) => setWash((w) => ({ ...w, min }));
-  const laundryRunning = laundry === "washing" || laundry === "drying";
-  const laundryTotal = laundry === "washing" ? 30 : 20;
-  useEffect(() => {
-    if (!laundryRunning) return;
-    const t = setInterval(() => setWash((w) => ({ ...w, min: w.min + 2 })), 450);
-    return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [laundryRunning]);
-  useEffect(() => {
-    if (!laundryRunning || laundryMin < laundryTotal) return;
-    if (laundry === "washing") {
-      setLaundry("done");
-      say("洗好了，可以晾到陽台了", "laundry");
-    } else {
-      setLaundry("collected");
-      say("衣服乾啦，收回衣櫃");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [laundryMin]);
-  const laundryText: Record<Laundry, string> = {
-    idle: `髒衣籃 ${dirtyCount} 件`,
-    open: "衣服放進去了，還沒開始洗",
-    washing: `洗衣中 ${Math.min(laundryMin, 30)}/30 分`,
-    done: "洗好了，可以晾到陽台",
-    hanging: "晾到陽台晾衣架上",
-    drying: `晾乾中 ${Math.min(laundryMin, 20)}/20 分`,
-    collected: "乾了，已收回衣櫃",
-  };
-  const laundryFree = laundry === "idle" || laundry === "collected";
+  const {
+    laundry, laundryMin, setLaundry, setLaundryMin,
+    laundryRunning, laundryTotal, laundryText, laundryFree,
+  } = useLaundry(wash, setWash, dirtyCount, say);
 
   /* The house is large: what they walk to begins when they get there.
      The effect below the scene keeps this up to date. */
