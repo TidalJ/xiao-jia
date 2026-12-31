@@ -10,7 +10,7 @@ import {
 import { isAnimationPaused } from "./capture";
 import { HOME_ROOMS, ROOM_LABEL, roomAt, roomBox, type Point, type RoomId } from "./plan";
 import {
-  COOK_STEPS, CUP_MARKS, CUP_PARTS, DISHES, GROOM_STEPS, GYM_STEPS, MARKET_HOME, MARKET_STEPS, NAME, OUTINGS, SHOWER_LABEL, SOLO,
+  COOK_STEPS, DISHES, GROOM_STEPS, GYM_STEPS, MARKET_HOME, MARKET_STEPS, NAME, OUTINGS, SHOWER_LABEL, SOLO,
   TOILET_STEPS, activityOf, other, roomOfSpot, sceneFor,
   type ActivityId, type CupPart, type Dish, type Doing, type FitnessMode, type Resolved, type Situation, type SoloId,
 } from "./scenes";
@@ -61,6 +61,9 @@ import { useRental } from "./app/hooks/useRental";
 import { useRomance } from "./app/hooks/useRomance";
 import { useVehicles } from "./app/hooks/useVehicles";
 import { useYuesao } from "./app/hooks/useYuesao";
+import { LaundryPanel, VacuumPanel, WardrobePanel } from "./app/panels/HomeChorePanels";
+import { TvPanel, WebBrowserPanel } from "./app/panels/TvPanel";
+import { SoakPanel, WellnessPanel } from "./app/panels/WellnessPanels";
 import { loadThemeId, saveThemeId, type HomeThemeId } from "./engine/homeThemes";
 import {
   DAY_OUTFITS, SLEEP_GRACE_MS, WEEK, autoOutfitFor, choiceEnds, isOfficeDay, localNow, msSince17, outfitSlotKey, outfitSlotKeyAt, routineFor,
@@ -82,8 +85,8 @@ import { TCM_COURSE_VISITS, TCM_PATIENTS, TCM_POOL, TCM_STAGES, tcmVisit } from 
 import { savePhoto, type PhotoKind } from "./photos";
 import { addFanPost, formatCount, followerCount, isInfluencer } from "./xhs";
 import {
-  DEFAULT_COMBO, DEFAULT_SUPPLIES, SLOT_LABEL, SUPPLIES,
-  comboLabel, comboLook, comboOutfit, itemsFor, type Person, type Slot, type WearItem, type WornCombo,
+  DEFAULT_COMBO, DEFAULT_SUPPLIES, SUPPLIES,
+  comboLabel, comboLook, comboOutfit, type Person, type WearItem, type WornCombo,
 } from "./wardrobe";
 import { bedroomsOf, floorsOf, getSelectedListing, listingById, type ListingType } from "./estate";
 import {
@@ -3866,55 +3869,11 @@ export function App() {
               />
             </Suspense>
           ) : pcMode === "browser" ? (
-            <>
-              <form
-                className="flex gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  navigate(address);
-                }}
-              >
-                <input
-                  aria-label="地址欄或搜索欄"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="搜索或輸入網址"
-                  className="field min-w-0 flex-1"
-                />
-                <button type="submit" className="shrink-0 rounded-[14px] bg-sage px-4 text-[14px] font-semibold text-white">前往</button>
-              </form>
-              <div className="my-2 grid grid-cols-4 gap-2">
-                <Tile icon="prev" label="" aria="瀏覽器後退" disabled={historyIndex <= 0} onClick={() => goHistory(-1)} />
-                <Tile icon="next" label="" aria="瀏覽器前進" disabled={historyIndex >= history.length - 1} onClick={() => goHistory(1)} />
-                <Tile icon="refresh" label="" aria="瀏覽器刷新" onClick={() => setFrameKey((k) => k + 1)} />
-                <a
-                  href={browserUrl ?? "https://www.bing.com"}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex min-h-12 items-center justify-center rounded-[14px] bg-tile text-[13px] font-semibold"
-                >
-                  新分頁
-                </a>
-              </div>
-              {browserUrl ? (
-                <iframe
-                  key={`${browserUrl}-${frameKey}`}
-                  title="接管的電腦瀏覽器"
-                  src={browserUrl}
-                  sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-                  className="h-[40dvh] w-full rounded-[14px] bg-white"
-                />
-              ) : (
-                <Grid>
-                  {[
-                    ["維基百科", "https://zh.wikipedia.org"],
-                    ["OpenStreetMap", "https://www.openstreetmap.org"],
-                    ["Example", "https://example.com"],
-                  ].map(([label, url]) => <Tile key={url} label={label ?? ""} onClick={() => navigate(url ?? "")} />)}
-                </Grid>
-              )}
-              <p className="mt-2 text-[13px] text-dim">有些網站不許嵌入顯示，畫面空白時用「新分頁」打開。</p>
-            </>
+            <WebBrowserPanel
+              compact address={address} setAddress={setAddress} browserUrl={browserUrl} frameKey={frameKey}
+              historyIndex={historyIndex} historyLen={history.length} navigate={navigate}
+              goHistory={goHistory} onRefresh={() => setFrameKey((k) => k + 1)}
+            />
           ) : (
             <ScreenCanvas kind="pc" film={tvFilm} playing pcMode={pcMode} />
           )}
@@ -3943,79 +3902,19 @@ export function App() {
     },
 
     wellness: () => {
-      if (soaking) {
-        const foot = soaking.kind === "foot";
-        return {
-          title: foot ? "泡腳" : soaking.kind === "guasha" ? "刮痧" : soaking.kind === "acupuncture" ? "針灸" : "拔罐",
-          note: soakDone ? (foot ? "泡好了，出汗啦" : soaking.kind === "guasha" ? "刮好了，出痧了" : soaking.kind === "acupuncture" ? "扎好了，留針中" : "拔好了，留下圓印") : onTheWay ? "走過去…" : `${soaking.min}/${soakTotal} 分`,
-          body: (
-            <>
-              <Progress value={soaking.min / soakTotal} />
-              <p className="my-3 text-[14px]">
-                {foot
-                  ? soaking.min >= sweatAt ? "泡出汗啦，臉紅紅的" : "熱氣騰騰，慢慢泡"
-                  : soaking.kind === "guasha"
-                    ? soakDone ? "刮好了，紅紫痧痕慢慢顯出來，多喝溫水" : "刮痧板一下一下往下刮，紅紫痧痕慢慢顯出來"
-                    : soaking.kind === "acupuncture"
-                      ? soakDone ? "針都扎好了，留針休息，穴位有酸脹感" : "找準穴位，慢慢扎針，輕輕捻轉"
-                      : soakDone ? "罐取下了，每個罐印顏色不同，看看身體在說什麼" : "罐子一個個吸住，皮膚被吸起來，顏色慢慢變深"}
-              </p>
-              {soaking.kind === "cupping" && (
-                <ul className="mb-3 space-y-1.5" aria-label="罐印顏色代表的問題">
-                  {CUP_MARKS.slice(0, cupCount).map((mark, i) => (
-                    <li key={mark.name} className="flex items-center gap-2.5 rounded-[10px] bg-tile px-3 py-2 text-[14px]">
-                      <span aria-hidden="true" className="h-6 w-6 shrink-0 rounded-full border-2 border-white shadow" style={{ background: mark.color }} />
-                      <span className="font-semibold">第 {i + 1} 個罐 · {mark.name}</span>
-                      <span className="text-dim">{mark.meaning}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <Tile wide tone={soakDone ? "main" : "end"} label={soakDone ? "好了" : "結束"} onClick={endDoing} />
-              <p className="mt-2 text-[13px] text-dim">計時為加速演示</p>
-            </>
-          ),
-        };
-      }
+      const foot = soaking?.kind === "foot";
       return {
-        title: "養生套餐",
+        title: soaking ? (foot ? "泡腳" : soaking.kind === "guasha" ? "刮痧" : soaking.kind === "acupuncture" ? "針灸" : "拔罐") : "養生套餐",
+        note: soaking
+          ? (soakDone ? (foot ? "泡好了，出汗啦" : soaking.kind === "guasha" ? "刮好了，出痧了" : soaking.kind === "acupuncture" ? "扎好了，留針中" : "拔好了，留下圓印") : onTheWay ? "走過去…" : `${soaking.min}/${soakTotal} 分`)
+          : undefined,
         body: (
-          <>
-            <Section title="泡腳：水溫和藥包">
-              <Grid>
-                {(["溫熱", "熱", "很熱"] as const).map((temp) => (
-                  <Tile key={temp} label={temp} on={footTemp === temp} onClick={() => setFootTemp(temp)} />
-                ))}
-                {(["無", "艾草", "生薑"] as const).map((herb) => (
-                  <Tile key={herb} label={herb === "無" ? "不加藥包" : herb} on={herbPack === herb} onClick={() => setHerbPack(herb)} />
-                ))}
-              </Grid>
-              <div className="mt-2"><Tile wide tone="main" label="泡腳 15 分鐘" onClick={() => startWellness("foot")} /></div>
-            </Section>
-            <Section title="拔罐：部位和個數">
-              <Grid cols={4}>
-                {CUP_PARTS.map((part) => <Tile key={part.id} label={part.label} on={cupPart === part.id} onClick={() => setCupPart(part.id)} />)}
-              </Grid>
-              <div className="mt-2">
-                <Grid>
-                  {([3, 5, 7] as const).map((n) => <Tile key={n} label={`${n} 個罐`} on={cupCount === n} onClick={() => setCupCount(n)} />)}
-                </Grid>
-              </div>
-              <div className="mt-2"><Tile wide tone="main" label="開始拔罐" onClick={() => startWellness("cupping")} /></div>
-            </Section>
-            <Section title="刮痧和針灸">
-              <Grid>
-                <Tile label="刮痧" sub="出痧排毒" onClick={() => startWellness("guasha")} />
-                <Tile label="針灸" sub="穴位扎針" onClick={() => startWellness("acupuncture")} />
-              </Grid>
-              <p className="mt-2 text-[13px] leading-snug text-dim">
-                刮痧：紅紫痧痕越深，淤堵越重。針灸穴位：大椎、肺俞、心俞、膈俞、腎俞，扎針後留針休息。
-              </p>
-            </Section>
-            <Section title="養生茶">
-              <Tile wide label="先燒水，泡紅棗枸杞菊花茶" onClick={() => { makeTea("wellness-tea"); closePanel(); }} />
-            </Section>
-          </>
+          <WellnessPanel
+            soaking={soaking} soakDone={soakDone} soakTotal={soakTotal} sweatAt={sweatAt}
+            footTemp={footTemp} setFootTemp={setFootTemp} herbPack={herbPack} setHerbPack={setHerbPack}
+            cupPart={cupPart} setCupPart={setCupPart} cupCount={cupCount} setCupCount={setCupCount}
+            startWellness={startWellness} makeWellnessTea={() => { makeTea("wellness-tea"); closePanel(); }} endDoing={endDoing}
+          />
         ),
       };
     },
@@ -4092,130 +3991,47 @@ export function App() {
       note: `髒衣籃 ${dirtyCount} 件（堆疊上限 24 件${dirtyCount > 16 ? "，已堆滿溢出" : ""}）· 錢包 $${money}`,
       tall: true,
       body: (
-        <>
-          {(["shu", "tuan"] as const).map((person) => (
-            <Section key={person} title={`${NAME[person]}的衣櫃 · 現在穿：${comboLabel(wornCombo[person])}`}>
-              {(["dress", "outer", "top", "bottom", "shoes", "jewelry", "under"] as Slot[]).map((slot) => {
-                const items = itemsFor(person, ownedItems.ids).filter((x) => x.slot === slot);
-                if (!items.length) return null;
-                return (
-                  <div key={slot} className="mb-2">
-                    <p className="mb-1 text-[13px] font-semibold text-dim">{SLOT_LABEL[slot]}（可疊穿）</p>
-                    <div className="flex flex-wrap gap-1.5" role="group" aria-label={`${NAME[person]}${SLOT_LABEL[slot]}`}>
-                      {items.map((item) => (
-                        <button key={item.id} type="button"
-                          aria-label={`${NAME[person]}穿${item.name}`}
-                          aria-pressed={wornCombo[person][slot] === item.id}
-                          onClick={() => wearItem(person, item)}
-                          className={`flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm ${wornCombo[person][slot] === item.id ? "bg-sage font-semibold text-white" : "bg-tile text-ink"}`}>
-                          <span aria-hidden="true" className="inline-block h-3.5 w-3.5 rounded-full border border-black/10" style={{ background: item.color }} />
-                          {item.name}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-              <Tile label="自動換" on={!handPickedDistinct(person) && !lookActive[person]} onClick={() => { setLookActive((all) => ({ ...all, [person]: false })); setOutfit.mutate({ person, outfit: "auto" }); }} />
-            </Section>
-          ))}
-          <Section title="生活用品用量">
-            {SUPPLIES.map((supply) => {
-              const level = supplies[supply.id] ?? 0;
-              return (
-                <div key={supply.id} className="mb-2 flex items-center gap-2">
-                  <span className="w-24 shrink-0 text-sm">{supply.name}</span>
-                  <span className="h-3 flex-1 overflow-hidden rounded-full bg-tile" role="img" aria-label={`${supply.name}剩 ${level}%`}>
-                    <span className="block h-full rounded-full" style={{ width: `${level}%`, background: level <= 0 ? "#b34f38" : level <= 20 ? "#e08a4c" : "#61805a" }} />
-                  </span>
-                  <span className="w-16 shrink-0 text-sm text-dim">{level <= 0 ? "用完了" : `${level}%`}</span>
-                  <button type="button" aria-label={`${supply.use}，用${supply.name}`} onClick={() => useSupply(supply.id)}
-                    className="min-h-11 shrink-0 rounded-full bg-tile px-3 text-sm font-semibold">{supply.use}</button>
-                </div>
-              );
-            })}
-            <p className="text-sm text-dim">用量減少到用完會提醒，去超市買補充。</p>
-            <Tile wide tone="main" label="去超市買生活用品" onClick={() => goOut("market")} />
-          </Section>
-        </>
+        <WardrobePanel
+          wornCombo={wornCombo} ownedIds={ownedItems.ids} lookActive={lookActive}
+          handPickedDistinct={handPickedDistinct} wearItem={wearItem}
+          setAutoOutfit={(person) => { setLookActive((all) => ({ ...all, [person]: false })); setOutfit.mutate({ person, outfit: "auto" }); }}
+          supplies={supplies} useSupply={useSupply} goMarket={() => goOut("market")}
+        />
       ),
     }),
 
-    laundry: () => {
-      const total = laundryTotal;
-      return {
-        title: "洗衣機",
-        note: laundryFree ? undefined : `髒衣籃 ${dirtyCount} 件（堆疊上限 24 件）`,
-        body: (
-          <>
-            {hint(laundryFree && dirtyCount > 16 ? `髒衣籃 ${dirtyCount} 件（堆疊上限 24 件），堆滿溢出來了，先洗一機（${LAUNDRY_LOAD} 件）` : laundryFree && dirtyCount < LAUNDRY_LOAD ? `髒衣籃 ${dirtyCount} 件，滿 ${LAUNDRY_LOAD} 件再洗` : laundryText[laundry])}
-            {laundryRunning && <div className="mb-3"><Progress value={Math.min(1, laundryMin / total)} /></div>}
-            {laundryFree && (
-              <Grid cols={2}>
-                {/* One washer load is 8 pieces; anything past that stays in
-                    the basket for the next load instead of being capped away. */}
-                <Tile tone="main" label="衣服放進去" disabled={dirtyCount < LAUNDRY_LOAD}
-                  onClick={() => {
-                    begin({ kind: "laundry" });
-                    setLaundry("open");
-                    say(dirtyCount > LAUNDRY_LOAD ? `拿 ${LAUNDRY_LOAD} 件來洗，籃裡還剩 ${dirtyCount - LAUNDRY_LOAD} 件` : `把髒衣籃 ${dirtyCount} 件衣服拿來了`);
-                  }} />
-                <Tile label="打開衣櫃" onClick={() => { setLaundry("idle"); openPanel("wardrobe"); }} />
-              </Grid>
-            )}
-            {laundry === "open" && (
-              <Grid cols={2}>
-                <Tile tone="main" label="關門開始洗"
-                  onClick={() => {
-                    begin({ kind: "laundry" });
-                    setLaundry("washing");
-                    setLaundryMin(0);
-                    if (dirtyCount > 0) changeDirty.mutate({ delta: -Math.min(LAUNDRY_LOAD, dirtyCount) });
-                    say("關門，滾筒轉起來，泡沫冒出來");
-                  }} />
-                <Tile label="先不洗" onClick={stopLaundry} />
-              </Grid>
-            )}
-            {laundry === "done" && (
-              <Tile wide tone="main" label="晾到陽台"
-                onClick={() => { begin({ kind: "laundry" }); setLaundry("hanging"); say("把衣服晾到陽台晾衣架上"); }} />            )}
-            {laundry === "hanging" && (
-              <Tile wide tone="main" label="開始晾乾"
-                onClick={() => { begin({ kind: "laundry" }); setLaundry("drying"); setLaundryMin(0); say("衣服隨風擺動，慢慢晾乾"); }} />
-            )}
-            {laundryRunning && <p className="text-[13px] text-dim">關掉這頁也會繼續，好了會通知。計時為加速演示。</p>}
-          </>
-        ),
-      };
-    },
+    laundry: () => ({
+      title: "洗衣機",
+      note: laundryFree ? undefined : `髒衣籃 ${dirtyCount} 件（堆疊上限 24 件）`,
+      body: (
+        <LaundryPanel
+          laundry={laundry} laundryMin={laundryMin} laundryTotal={laundryTotal}
+          laundryRunning={laundryRunning} laundryFree={laundryFree} laundryText={laundryText} dirtyCount={dirtyCount}
+          onLoad={() => {
+            begin({ kind: "laundry" }); setLaundry("open");
+            say(dirtyCount > LAUNDRY_LOAD ? `拿 ${LAUNDRY_LOAD} 件來洗，籃裡還剩 ${dirtyCount - LAUNDRY_LOAD} 件` : `把髒衣籃 ${dirtyCount} 件衣服拿來了`);
+          }}
+          onOpenWardrobe={() => { setLaundry("idle"); openPanel("wardrobe"); }}
+          onStartWash={() => {
+            begin({ kind: "laundry" }); setLaundry("washing"); setLaundryMin(0);
+            if (dirtyCount > 0) changeDirty.mutate({ delta: -Math.min(LAUNDRY_LOAD, dirtyCount) });
+            say("關門，滾筒轉起來，泡沫冒出來");
+          }}
+          onStopLaundry={stopLaundry}
+          onHang={() => { begin({ kind: "laundry" }); setLaundry("hanging"); say("把衣服晾到陽台晾衣架上"); }}
+          onStartDry={() => { begin({ kind: "laundry" }); setLaundry("drying"); setLaundryMin(0); say("衣服隨風擺動，慢慢晾乾"); }}
+        />
+      ),
+    }),
+
     vacuum: () => ({
       title: "掃拖機",
       note: vacuumText,
       body: (
-        <>
-          <Section>
-            <Grid>
-              <Tile label="開始清掃" tone={vacuum.mode === "cleaning" ? "plain" : "main"} onClick={() => setVacuum.mutate({ ...vacuum, mode: "cleaning" })} />
-              <Tile label="暫停" on={vacuum.mode === "paused"} onClick={pauseVacuum} />
-              <Tile label="回充" on={vacuum.mode === "docked"} onClick={dockVacuum} />
-            </Grid>
-          </Section>
-          <Section title="選房間清掃">
-            <Grid>
-              {VACUUM_ROOMS.map((r) => (
-                <Tile key={r.id} label={ROOM_LABEL[r.room]} on={vacuum.room === r.id && vacuum.mode === "cleaning"} onClick={() => sweep(r)} />
-              ))}
-            </Grid>
-          </Section>
-          <Section title="方向遙控">
-            <Grid cols={4}>
-              <Tile icon="prev" label="" aria="掃拖機向左" onClick={() => driveVacuum(-0.9, 0)} />
-              <Tile icon="up" label="" aria="掃拖機向前" onClick={() => driveVacuum(0, -0.9)} />
-              <Tile icon="down" label="" aria="掃拖機向後" onClick={() => driveVacuum(0, 0.9)} />
-              <Tile icon="next" label="" aria="掃拖機向右" onClick={() => driveVacuum(0.9, 0)} />
-            </Grid>
-          </Section>
-        </>
+        <VacuumPanel
+          vacuum={vacuum} onClean={() => setVacuum.mutate({ ...vacuum, mode: "cleaning" })}
+          onPause={pauseVacuum} onDock={dockVacuum} onSweep={sweep} onDrive={driveVacuum}
+        />
       ),
     }),
 
@@ -4322,80 +4138,17 @@ export function App() {
     tv: () => {
       const ch = TV_CHANNELS[tvFilm] ?? TV_CHANNELS[0]!;
       const episode = tvEpisode(tvFilm, clock.dateKey);
-      const segment = Math.min(5, Math.floor(tvSeconds / 300));
-      const mmss = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
-      const together = {
-        laugh: "兩人一起笑倒，拍腿抱肚子",
-        cry: "小團遞紙巾，抱抱小鼠",
-        scared: "小團抱著小鼠，幫她遮眼睛",
-        love: "靠肩牽手，心跳砰砰",
-        star: "靠肩牽手，一起追星心動",
-        moved: "小團遞紙巾，抱抱小鼠",
-        excited: "緊張抓手，一起歡呼",
-        smile: "並排坐著，開心看",
-        calm: "靠在一起，放鬆看",
-        focus: "專心看，緊張時抓手",
-      }[ch.mood];
-      const round = "press flex h-14 w-14 items-center justify-center rounded-full bg-tile active:bg-line";
       return {
         title: ch.name,
         note: `《${ch.show}》第 ${episode.episode} 集${tvPlaying ? "" : " · 暫停"}`,
         tall: true,
         body: (
-          <>
-            <ScreenCanvas kind="tv" film={tvFilm} playing={tvPlaying} pcMode={pcMode === "deals" ? "game" : pcMode} />
-            <div className="mt-2 flex items-center gap-2">
-              <span className="w-10 text-[13px] text-dim tabular-nums">{mmss(tvSeconds)}</span>
-              <input
-                type="range" min={0} max={TV_EPISODE_SECONDS} step={5} value={tvSeconds}
-                aria-label="電視播放進度" className="tv-volume min-w-0 flex-1"
-                onChange={(e) => seekTv(Number(e.target.value))}
-              />
-              <span className="w-10 text-right text-[13px] text-dim tabular-nums">30:00</span>
-            </div>
-            <div className="mt-1 flex items-center justify-center gap-5">
-              <button type="button" aria-label="上一台" className={round} onClick={() => tuneTv(tvFilm - 1)}><Icon name="prev" /></button>
-              <button type="button" aria-label={tvPlaying ? "暫停電視" : "播放電視"}
-                className="press flex h-16 w-16 items-center justify-center rounded-full bg-sage text-white active:bg-sage-deep"
-                onClick={() => {
-                  unlockHomeAudio();
-                  if (tvPlaying) persistTv(tvFilm, tvSeconds);
-                  if (!tvPlaying && tvSeconds >= TV_EPISODE_SECONDS) seekTv(0);
-                  setTvPlaying((v) => !v);
-                }}><Icon name={tvPlaying ? "pause" : "play"} size={28} /></button>
-              <button type="button" aria-label="下一台" className={round} onClick={() => tuneTv(tvFilm + 1)}><Icon name="next" /></button>
-            </div>
-            <div className="mt-3 flex items-center gap-3">
-              <span className="shrink-0 text-[14px] font-semibold">音量</span>
-              <input
-                type="range" min={0} max={100} step={5} value={tvVolume}
-                aria-label="電視音量" className="tv-volume min-w-0 flex-1"
-                onChange={(e) => { unlockHomeAudio(); setTvVolume(Number(e.target.value)); }}
-              />
-              <span className="w-10 shrink-0 text-right text-[13px] text-dim tabular-nums">{tvVolume === 0 ? "靜音" : `${tvVolume}%`}</span>
-            </div>
-            <div className="mt-2 rounded-[18px] bg-tile px-3.5 py-2.5 text-[14px] leading-snug">
-              <p className="font-semibold">《{episode.title}》<span className="font-normal text-dim">{episode.dateLabel}更新</span></p>
-              <p className="mt-0.5 text-dim">{episode.synopsis}</p>
-              <p className="mt-1 text-sage-deep">
-                {tvSeconds >= TV_EPISODE_SECONDS ? `播完了，明天更新第 ${episode.episode + 1} 集` : `第 ${segment + 1} 幕：${episode.segments[segment]} · ${together}`}
-              </p>
-            </div>
-            <div className="mt-4"><Section title="所有頻道">
-              <div className="grid gap-1.5">
-                {TV_CHANNELS.map((c, i) => (
-                  <button key={c.name} type="button" aria-pressed={tvFilm === i} onClick={() => tuneTv(i)}
-                    aria-label={`第 ${i + 1} 台 ${c.name}，${c.show}第 ${tvEpisode(i, clock.dateKey).episode} 集`}
-                    className="flex h-12 items-center gap-3 rounded-[18px] bg-tile px-3.5 text-left text-[14px] active:bg-line aria-pressed:bg-sage-soft aria-pressed:text-sage-deep">
-                    <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full" style={{ background: c.color }} />
-                    <span className="shrink-0 font-semibold">{c.name}</span>
-                    <span className="min-w-0 flex-1 truncate text-dim">《{c.show}》第 {tvEpisode(i, clock.dateKey).episode} 集</span>
-                    {tvFilm === i && <Icon name="play" size={16} />}
-                  </button>
-                ))}
-              </div>
-            </Section></div>
-          </>
+          <TvPanel
+            tvFilm={tvFilm} tvPlaying={tvPlaying} tvSeconds={tvSeconds} tvVolume={tvVolume}
+            pcMode={pcMode} dateKey={clock.dateKey} seekTv={seekTv} tuneTv={tuneTv}
+            persistTv={persistTv} setTvPlaying={setTvPlaying} setTvVolume={setTvVolume}
+            unlockHomeAudio={unlockHomeAudio}
+          />
         ),
       };
     },
@@ -4419,51 +4172,11 @@ export function App() {
       title: "上網",
       tall: true,
       body: (
-        <>
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              navigate(address);
-            }}
-          >
-            <input
-              aria-label="地址欄或搜索欄"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder="搜索或輸入網址"
-              className="field min-w-0 flex-1"
-            />
-            <button type="submit" className="press shrink-0 rounded-full bg-sage px-5 text-[14px] font-semibold text-white">前往</button>
-          </form>
-          {browserUrl ? (
-            <>
-              <div className="my-2 flex items-center justify-between gap-2">
-                <span className="flex gap-1">
-                  {([["prev", "瀏覽器後退", historyIndex <= 0, () => goHistory(-1)], ["next", "瀏覽器前進", historyIndex >= history.length - 1, () => goHistory(1)],
-                    ["refresh", "瀏覽器刷新", false, () => setFrameKey((k) => k + 1)]] as const).map(([icon, name, off, go]) => (
-                    <button key={name} type="button" aria-label={name} disabled={off} onClick={go} className="press flex h-11 w-11 items-center justify-center rounded-full bg-tile disabled:opacity-40"><Icon name={icon} size={20} /></button>
-                  ))}
-                </span>
-                <a href={browserUrl} target="_blank" rel="noreferrer" className="flex h-11 items-center gap-1.5 rounded-full bg-tile px-4 text-[14px] font-semibold"><Icon name="external" size={18} />新分頁打開</a>
-              </div>
-              <iframe
-                key={`${browserUrl}-${frameKey}`}
-                title="接管的電腦瀏覽器"
-                src={browserUrl}
-                sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-                className="h-[46dvh] w-full rounded-[18px] bg-white"
-              />
-              <p className="mt-2 text-[13px] text-dim">有些網站不許嵌入顯示，畫面空白時用「新分頁打開」。</p>
-            </>
-          ) : (
-            <div className="mt-3 grid gap-1.5">
-              {([["維基百科", "https://zh.wikipedia.org"], ["OpenStreetMap", "https://www.openstreetmap.org"], ["Example", "https://example.com"]] as const).map(([label, url]) => (
-                <ListRow key={url} label={label} action={{ label: "打開", tone: "soft", aria: `打開${label}`, onClick: () => navigate(url) }} />
-              ))}
-            </div>
-          )}
-        </>
+        <WebBrowserPanel
+          address={address} setAddress={setAddress} browserUrl={browserUrl} frameKey={frameKey}
+          historyIndex={historyIndex} historyLen={history.length} navigate={navigate}
+          goHistory={goHistory} onRefresh={() => setFrameKey((k) => k + 1)}
+        />
       ),
     }),
 
@@ -4473,40 +4186,11 @@ export function App() {
         title: foot ? "泡腳" : soaking?.kind === "guasha" ? "刮痧" : soaking?.kind === "acupuncture" ? "針灸" : "拔罐",
         note: !soaking ? undefined : soakDone ? "好了" : onTheWay ? "走過去…" : `${soaking.min}/${soakTotal} 分`,
         body: (
-          <>
-            <Progress value={(soaking?.min ?? 0) / soakTotal} />
-            <p className="my-2 text-[14px] text-dim">
-              {!soaking ? "這次做完了"
-                : foot ? (soaking.min >= sweatAt ? "泡出汗啦，臉紅紅的" : "熱氣騰騰，慢慢泡")
-                : soaking.kind === "guasha" ? (soakDone ? "刮好了，紅紫痧痕慢慢顯出來，多喝溫水。痧痕越深，淤堵越重" : "刮痧板一下一下往下刮，紅紫痧痕慢慢顯出來")
-                : soaking.kind === "acupuncture" ? (soakDone ? "針都扎好了，留針休息，穴位有酸脹感" : "找準大椎、肺俞、心俞、膈俞、腎俞，慢慢扎針，輕輕捻轉")
-                : soakDone ? "罐取下了，每個罐印顏色不同，看看身體在說什麼" : "罐子一個個吸住，皮膚被吸起來，顏色慢慢變深"}
-            </p>
-            {foot ? (
-              <>
-                <SettingRow label="水溫"><Segments label="水溫" options={[["溫熱", "溫熱"], ["熱", "熱"], ["很熱", "很熱"]] as const} value={footTemp} onChange={setFootTemp} /></SettingRow>
-                <SettingRow label="藥包"><Segments label="藥包" options={[["無", "不加"], ["艾草", "艾草"], ["生薑", "生薑"]] as const} value={herbPack} onChange={setHerbPack} /></SettingRow>
-              </>
-            ) : (
-              <SettingRow label="部位"><Segments label="部位" options={CUP_PARTS.map((p) => [p.id, p.label] as const)} value={cupPart} onChange={setCupPart} /></SettingRow>
-            )}
-            {(!soaking || soaking.kind === "cupping") && (
-              <>
-                <SettingRow label="個數"><Segments label="罐的個數" options={[[3, "3 個"], [5, "5 個"], [7, "7 個"]] as const} value={cupCount} onChange={setCupCount} /></SettingRow>
-                {soakDone && (
-                  <ul className="mt-2 grid gap-1.5" aria-label="罐印顏色代表的問題">
-                    {CUP_MARKS.slice(0, cupCount).map((mark) => (
-                      <li key={mark.name} className="flex min-h-11 items-center gap-2.5 rounded-[18px] bg-tile px-3 text-[14px]">
-                        <span aria-hidden="true" className="h-6 w-6 shrink-0 rounded-full border-2 border-white" style={{ background: mark.color }} />
-                        <span className="font-semibold">{mark.name}</span>
-                        <span className="text-dim">{mark.meaning}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-          </>
+          <SoakPanel
+            soaking={soaking} soakDone={soakDone} soakTotal={soakTotal} sweatAt={sweatAt}
+            footTemp={footTemp} setFootTemp={setFootTemp} herbPack={herbPack} setHerbPack={setHerbPack}
+            cupPart={cupPart} setCupPart={setCupPart} cupCount={cupCount} setCupCount={setCupCount}
+          />
         ),
       };
     },
