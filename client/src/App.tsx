@@ -52,6 +52,12 @@ import { ShopPage, SuppliesPage } from "./app/pages/ShopPage";
 import { HospitalPage } from "./app/pages/HospitalPage";
 import { MapPage } from "./app/pages/MapPage";
 import { TcmPage } from "./app/pages/TcmPage";
+import { useEstate } from "./app/hooks/useEstate";
+import { useGarden } from "./app/hooks/useGarden";
+import { useRental } from "./app/hooks/useRental";
+import { useRomance } from "./app/hooks/useRomance";
+import { useVehicles } from "./app/hooks/useVehicles";
+import { useYuesao } from "./app/hooks/useYuesao";
 import { loadThemeId, saveThemeId, type HomeThemeId } from "./engine/homeThemes";
 import {
   DAY_OUTFITS, SLEEP_GRACE_MS, WEEK, autoOutfitFor, choiceEnds, isOfficeDay, localNow, msSince17, outfitSlotKey, outfitSlotKeyAt, routineFor,
@@ -76,7 +82,7 @@ import {
   DEFAULT_COMBO, DEFAULT_SUPPLIES, SLOT_LABEL, SUPPLIES,
   comboLabel, comboLook, comboOutfit, itemsFor, type Person, type Slot, type WearItem, type WornCombo,
 } from "./wardrobe";
-import { bedroomsOf, floorsOf, getSelectedListing, listingById, setSelectedListing, type Listing, type ListingType } from "./estate";
+import { bedroomsOf, floorsOf, getSelectedListing, listingById, type ListingType } from "./estate";
 import {
   BABY_MAX_MONTHS, BABY_MILESTONES, babyAgeLabel, babyAgeNow, babyStage, bellyStageLabel,
   freshPregnancy, genderLabel, personalityById, randomGender, randomPersonality, randomTestResult,
@@ -89,22 +95,16 @@ import {
   type Destination, type Souvenir, type TravelVisit,
 } from "./travel";
 import {
-  driveVerb, energyLabel, newPlate, tripEnergy, vehicleKind, vehicleModel, vehicleName,
+  energyLabel, tripEnergy, vehicleKind, vehicleModel, vehicleName,
   type Garage, type OwnedVehicle,
 } from "./vehicles";
 import {
-  CUSTOMERS, HAGGLE_LINES, SELL_LINES, cropById, eggsReady, emptyPlot,
-  freshness, plotStage, seededChickens, seededPlots, sellValue, setGardenVisual,
+  plotStage, seededChickens, seededPlots, setGardenVisual,
   type BasketItem, type Chickens, type Plot,
 } from "./garden";
-import { YUESAO_QUESTIONS, interviewIntro, yuesaoById, type YuesaoCandidate } from "./yuesao";
-import {
-  RENTAL_ROOMS, RENT_PERIOD_MS, TENANT_QUESTIONS, freshRental, rentDateText, tenantById,
-  type RentalState, type TenantCandidate,
-} from "./rental";
-import {
-  GIFTS, freshRomance, girlById, grandchildMonths, type RomanceState,
-} from "./romance";
+import { yuesaoById } from "./yuesao";
+import { freshRental, type RentalState } from "./rental";
+import { freshRomance, type RomanceState } from "./romance";
 
 /* Calendar / recipes / game-deals panels are not first screen: their
    code loads on first open, off the critical path, instead of being
@@ -552,12 +552,10 @@ export function App() {
      looking after 小鼠 and the baby, and when her wage was last paid. */
   const [yuesao, setYuesao] = useKept<{ hiredId: string; interviewId: string; hiredAt: number; lastPaidDay: string }>(
     "home-yuesao", { hiredId: "", interviewId: "", hiredAt: 0, lastPaidDay: "" });
-  const [yuesaoAsked, setYuesaoAsked] = useState<Record<string, number[]>>({});
   /* 二樓出租層: five rooms, applicants, interviews, leases, rent every
      two weeks into the wallet. Kept on this phone like the 月嫂. */
   const [rental, setRental] = useKept<RentalState>("home-rental", freshRental());
   const [romance, setRomance] = useKept<RomanceState>("home-romance", freshRomance());
-  const [tenantAsked, setTenantAsked] = useState<Record<string, number[]>>({});
   const rentalRef = useRef(rental);
   rentalRef.current = rental;
   const [babyName] = useKept<{ name: string }>("home-baby-name", { name: "小小团" });
@@ -1158,28 +1156,10 @@ export function App() {
     }
     say(`${item.name}買好了，裝袋帶回家。${item.use}`);
   };
-  /** Estate: book a viewing (walk the show home room by room), buy the
-      house through the wallet, then move in / switch residence. */
-  const tourListing = (listing: Listing) => {
-    setSelectedListing(listing.id);
-    say(`預約看房成功：${listing.development} ${listing.name}（${listing.type}，${listing.place}，${listing.layout}，${listing.area}㎡），進真實戶型參觀：客廳、廚房、餐廳、${bedroomsOf(listing)}間睡房、浴室，全部豪華裝修`);
-    const step = PLACE_ACTS.estate.findIndex((a) => a.step === "tourLiving");
-    if (step >= 0) doThere("estate", step, true);
-  };
-  const buyHouse = (listing: Listing) => {
-    setSelectedListing(listing.id);
-    if (residence.owned.includes(listing.id)) { say(`${listing.name}已經是你們的房子啦`); return; }
-    if (!spend(listing.price, `買房：${listing.name}`, "地產商", "小團小鼠")) return;
-    setResidence((r) => ({ owned: [...r.owned, listing.id], current: listing.id }));
-    const step = PLACE_ACTS.estate.findIndex((a) => a.step === "pay");
-    if (step >= 0) doThere("estate", step, true);
-    say(`簽約買房成功！${listing.development} ${listing.name}（${listing.type}，${listing.place}）是小團小鼠的房子啦，已經搬進去，錢包明細看得到這筆`);
-  };
-  const moveIn = (id: string) => {
-    setResidence((r) => ({ ...r, current: id }));
-    say(id === "home" ? "搬回小團 & 小鼠的小家啦" : `搬進${listingById(id)?.name ?? "新家"}啦，這裡就是你們的住所`);
-    goHome();
-  };
+  /** Estate: book a viewing, buy the house through the wallet, then move in. */
+  const { tourListing, buyHouse, moveIn } = useEstate({
+    residence, setResidence, spend, doThere: (p, s, k) => doThere(p, s, k), goHome: () => goHome(), say,
+  });
   /** Hospital: 小鼠's pregnancy journey — test, ultrasound (random gender
       revealed), check-ups as weeks pass and the belly grows, parenting
       class, delivery, then the baby (random personality) in the nursery. */
@@ -1460,268 +1440,24 @@ export function App() {
       }, 15000);
     }, 7500);
   };
-  /* ---- 招月嫂: interview candidates at home, hire, pay, let go ---- */
-  const yuesaoSays = (c: YuesaoCandidate, text: string) =>
-    showSpeech(c.name, text, 1.02 + (c.seed % 5) * 0.05, "#7a5a3a", "calm", 0.95);
-  const startInterview = (c: YuesaoCandidate) => {
-    unlockAudio();
-    setYuesao((y) => ({ ...y, interviewId: c.id }));
-    if (out) goHome();
-    say(interviewIntro(c));
-    window.setTimeout(() => yuesaoSays(c, pickLine(`ys-hello-${c.id}`, [
-      `小團小鼠你們好，我是${c.name}，做月嫂${c.years}年了，帶過${c.babies}個寶寶。`,
-      `你們好，我是${c.name}。${c.resume}`,
-    ])), 2500);
-  };
-  const askYuesao = (c: YuesaoCandidate, qi: number) => {
-    unlockAudio();
-    setYuesaoAsked((m) => ({ ...m, [c.id]: [...new Set([...(m[c.id] ?? []), qi])] }));
-    if (qi % 2 === 0) shuSays(YUESAO_QUESTIONS[qi]!); else tuanSays(YUESAO_QUESTIONS[qi]!);
-    window.setTimeout(() => yuesaoSays(c, c.answers[qi]!), 3200);
-  };
-  const hireYuesao = (c: YuesaoCandidate) => {
-    unlockAudio();
-    if (!spend(c.wage, `月嫂${c.name}工資（第一天）`, "家裡", "小團小鼠")) return;
-    setYuesao({ hiredId: c.id, interviewId: "", hiredAt: Date.now(), lastPaidDay: localNow().dateKey });
-    say(`${c.name}錄用啦！她來家裡照顧小鼠和寶寶：做月子餐、抱寶寶哄睡、換尿布、洗澡，工資 $${c.wage}/天從錢包扣。${c.personality}，小鼠好好坐月子`);
-    yuesaoSays(c, pickLine(`ys-hired-${c.id}`, [
-      "謝謝你們信任我，我一定把小鼠和寶寶照顧好。先給小鼠燉碗湯去。",
-      "放心交給我吧，寶寶我來抱，小鼠好好休息坐月子。",
-    ]));
-    bump({ mood: 12, energy: 6 });
-  };
-  const fireYuesao = () => {
-    const c = yuesaoById(yuesao.hiredId);
-    setYuesao((y) => ({ ...y, hiredId: "", interviewId: "" }));
-    if (c) {
-      say(`${c.name}的月嫂工作結束啦，謝謝她的照顧。可以再面試其他月嫂換人`);
-      yuesaoSays(c, "寶寶長得很好，小鼠也恢復了。我走啦，你們一家好好過日子。");
-    }
-  };
-  const endInterview = () => {
-    const c = yuesaoById(yuesao.interviewId);
-    setYuesao((y) => ({ ...y, interviewId: "" }));
-    if (c) say(`${c.name}面試結束先回去啦，想好了再錄用，或者看看其他候選人`);
-  };
-  /* The hired 月嫂's daily wage comes out of the wallet each new day,
-     and she talks while she works (lines rotate, never twice running). */
-  useEffect(() => {
-    const c = yuesaoById(yuesao.hiredId);
-    if (!c) return;
-    const today = localNow().dateKey;
-    if (yuesao.lastPaidDay && yuesao.lastPaidDay !== today) {
-      if (spend(c.wage, `月嫂${c.name}工資（今天）`, "家裡", "小團小鼠"))
-        setYuesao((y) => ({ ...y, lastPaidDay: today }));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [yuesao.hiredId]);
-  /* ---- 二樓出租: list, interview, sign, rent every two weeks ---- */
-  const tenantSays = (c: TenantCandidate, text: string) =>
-    showSpeech(c.name, text, c.build === "shu" ? 1.18 : 0.88, "#41603b", "calm", 0.98);
-  const setRoom = (idx: number, patch: Partial<RentalState["rooms"][number]>) =>
-    setRental((r) => ({ ...r, rooms: r.rooms.map((room, i) => (i === idx ? { ...room, ...patch } : room)) }));
-  const listRoom = (idx: number) => {
-    unlockAudio();
-    const room = RENTAL_ROOMS[idx]!;
-    setRental((r) => ({
-      ...r,
-      rooms: r.rooms.map((x, i) => (i === idx
-        ? { ...x, status: "listed" as const, tenantId: "", listSeed: x.listSeed + 1 } : x)),
-    }));
-    say(`二樓${room.name}發布出租啦：${room.detail}。租金 $${room.rent}/兩星期，押金 $${room.rent}。外樓梯獨立出入口，家具齊全，申請人馬上就來`);
-  };
-  const unlistRoom = (idx: number) => {
-    setRoom(idx, { status: "empty" });
-    if (rental.interviewRoom === idx) setRental((r) => ({ ...r, interviewRoom: -1, interviewId: "" }));
-    say(`二樓${RENTAL_ROOMS[idx]!.name}先不租了，空著隨時可以再發布`);
-  };
-  const startTenantInterview = (idx: number, c: TenantCandidate) => {
-    unlockAudio();
-    setRental((r) => ({ ...r, interviewRoom: idx, interviewId: c.id }));
-    if (out) goHome();
-    const room = RENTAL_ROOMS[idx]!;
-    say(`${c.name}來家裡面試二樓${room.name}啦：${c.age} 歲，${c.job}，週收入 $${c.income}，${c.personality}。${c.habits}。小團小鼠坐在客廳提問，聽完再決定簽不簽`);
-    window.setTimeout(() => tenantSays(c, `小團小鼠你們好，我是${c.name}，做${c.job}。二樓${room.name}我很喜歡，外樓梯獨立出入口太方便了。`), 2600);
-  };
-  const askTenant = (c: TenantCandidate, qi: number) => {
-    unlockAudio();
-    setTenantAsked((m) => ({ ...m, [c.id]: [...new Set([...(m[c.id] ?? []), qi])] }));
-    if (qi % 2 === 0) shuSays(TENANT_QUESTIONS[qi]!); else tuanSays(TENANT_QUESTIONS[qi]!);
-    window.setTimeout(() => tenantSays(c, c.answers[qi]!), 3200);
-  };
-  const endTenantInterview = () => {
-    const c = tenantById(rental.interviewId);
-    setRental((r) => ({ ...r, interviewRoom: -1, interviewId: "" }));
-    if (c) say(`${c.name}面試結束先回去啦，想好了再簽約，或者看看其他申請人`);
-  };
-  const signLease = (idx: number, c: TenantCandidate) => {
-    unlockAudio();
-    const room = RENTAL_ROOMS[idx]!;
-    const now = Date.now();
-    const total = room.rent * 2; // first two weeks + bond
-    const before = moneyRef.current;
-    const balance = Math.round((before + total) * 10) / 10;
-    moneyRef.current = balance;
-    setMoney(balance);
-    recordLedger(room.rent, `二樓${room.name}租金（首兩星期，租客${c.name}）`, "二樓出租層", "小團小鼠", Math.round((before + room.rent) * 10) / 10);
-    recordLedger(room.rent, `二樓${room.name}押金（租客${c.name}，退租退還）`, "二樓出租層", "小團小鼠", balance);
-    setRental((r) => ({
-      interviewRoom: -1, interviewId: "",
-      rooms: r.rooms.map((x, i) => (i === idx
-        ? { ...x, status: "occupied" as const, tenantId: c.id, signedAt: now, nextRentAt: now + RENT_PERIOD_MS } : x)),
-    }));
-    say(`簽約啦！${c.name}搬進二樓${room.name}：首兩星期租金 $${room.rent} 加押金 $${room.rent} 進錢包，餘額 ${moneyText(balance)}。下次收租 ${rentDateText(now + RENT_PERIOD_MS)}，每兩星期一次。${c.name}從外樓梯上樓，開始二樓生活啦`);
-    window.setTimeout(() => tenantSays(c, pickLine(`tenant-in-${c.id}`, [
-      "謝謝小團小鼠！房間家具齊全，我今晚就搬進來，租金每兩星期準時轉。",
-      "簽好啦！外樓梯進出好方便，我會把共用廚房浴室收拾乾淨的。",
-    ])), 2800);
-    bump({ mood: 10 });
-  };
-  const collectRent = (idx: number, auto = false): boolean => {
-    const state = rentalRef.current.rooms[idx];
-    const room = RENTAL_ROOMS[idx]!;
-    const c = tenantById(state?.tenantId);
-    if (!state || state.status !== "occupied" || !c) return false;
-    if (Date.now() < state.nextRentAt) {
-      if (!auto) say(`二樓${room.name}下次收租是 ${rentDateText(state.nextRentAt)}，每兩星期一次，還沒到哦`);
-      return false;
-    }
-    let periods = 0;
-    let next = state.nextRentAt;
-    while (next <= Date.now() && periods < 6) { next += RENT_PERIOD_MS; periods += 1; }
-    const amount = room.rent * periods;
-    const balance = Math.round((moneyRef.current + amount) * 10) / 10;
-    moneyRef.current = balance; // several rooms due in one sweep accumulate
-    setMoney(balance);
-    recordLedger(amount, `二樓${room.name}租金（租客${c.name}，${periods} 期）`, "二樓出租層", "小團小鼠", balance);
-    setRoom(idx, { nextRentAt: next });
-    say(`收租啦：二樓${room.name}租客${c.name}交了 $${amount}（${periods} 期，每兩星期一期），進錢包餘額 ${moneyText(balance)}。下次收租 ${rentDateText(next)}`);
-    window.setTimeout(() => tenantSays(c, pickLine(`tenant-rent-${c.id}`, c.lines)), 2400);
-    return true;
-  };
-  const endLease = (idx: number) => {
-    unlockAudio();
-    const room = RENTAL_ROOMS[idx]!;
-    const c = tenantById(rental.rooms[idx]?.tenantId);
-    if (!c) return;
-    const balance = Math.round((moneyRef.current - room.rent) * 10) / 10;
-    moneyRef.current = balance;
-    setMoney(balance);
-    recordLedger(-room.rent, `二樓${room.name}退租退押金（租客${c.name}）`, "二樓出租層", "小團小鼠", balance);
-    setRoom(idx, { status: "empty", tenantId: "", signedAt: 0, nextRentAt: 0 });
-    say(`${c.name}退租啦，押金 $${room.rent} 退還，錢包餘額 ${moneyText(balance)}。二樓${room.name}空出來了，收拾乾淨隨時可以再發布出租`);
-    window.setTimeout(() => tenantSays(c, "謝謝小團小鼠這段時間的照顧，二樓住得很舒服。我搬走啦，房間收拾乾淨了。"), 2400);
-  };
-  /* Rent lands by itself every two weeks: checked on open and while
-     the home is open, each payment into the wallet with a ledger line. */
-  useEffect(() => {
-    const check = () => {
-      rentalRef.current.rooms.forEach((room, idx) => {
-        if (room.status === "occupied" && Date.now() >= room.nextRentAt) collectRent(idx, true);
-      });
-    };
-    const first = window.setTimeout(check, 3500);
-    const timer = window.setInterval(check, 60_000);
-    return () => { window.clearTimeout(first); window.clearInterval(timer); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  /** Care for the baby: how they care changes with age, and each care
-      session the baby grows a month (real days grow the baby too).
-      小鼠小團 themselves never change or grow older. */
-  /* 小小团的戀愛：小鼠 參與選擇，女生按自己的意願答應或拒絕。 */
-  const romanceGirl = girlById(romance.girlId);
-  const girlSays = (g: { name: string }, text: string) =>
-    showSpeech(g.name, text, 1.45, "#b04468", "affection");
-  const meetGirl = (id: string) => {
-    const g = girlById(id); if (!g) return;
-    updateRomance((r) => ({ ...r, girlId: id, affection: 15, stage: "knowing", dates: 0 }));
-    say(`小小团認識了${g.name}（${g.age} 歲，${g.job}）：${g.personality}。慢慢相處，尊重她的意願。`);
-    window.setTimeout(() => girlSays(g, g.hello), 1200);
-  };
-  const romanceBump = (delta: number, text: string, reply?: string) => {
-    const g = romanceGirl; if (!g) return;
-    updateRomance((r) => ({ ...r, affection: Math.max(0, Math.min(100, r.affection + delta)) }));
-    say(text);
-    if (reply) window.setTimeout(() => girlSays(g, reply), 1400);
-  };
-  const romanceDate = (spot: string, label: string) => {
-    const g = romanceGirl; if (!g) return;
-    const hit = g.dateSpot === spot;
-    updateRomance((r) => ({ ...r, dates: r.dates + 1, affection: Math.min(100, r.affection + (hit ? 14 : 7)) }));
-    setPanel(null); goOut(spot as never);
-    say(`小小团和${g.name}去${label}約會${hit ? "，正是她喜歡的地方，她很開心" : "，聊得很愉快"}。`);
-    window.setTimeout(() => girlSays(g, hit ? "這裡是我最喜歡的地方，謝謝你記得。" : "今天很開心，謝謝你陪我。"), 2600);
-  };
-  const romanceGift = (giftId: string) => {
-    const g = romanceGirl; const gift = GIFTS.find((x) => x.id === giftId);
-    if (!g || !gift) return;
-    if (money < gift.cost) { say(`錢包不夠買${gift.name}（$${gift.cost}），先賺點錢吧`); return; }
-    const hit = g.likes.includes(giftId);
-    setMoney((m) => { const v = m - gift.cost; moneyRef.current = v; return v; });
-    recordLedger(-gift.cost, `小小团送${g.name}${gift.name}`, "戀愛", "小小团", moneyRef.current);
-    romanceBump(hit ? 15 : 5, `小小团送${g.name}${gift.name}${hit ? "，正中她的喜好" : "，她禮貌地收下了"}`,
-      hit ? "哇，你怎麼知道我喜歡這個！謝謝你。" : "謝謝你的心意。");
-  };
-  const romanceTalk = (style: string, line: string) => {
-    const g = romanceGirl; if (!g) return;
-    const hit = g.talkStyle === style;
-    romanceBump(hit ? 12 : 5, `小小团對${g.name}說：「${line}」`,
-      hit ? "和你聊天總是很舒服。" : "嗯嗯，我在聽。");
-  };
-  const meetParents = () => {
-    const g = romanceGirl; if (!g) return;
-    romanceBump(10, `小小团帶${g.name}回家見小鼠小团，媽媽做了一桌菜，爸爸聊得很開心。`);
-    window.setTimeout(() => girlSays(g, "叔叔阿姨好，你們家好溫暖，libie 也好可愛。"), 1500);
-    window.setTimeout(() => showSpeech("小鼠", "這孩子真懂事，小小团你要好好對人家。", 1.35, "#b04468", "affection"), 5600);
-  };
-  const confess = () => {
-    const g = romanceGirl; if (!g) return;
-    if (romance.affection >= 60) {
-      updateRomance((r) => ({ ...r, stage: "dating" }));
-      say(`小小团向${g.name}表白，她答應了！兩人正式戀愛，繼續約會互動吧。`);
-      window.setTimeout(() => girlSays(g, g.acceptLine), 1300);
-    } else {
-      updateRomance((r) => ({ ...r, stage: "none", girlId: "", affection: 0, dates: 0,
-        rejectedIds: [...r.rejectedIds, g.id] }));
-      say(`${g.name}禮貌地拒絕了小小团。小小团有點傷心，回家找爸爸媽媽。感情不能強迫，可以再認識別人。`);
-      window.setTimeout(() => girlSays(g, g.rejectLine), 1300);
-      window.setTimeout(() => showSpeech("小鼠", "沒關係，媽媽抱抱。喜歡一個人要尊重她，你做得很好。", 1.35, "#b04468", "affection"), 5600);
-      window.setTimeout(() => showSpeech("小團", "爸爸陪你散散步，下一個會更好。", 0.95, "#41603b", "calm"), 9600);
-    }
-  };
-  const propose = () => {
-    const g = romanceGirl; if (!g) return;
-    if (romance.affection >= 85 && romance.dates >= 3) {
-      updateRomance((r) => ({ ...r, stage: "married" }));
-      say(`小小团向${g.name}求婚，她答應啦！全家去公園舉行婚禮，兩人結婚成家，住在二樓，常常回家吃飯。`);
-      window.setTimeout(() => { setPanel(null); goOut("play"); }, 2400);
-      window.setTimeout(() => girlSays(g, "我願意！以後我們一起把日子過好。"), 1300);
-      window.setTimeout(() => showSpeech("小鼠", "小小团成家了，媽媽又開心又捨不得。", 1.35, "#b04468", "affection"), 5600);
-    } else {
-      updateRomance((r) => ({ ...r, affection: Math.max(0, r.affection - 5) }));
-      say(`${g.name}還沒準備好，溫柔地說再等等。小小团尊重她，繼續好好相處。`);
-      window.setTimeout(() => girlSays(g, "謝謝你，我想再相處一段時間，確定了再答應你，好嗎？"), 1300);
-    }
-  };
-  const welcomeGrandchild = () => {
-    if (romance.stage !== "married" || romance.grandchildBornAt > 0) return;
-    if (!romance.grandchildDueAt) {
-      updateRomance((r) => ({ ...r, grandchildDueAt: Date.now() }));
-      say(`好消息：${romanceGirl?.name ?? "伴侶"}懷孕啦！小小团陪她產檢，小鼠小团準備做爺爺奶奶，買好嬰兒用品。`);
-      window.setTimeout(() => girlSays(romanceGirl ?? { name: "伴侶" }, "寶寶在肚子裡動了一下，好期待見到他。"), 1500);
-      return;
-    }
-    updateRomance((r) => ({ ...r, grandchildBornAt: Date.now() }));
-    say(`小小团和${romanceGirl?.name ?? "伴侶"}的孩子出生啦，叫${romance.grandchildName}！小鼠小团做爺爺奶奶了，抱著孫輩笑得合不攏嘴。孫輩也會按 1 小時長 1 個月長大。`);
-    window.setTimeout(() => showSpeech("小鼠", "奶奶抱抱，乖乖的，和小小团小時候一模一樣。", 1.35, "#b04468", "affection"), 1500);
-    window.setTimeout(() => showSpeech("小團", "爺爺在這裡，以後爺爺陪你玩。", 0.95, "#41603b", "happy"), 5600);
-  };
-  const holdGrandchild = () => {
-    try { localStorage.setItem("home-hold-grandchild", String(Date.now() + 25_000)); } catch { /* ignore */ }
-    const gm = grandchildMonths(romance);
-    say(`爺爺奶奶抱著${romance.grandchildName}（${babyAgeLabel(gm)}），餵奶、拍嗝、講故事，幫小小团小兩口照顧孩子。`);
-    window.setTimeout(() => showSpeech("小鼠", "孫輩在懷裡睡得香香的，奶奶最幸福了。", 1.35, "#b04468", "affection"), 1400);
-  };
+  /* ---- 招月嫂, 二樓出租, 小小团戀愛: delegated to domain hooks ---- */
+  const { yuesaoAsked, yuesaoSays, startInterview, askYuesao, hireYuesao, fireYuesao, endInterview } = useYuesao({
+    yuesao, setYuesao, out: Boolean(out), goHome: () => goHome(), spend, say, bump, showSpeech, shuSays, tuanSays,
+  });
+  const {
+    tenantAsked, tenantSays, listRoom, unlistRoom, startTenantInterview, askTenant,
+    endTenantInterview, signLease, collectRent, endLease,
+  } = useRental({
+    rental, rentalRef, setRental, moneyRef, setMoney, recordLedger,
+    out: Boolean(out), goHome: () => goHome(), say, bump, showSpeech, shuSays, tuanSays,
+  });
+  const {
+    meetGirl, romanceDate, romanceGift, romanceTalk, meetParents,
+    confess, propose, welcomeGrandchild, holdGrandchild,
+  } = useRomance({
+    romance, updateRomance, money, moneyRef, setMoney, recordLedger,
+    closePanel: () => setPanel(null), goOut: (p) => goOut(p), say, showSpeech,
+  });
   const careBaby = () => {
     unlockAudio();
     if (pregnancy.stage !== "born") { say("寶寶還沒出生，先去醫院一步步來哦"); return; }
@@ -2447,44 +2183,9 @@ export function App() {
   // at Adelaide midnight even on a device set to another timezone.
   const wageClaimed = wageDay === clock.dateKey;
   /* ---- vehicles: buy at the 車行, park at the front door, drive out ---- */
-  const buyVehicle = (modelId: string) => {
-    const model = vehicleModel(modelId);
-    if (!model) return;
-    if (!spend(model.price, `買${model.name}`, "車行", "小團小鼠")) return;
-    const vehicle: OwnedVehicle = {
-      uid: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      modelId, color: carColors[modelId] ?? model.colors[0]!, plate: newPlate(),
-      energy: 100, clean: 100, boughtAt: Date.now(),
-    };
-    setGarage((g) => ({ owned: [...g.owned, vehicle], activeUid: vehicle.uid }));
-    const step = PLACE_ACTS.carshop.findIndex((a) => a.step === "pay");
-    if (step >= 0) doThere("carshop", step, true);
-    say(pickLine("buy-vehicle", [
-      `${model.name}買好啦！車牌 ${vehicle.plate}，停在家門口車位，出門地圖選${driveVerb(vehicle)}就能開`,
-      `簽約完成，${model.name}是小團小鼠的啦，車牌 ${vehicle.plate}，已經停在家門口`,
-      `${model.name}到手！以後出門不用走路啦，記得加油充電和洗車哦`,
-    ]));
-  };
-  const serviceVehicle = (kind: "energy" | "wash") => {
-    const v = activeVehicle;
-    if (!v) { say("還沒有車，先在車行挑一輛買回家"); return; }
-    const model = vehicleModel(v.modelId)!;
-    const price = kind === "wash" ? 18 : model.kind === "car" ? 38 : 22;
-    const label = kind === "wash" ? `洗車：${model.name}` : model.kind === "car" ? `加油：${model.name}` : `充電：${model.name}`;
-    if (!spend(price, label, "車行", "小團小鼠")) return;
-    setGarage((g) => ({
-      ...g,
-      owned: g.owned.map((x) => x.uid === v.uid
-        ? { ...x, ...(kind === "wash" ? { clean: 100 } : { energy: 100 }) } : x),
-    }));
-    const step = PLACE_ACTS.carshop.findIndex((a) => a.step === "service");
-    if (step >= 0) doThere("carshop", step, true);
-    say(kind === "wash"
-      ? pickLine("wash-car", ["洗得亮晶晶，泡沫沖掉像新車一樣", "洗車完成，車身閃閃發亮", "乾乾淨淨，libie 都想坐上去"])
-      : model.kind === "car"
-        ? pickLine("fuel-car", ["油加滿啦，跑長途也不怕", "加滿油，油表滿格出發", "油箱滿滿，安心開"])
-        : pickLine("charge-car", ["電充滿啦，續航滿格", "充電完成，拔下充電槍出發", "電量 100%，安安靜靜地開"]));
-  };
+  const { buyVehicle, serviceVehicle } = useVehicles({
+    activeVehicle, carColors, setGarage, spend, doThere: (p, s, k) => doThere(p, s, k), say,
+  });
   /** Leave for a place by the chosen transport. Driving shows the
       vehicle arriving and parking with both seated; the bus too. */
   /** One full drive, seen end to end: walk to the vehicle, doors open,
@@ -2649,162 +2350,13 @@ export function App() {
   };
 
   /* ---- back garden: plant, water, harvest by hand, sell, hens ---- */
-  const gardenStep = (name: string) => {
-    const step = PLACE_ACTS.garden.findIndex((a) => a.step === name);
-    if (step >= 0) doThere("garden", step, true);
-  };
-  const sowPlot = (index: number) => {
-    const crop = cropById(seedPick);
-    if (!crop) return;
-    if (!spend(crop.seedPrice, `${crop.name}種子`, "後花園", "小團小鼠")) return;
-    setGardenState((g) => ({
-      plots: g.plots.map((p, i) => i === index
-        ? { crop: crop.id, plantedAt: Date.now(), wateredAt: Date.now(), fertilized: false } : p),
-    }));
-    gardenStep("plant");
-    say(pickLine("sow", [
-      `菜畦${index + 1}鬆土播種${crop.name}，澆一點水，慢慢發芽`,
-      `${crop.name}種子播下去啦，${crop.blurb}，等它長大`,
-      `蹲下把${crop.name}種好，土蓋輕輕的，澆水完成`,
-    ]));
-  };
-  const sowAllEmpty = () => {
-    const empty = gardenState.plots.map((p, i) => (p.crop ? -1 : i)).filter((i) => i >= 0);
-    if (!empty.length) return;
-    const seeds = seededPlots();
-    const cost = empty.reduce((sum, i) => sum + (cropById(seeds[i]?.crop ?? "")?.seedPrice ?? 0), 0);
-    if (!spend(cost, "六畦種子", "後花園", "小團小鼠")) return;
-    setGardenState((g) => ({ plots: g.plots.map((p, i) => (p.crop ? p : seeds[i]!)) }));
-    gardenStep("plant");
-    say("六畦都播種啦：番茄、青菜、胡蘿蔔、草莓、向日葵、薰衣草，菜苗立刻冒出來");
-  };
-  const tendPlot = (index: number, kind: "water" | "fertilize") => {
-    if (kind === "fertilize" && !spend(9, "有機肥料", "後花園", "小團小鼠")) return;
-    setGardenState((g) => ({
-      plots: g.plots.map((p, i) => i === index
-        ? { ...p, ...(kind === "water" ? { wateredAt: Date.now() } : { fertilized: true }) } : p),
-    }));
-    gardenStep("water");
-    const crop = cropById(gardenState.plots[index]?.crop ?? "");
-    say(kind === "water"
-      ? pickLine("water-plot", [
-        `提著澆水壺給${crop?.name ?? "菜"}澆水，土濕潤潤的`,
-        `一畦一畦澆水，${crop?.name ?? "菜"}喝飽啦，長得快`,
-        `澆水完成，水珠在葉子上亮晶晶`,
-      ])
-      : pickLine("fertilize-plot", [
-        `撒一點有機肥，${crop?.name ?? "菜"}會長得更壯`,
-        `施肥完成，過幾天就開花結果啦`,
-        `肥料拌進土裡，營養跟上`,
-      ]));
-  };
-  const harvestPlot = (index: number) => {
-    const plot = gardenState.plots[index];
-    const crop = plot?.crop ? cropById(plot.crop) : undefined;
-    if (!plot || !crop || plotStage(plot) < 5) { say("還沒成熟呢，再等等，澆水施肥能快一點"); return; }
-    setGardenState((g) => ({ plots: g.plots.map((p, i) => i === index ? emptyPlot() : p) }));
-    setBasket((b) => ({
-      items: [{ id: `${Date.now()}`, crop: crop.id, name: crop.name, kind: crop.kind, at: Date.now() }, ...b.items].slice(0, 40),
-    }));
-    gardenStep("harvest");
-    bump({ mood: 12 });
-    say(pickLine("harvest", [
-      `親手摘下${crop.name}放進籃子，${crop.blurb}，菜畦空出來可以再種`,
-      `收穫${crop.name}啦！自己種的摘下來最有成就感，提回廚房`,
-      `蹲下摘${crop.name}，一顆顆放好進籃子，新鮮水靈`,
-    ]));
-  };
-  const useBasketItem = (item: BasketItem) => {
-    setBasket((b) => ({ items: b.items.filter((x) => x.id !== item.id) }));
-    if (item.kind === "fruit") {
-      bump({ hunger: 14, mood: 10 });
-      say(pickLine("eat-fruit", [
-        `${item.name}洗一洗直接吃，甜到心裡，自己種的就是不一樣`,
-        `摘下來的新鮮${item.name}，兩個人分著吃，汁水好多`,
-        `${item.name}入口清甜，libie 在旁邊聞了聞`,
-      ]));
-    } else if (item.kind === "flower") {
-      bump({ mood: 14 });
-      say(pickLine("vase-flower", [
-        `${item.name}剪下來插花瓶，放在餐桌上，家裡香香的`,
-        `${item.name}插瓶啦，小鼠看了好開心`,
-        `花瓶換上自家種的${item.name}，客廳都亮起來了`,
-      ]));
-    } else {
-      setFridgeStock((st) => ({ ...st, ingredient: st.ingredient + 2, fruit: st.fruit + (item.kind === "egg" ? 0 : 1) }));
-      bump({ mood: 8 });
-      say(item.kind === "egg"
-        ? pickLine("cook-egg", ["自家雞蛋放進冰箱，明天煎荷包蛋", "雞蛋收好啦，做蛋糕或者炒飯都香"])
-        : pickLine("cook-veg", [
-          `${item.name}提回廚房放冰箱，今晚就炒來吃`,
-          `自家種的${item.name}進廚房啦，做菜肯定香`,
-          `${item.name}洗乾淨備好，晚餐加一道自家菜`,
-        ]));
-    }
-  };
-  const sellBasketItem = (item: BasketItem) => {
-    const customer = CUSTOMERS[Math.floor(Math.random() * CUSTOMERS.length)]!;
-    const value = sellValue(item);
-    const haggled = Math.random() < 0.55;
-    const finalPrice = haggled ? Math.max(3, Math.round(value * 0.92)) : value;
-    gardenStep("sell");
-    showSpeech(customer.name, pickLine("customer-hello", customer.lines), 1.05, "#7a6a4a", "happy", 0.98);
-    window.setTimeout(() => {
-      if (haggled) showSpeech(customer.name, pickLine("haggle", HAGGLE_LINES), 1.05, "#7a6a4a", "happy", 0.98);
-    }, 2600);
-    window.setTimeout(() => {
-      setBasket((b) => ({ items: b.items.filter((x) => x.id !== item.id) }));
-      const balance = earn(finalPrice, `賣${item.name}`, "後花園小攤", "小團小鼠");
-      showSpeech("小鼠", pickLine("sell-done", SELL_LINES), 1.25, "#c9859b", "happy", 1.0);
-      say(`${customer.name}買了${item.name}（新鮮度 ${freshness(item)}%），${haggled ? "討價還價後" : ""}賣了 $${finalPrice}，錢進錢包，餘額 ${moneyText(balance)}，流水看得到`);
-      bump({ mood: 10 });
-    }, haggled ? 5200 : 2800);
-  };
-  const buyChicken = (kind: "chick" | "hen") => {
-    const price = kind === "chick" ? 45 : 85;
-    if (!spend(price, kind === "chick" ? "買小雞" : "買母雞", "後花園雞舍", "小團小鼠")) return;
-    setChickens((c) => ({ ...c, count: Math.min(6, c.count + 1), fedAt: Date.now(), eggAt: c.eggAt || Date.now() }));
-    gardenStep("chickens");
-    unlockAudio();
-    playCluck();
-    say(kind === "chick"
-      ? pickLine("buy-chick", ["小雞買回來啦，毛茸茸跟著母雞跑，libie 好奇地看著不嚇它", "小雞入住雞舍，啾啾叫，餵食餵水照顧好"])
-      : pickLine("buy-hen", ["母雞買回來啦，在園子走動啄食咯咯叫，明天去雞窩撿蛋", "母雞安家雞舍，餵飽了就下蛋，雞蛋做菜賣錢都可以"]));
-  };
-  const feedChickens = () => {
-    if (chickens.count === 0) { say("還沒有雞，先買小雞或母雞回來養"); return; }
-    if (!spend(12, "雞飼料", "後花園雞舍", "小團小鼠")) return;
-    setChickens((c) => ({ ...c, fedAt: Date.now() }));
-    gardenStep("chickens");
-    unlockAudio();
-    playCluck();
-    say(pickLine("feed-chickens", [
-      "撒飼料餵雞，母雞圍過來啄食咯咯叫，再添滿水碗",
-      "餵食餵水完成，雞吃得香，下蛋也勤快",
-      "雞飼料倒進食槽，libie 在旁邊看，不嚇雞",
-    ]));
-  };
-  const collectEggs = () => {
-    const ready = eggsReady(chickens);
-    if (ready <= 0) { say(chickens.count === 0 ? "還沒有雞，先買母雞回來養" : "雞窩還沒有蛋，餵飽母雞等等再來撿"); return; }
-    setChickens((c) => ({ ...c, eggs: 0, eggAt: Date.now() }));
-    setBasket((b) => ({
-      items: [
-        ...Array.from({ length: ready }, (_, i) => ({
-          id: `${Date.now()}-egg-${i}`, crop: "egg", name: "雞蛋", kind: "egg" as const, at: Date.now(),
-        })),
-        ...b.items,
-      ].slice(0, 40),
-    }));
-    gardenStep("chickens");
-    unlockAudio();
-    playCluck();
-    say(pickLine("collect-eggs", [
-      `去雞窩撿了 ${ready} 個雞蛋，輕輕放進籃子，做菜吃或賣錢都可以`,
-      `撿蛋啦，${ready} 個還溫溫的，母雞咯咯叫像在邀功`,
-      `雞窩裡 ${ready} 個雞蛋收好啦，自家雞下的最香`,
-    ]));
-  };
+  const {
+    sowPlot, sowAllEmpty, tendPlot, harvestPlot, useBasketItem, sellBasketItem,
+    buyChicken, feedChickens, collectEggs,
+  } = useGarden({
+    seedPick, gardenState, setGardenState, setBasket, chickens, setChickens,
+    setFridgeStock, spend, earn, doThere: (p, s, k) => doThere(p, s, k), bump, say, showSpeech,
+  });
   const claimWage = () => {
     if (!isWorkday) return say("週末休息，不用上班，沒有工資");
     if (wageClaimed) return say("今日工資已經到帳啦");
