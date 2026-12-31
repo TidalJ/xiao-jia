@@ -38,6 +38,7 @@ import { FridgeNotes } from "./app/FridgeNotes";
 import { CozyMiniGame } from "./app/CozyMiniGame";
 import { HomeThemePicker } from "./app/HomeThemePicker";
 import { MilestonesSection } from "./app/MilestonesSection";
+import { DecorateBar } from "./app/DecorateBar";
 import { CHECKIN } from "./app/checkinSpots";
 import { WalletPage } from "./app/pages/WalletPage";
 import { EstatePage } from "./app/pages/EstatePage";
@@ -820,6 +821,8 @@ export function App() {
   const [homeTheme, setHomeTheme] = useState<HomeThemeId>(loadThemeId);
   const pickHomeTheme = (id: HomeThemeId) => { setHomeTheme(id); saveThemeId(id); };
   const [pureView, setPureView] = useState(false);
+  const [decorating, setDecorating] = useState(false);
+  const [decorLabel, setDecorLabel] = useState<string | null>(null);
   const out = doing?.kind === "outing" && !(doing.place === "market" && doing.step === MARKET_HOME);
   useAmbientSync(doing?.kind === "outing" ? doing.place : null, night, false, weather.rain);
   /* Every act is done once and is over then (once.ts). */
@@ -2566,6 +2569,17 @@ export function App() {
       }));
       setArrival("vehicle");
       store("home-arrival", "vehicle");
+      const drove = viewRef.current?.startStreetDrive?.({
+        shape: model.shape,
+        color: v.color,
+        dest: place,
+        onArrive: () => goOut(place, dest),
+      });
+      if (drove) {
+        playDrive(model.kind);
+        say(`開著${model.name}沿著小鎮大道前往${placeName}！`);
+        return;
+      }
       driveTrip(model.shape, v.color, model.kind, carSpotHere(), parkingOf(place),
         () => goOut(place, dest), placeName);
       return;
@@ -4539,6 +4553,7 @@ export function App() {
               ))}
               <Tile label={`回${NAME[controlWho]}`} tone="main" onClick={() => { closePanel(); requestFollow(); }} />
               <Tile label="沉浸純享" onClick={() => { closePanel(); setPureView(true); }} />
+              {!out && <Tile label="自由裝修" on={decorating} onClick={() => { closePanel(); setDecorating((d) => !d); }} />}
             </Grid>
           </Section>
           <HomeThemePicker value={homeTheme} onChange={pickHomeTheme} />
@@ -5611,6 +5626,8 @@ export function App() {
           rain={weather.rain}
           theme={homeTheme}
           residence={residence.current}
+          decorating={decorating && !out}
+          onDecorSelect={setDecorLabel}
           vacuum={vacuum}
           onVacuumClick={() => tapped({ kind: "vacuum" })}
           onSaleClick={(item) => piece("sale-", item, `待售：${item}`)}
@@ -5742,6 +5759,14 @@ export function App() {
             </button>
           ))}
         </div>
+      )}
+      {decorating && !out && (
+        <DecorateBar
+          selectedLabel={decorLabel}
+          onRotate={() => viewRef.current?.decorateRotate?.()}
+          onReset={() => { viewRef.current?.decorateReset?.(); say("已還原所有家具默認擺放"); }}
+          onDone={() => { setDecorating(false); setDecorLabel(null); }}
+        />
       )}
       {notice && !phoneReaction && (
         <NoticeLine
