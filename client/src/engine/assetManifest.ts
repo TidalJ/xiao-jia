@@ -6,6 +6,8 @@
 /* ------------------------------------------------------------------ */
 
 import type { AmbientKind } from "./ambient";
+import coffeeTableGlb from "../models/coffee-table.glb.txt";
+import floorLampGlb from "../models/floor-lamp.glb.txt";
 
 export interface FurnitureAsset {
   /** URL or imported asset path to a Meshopt/WebP compressed PBR .glb. */
@@ -23,7 +25,11 @@ export interface FurnitureAsset {
  * Keys match item `id` in `furnishTable.ts` (e.g. "sofa", "bed", "round-sofa",
  * "coffee-table", "fridge", "floor-lamp", "plant-master-2", "cat-tree").
  */
-export const FURNITURE_MODELS: Partial<Record<string, FurnitureAsset>> = {};
+export const FURNITURE_MODELS: Partial<Record<string, FurnitureAsset>> = {
+  "coffee-table": { url: coffeeTableGlb, scale: 1.0 },
+  "floor-lamp": { url: floorLampGlb, scale: 1.0 },
+  "reading-lamp": { url: floorLampGlb, scale: 1.0 },
+};
 
 /**
  * Streaming Google Flow Music BGM tracks by atmosphere mood.

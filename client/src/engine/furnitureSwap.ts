@@ -16,15 +16,14 @@ function fitModelToItem(model: THREE.Group, item: HomeItem, spec: FurnitureAsset
   wrapper.rotation.y = THREE.MathUtils.degToRad(spec.yawDeg ?? 0);
 
   const srcBox = new THREE.Box3().setFromObject(model);
-  const srcSize = new THREE.Vector3();
-  const srcCenter = new THREE.Vector3();
-  srcBox.getSize(srcSize);
-  srcBox.getCenter(srcCenter);
+  const srcSize = srcBox.getSize(new THREE.Vector3());
+  const srcCenter = srcBox.getCenter(new THREE.Vector3());
 
-  const dstSize = new THREE.Vector3();
-  const dstCenter = new THREE.Vector3();
-  item.bounds.getSize(dstSize);
-  item.bounds.getCenter(dstCenter);
+  const dstSize = item.bounds.getSize(new THREE.Vector3());
+  const dstWorldCenter = item.bounds.getCenter(new THREE.Vector3());
+  item.piece.updateMatrixWorld(true);
+  const localCenter = item.piece.worldToLocal(dstWorldCenter.clone());
+  const localMin = item.piece.worldToLocal(new THREE.Vector3(dstWorldCenter.x, item.bounds.min.y, dstWorldCenter.z));
 
   const ratioX = srcSize.x > 1e-4 && dstSize.x > 1e-4 ? dstSize.x / srcSize.x : 1;
   const ratioY = srcSize.y > 1e-4 && dstSize.y > 1e-4 ? dstSize.y / srcSize.y : 1;
@@ -33,9 +32,9 @@ function fitModelToItem(model: THREE.Group, item: HomeItem, spec: FurnitureAsset
 
   model.scale.setScalar(s);
   model.position.set(
-    dstCenter.x - srcCenter.x * s,
-    item.bounds.min.y - srcBox.min.y * s,
-    dstCenter.z - srcCenter.z * s,
+    localCenter.x - srcCenter.x * s,
+    localMin.y - srcBox.min.y * s,
+    localCenter.z - srcCenter.z * s,
   );
   model.traverse((obj) => { obj.raycast = () => undefined; });
   wrapper.add(model);
@@ -56,7 +55,9 @@ export function applyFurnitureManifest(home: HomeBuild, maxAnisotropy = 4): void
           const m = o as THREE.Mesh;
           if (m.isMesh) m.visible = false;
         });
-        item.piece.add(fitModelToItem(model, item, spec));
+        const mounted = fitModelToItem(model, item, spec);
+        item.piece.add(mounted);
+        item.piece.updateMatrixWorld(true);
       })
       .catch((err: unknown) => console.warn("furnitureSwap", id, err));
   }

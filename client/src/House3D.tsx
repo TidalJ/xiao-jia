@@ -19,6 +19,7 @@ import { applyPbrFurnitureUpgrade } from "./engine/pbrFurniture";
 import { applyResidenceInterior } from "./engine/residenceInterior";
 import { SelectRing } from "./engine/selectRing";
 import { StreetDriver, type DriveSpec } from "./engine/streetDrive";
+import { applyStudioAssets } from "./engine/studioTextures";
 import { ThoughtBadge } from "./engine/thoughtBubble";
 import { playFoleyCelebrate, playFoleyDoor, playFoleyTap } from "./sound";
 import { furnishSteps, type HomeBuild, type HomeItem } from "./furnish";
@@ -967,7 +968,8 @@ function openHomeView(
     }
     if (t.kind === "person") {
       (actors as Actors & { greet?(who: Who): void }).greet?.(t.who);
-      actors[t.who].char.clips?.playOneShot("warmWave");
+      const gestures = ["warmWave", "heartHug", "happySpin", "cheer"] as const;
+      actors[t.who].char.clips?.playOneShot(gestures[Math.floor(performance.now() / 400) % gestures.length]!);
       const pos = actors[t.who].pos;
       selectRing.show(pos.x, pos.z, 0.52, t.who === "shu" ? "#f497b6" : "#8fc8ff");
       burst.emit(actors[t.who].char.headTop(new THREE.Vector3()), "heart", 5);
@@ -1335,6 +1337,7 @@ function openHomeView(
       state = createHomeState(home!);
       freezeStill(home!.group);
       applyPbrFurnitureUpgrade(home!);
+      applyStudioAssets(home!, stage.renderer.capabilities.getMaxAnisotropy());
       decor.attach(home!);
       applyResidenceInterior(props().residence ?? "home", shell.group, home!.group);
       applyFurnitureManifest(home!, stage.renderer.capabilities.getMaxAnisotropy());

@@ -60,6 +60,9 @@ export class CharacterClipLayer {
   private active: THREE.AnimationAction | null = null;
   private activeName: string | null = null;
   private oneShotLeft = 0;
+  private wasBusy = false;
+  private wasPose = "stand";
+  private idleSince = 0;
 
   constructor(private readonly rig: Rig) {
     this.mixer = new THREE.AnimationMixer(rig.bones.hips);
@@ -105,6 +108,21 @@ export class CharacterClipLayer {
 
   /** Steps active mocap clip (if any) and layers natural breathing & weight shift. */
   apply(dt: number, t: number, speed: number, pose: string, busy: boolean): void {
+    if (dt > 0.001 && !this.active) {
+      if (this.wasBusy && !busy && pose === "stand") {
+        this.playOneShot(this.wasPose === "sleep" || this.wasPose === "sit" ? "stretch" : "cheer");
+      } else if (!busy && speed < 0.05 && pose === "stand") {
+        this.idleSince += dt;
+        if (this.idleSince > 14) {
+          this.idleSince = 0;
+          this.playOneShot(Math.floor(t) % 2 === 0 ? "stretch" : "warmWave");
+        }
+      } else {
+        this.idleSince = 0;
+      }
+      this.wasBusy = busy;
+      this.wasPose = pose;
+    }
     if (this.active) {
       this.mixer.update(dt);
       if (this.oneShotLeft > 0) {

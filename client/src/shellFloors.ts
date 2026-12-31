@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { HOME_ROOMS } from "./plan";
 import type { Rect, RoomId } from "./plan";
 import { SKY } from "./stage";
+import { getStudioTexture } from "./engine/studioTextures";
 
 /* ------------------------------------------------------------------ */
 /* All floors are one mesh with one material, nothing lies on another. */
@@ -32,6 +33,7 @@ const LINE_W = 0.07;
 
 const PATTERN = `
 varying vec2 vFloor; varying float vKind; varying float vSize;
+uniform sampler2D uOakMap;
 float h1(float n) { return fract(sin(n * 91.7 + 13.1) * 4375.85); }
 float h2(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 4375.85); }
 float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -50,8 +52,12 @@ vec3 floorColour(vec3 base, out float rough) {
     vec2 b = boards(vFloor, px, vSize, 3.1, 0.005);
     float fine = 1.0 - smoothstep(0.012, 0.05, px.x);
     float grain = (n2(vFloor * vec2(26.0, 1.3) + b.x * 57.0) - 0.5) * 0.075 * fine + (n2(vFloor * vec2(7.0, 0.6) + b.x * 31.0) - 0.5) * 0.05;
-    rough = 0.58;
-    return base * (0.965 + b.x * 0.06 + grain) * mix(vec3(1.0), vec3(1.0, 0.985, 0.955), b.x) * (1.0 - b.y * vec3(0.24, 0.32, 0.42));
+    vec3 oakTex = texture2D(uOakMap, vFloor * 0.34).rgb;
+    float hasTex = step(0.01, oakTex.r + oakTex.g + oakTex.b);
+    vec3 proc = base * (0.965 + b.x * 0.06 + grain) * mix(vec3(1.0), vec3(1.0, 0.985, 0.955), b.x) * (1.0 - b.y * vec3(0.24, 0.32, 0.42));
+    vec3 parquet = mix(proc, oakTex * mix(vec3(1.02), base * 1.16, 0.35), 0.78 * hasTex);
+    rough = 0.50;
+    return parquet;
   }
   if (vKind < 1.5) {
     float s = vSize; vec2 q = vFloor; vec2 f = min(fract(q), 1.0 - fract(q)) * s;
@@ -122,6 +128,7 @@ export function buildFloors(): THREE.Mesh {
   g.setAttribute("aKind", new THREE.Float32BufferAttribute(kind, 1));
   g.setAttribute("aFloor", new THREE.Float32BufferAttribute(uv, 3));
   g.setIndex(idx);
+  const oakTex = getStudioTexture("oak", [2, 2], false, 4).map;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   m.name = "floor";
   m.onBeforeCompile = (s) => {
@@ -134,6 +141,7 @@ export function buildFloors(): THREE.Mesh {
       .replace("#include <emissivemap_fragment>",
         "totalEmissiveRadiance += diffuseColor.rgb * vec3(0.04, 0.03, 0.015) * uNight * (1.0 - step(1.5, vKind) * step(vKind, 2.5));");
     s.uniforms.uNight = SKY.night;
+    s.uniforms.uOakMap = { value: oakTex };
   };
   const mesh = new THREE.Mesh(g, m);
   mesh.name = "floor";
