@@ -1340,10 +1340,6 @@ function openHomeView(
       applyStudioAssets(home!, stage.renderer.capabilities.getMaxAnisotropy());
       decor.attach(home!);
       applyResidenceInterior(props().residence ?? "home", shell.group, home!.group);
-      applyFurnitureManifest(home!, stage.renderer.capabilities.getMaxAnisotropy(), (mounted) => {
-        lamps?.night.light(mounted);
-        if (still()) redraw();
-      });
       homeClearing = new Clearing([
         ...homeBlocks(home!), ...shell.tall.map((q): Block => ({ id: q.id, room: null, x: q.x, z: q.z, ry: 0, hx: q.r, hz: q.r, top: q.h })),
       ]);
@@ -1356,6 +1352,12 @@ function openHomeView(
       }
       stays(shell.group);
       melts(home!.group);
+      applyFurnitureManifest(home!, stage.renderer.capabilities.getMaxAnisotropy(), (mounted) => {
+        lamps?.night.light(mounted);
+        melts(mounted);
+        mounted.traverse((o) => { if (o instanceof THREE.Mesh) for (const m of [o.material].flat()) atHome.add(m as THREE.Material); });
+        if (still()) redraw();
+      });
       for (const c of [actors!.tuan.char, actors!.shu.char, actors!.cat.char]) stays(c.root);
       indoors.add(home!.group);
       shell.hangAll(home!.onWall);

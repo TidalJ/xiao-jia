@@ -20,10 +20,8 @@ function fitModelToItem(model: THREE.Group, item: HomeItem, spec: FurnitureAsset
   const srcCenter = srcBox.getCenter(new THREE.Vector3());
 
   const dstSize = item.bounds.getSize(new THREE.Vector3());
-  const dstWorldCenter = item.bounds.getCenter(new THREE.Vector3());
-  item.piece.updateMatrixWorld(true);
-  const localCenter = item.piece.worldToLocal(dstWorldCenter.clone());
-  const localMin = item.piece.worldToLocal(new THREE.Vector3(dstWorldCenter.x, item.bounds.min.y, dstWorldCenter.z));
+  const localCenter = item.bounds.getCenter(new THREE.Vector3());
+  const localMinY = item.bounds.min.y;
 
   const ratioX = srcSize.x > 1e-4 && dstSize.x > 1e-4 ? dstSize.x / srcSize.x : 1;
   const ratioY = srcSize.y > 1e-4 && dstSize.y > 1e-4 ? dstSize.y / srcSize.y : 1;
@@ -33,7 +31,7 @@ function fitModelToItem(model: THREE.Group, item: HomeItem, spec: FurnitureAsset
   model.scale.setScalar(s);
   model.position.set(
     localCenter.x - srcCenter.x * s,
-    localMin.y - srcBox.min.y * s,
+    localMinY - srcBox.min.y * s,
     localCenter.z - srcCenter.z * s,
   );
   model.traverse((obj) => { obj.raycast = () => undefined; });

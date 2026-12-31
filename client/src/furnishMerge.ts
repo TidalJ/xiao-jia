@@ -332,6 +332,8 @@ export interface RoomPiece {
   cast: boolean;
   /** Hangs on something that moves as a whole (a wall that sinks): its still parts follow this object. */
   carrier?: THREE.Object3D;
+  /** Keep meshes unmerged so a runtime PBR GLB can cleanly hide and replace them. */
+  skipMerge?: boolean;
 }
 
 /** Merges the pieces (already placed in the room's body, or on their wall) into as few meshes as possible. */
@@ -342,7 +344,8 @@ export function mergeRoom(gate: RoomGate, top: THREE.Object3D, list: RoomPiece[]
   const bones: THREE.Object3D[] = [];
   const baked = bakedMaterial();
   const box = new THREE.Box3();
-  for (const { piece, known, make, loose, still, cast, carrier } of list) {
+  for (const { piece, known, make, loose, still, cast, carrier, skipMerge } of list) {
+    if (skipMerge) { box.expandByObject(piece); continue; }
     const none: Probe = { moves: new Set(), own: new Set(), tint: new Set() };
     const found = still ? none : known && known[0] === fingerprint(piece)
       ? { moves: new Set(known[1]), own: new Set(known[2]), tint: new Set(known[3]) } : probe(make());

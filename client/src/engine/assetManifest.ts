@@ -11,6 +11,10 @@ import floorLampGlb from "../models/floor-lamp.glb.txt";
 import sideTableGlb from "../models/side-table.glb.txt";
 import tableLampGlb from "../models/table-lamp.glb.txt";
 import poufGlb from "../models/pouf-cushion.glb.txt";
+import armchairGlb from "../models/armchair-boucle.glb.txt";
+import monsteraGlb from "../models/monstera-planter.glb.txt";
+import bookshelfGlb from "../models/bookshelf-oak.glb.txt";
+import catNestGlb from "../models/cat-nest.glb.txt";
 
 export interface FurnitureAsset {
   /** URL or imported asset path to a Meshopt/WebP compressed PBR .glb. */
@@ -33,8 +37,19 @@ export const FURNITURE_MODELS: Partial<Record<string, FurnitureAsset>> = {
   "floor-lamp": { url: floorLampGlb, scale: 1.0 },
   "reading-lamp": { url: floorLampGlb, scale: 1.0 },
   "side-table": { url: sideTableGlb, scale: 1.0 },
+  "reading-table": { url: sideTableGlb, scale: 1.0 },
+  "round-sofa-table": { url: sideTableGlb, scale: 1.0 },
+  "leisure-side-table": { url: sideTableGlb, scale: 1.0 },
   "side-table-lamp": { url: tableLampGlb, scale: 1.0 },
+  "sideboard-lamp": { url: tableLampGlb, scale: 1.0 },
+  "buffet-lamp": { url: tableLampGlb, scale: 1.0 },
   "pouf-living": { url: poufGlb, scale: 1.0 },
+  armchair: { url: armchairGlb, scale: 1.0 },
+  "plant-reading": { url: monsteraGlb, scale: 1.0 },
+  "plant-living": { url: monsteraGlb, scale: 1.0 },
+  "plant-kitchen": { url: monsteraGlb, scale: 1.0 },
+  bookshelf: { url: bookshelfGlb, scale: 1.0 },
+  "cat-nest": { url: catNestGlb, scale: 1.0 },
 };
 
 /**
