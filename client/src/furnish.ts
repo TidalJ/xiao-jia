@@ -10,6 +10,7 @@ import { ACTS, BESIDE, HANDS, MORE, type HandDef, type MoreDef } from "./furnish
 import type { PersonAction } from "./parts/characters/types";
 import type { CatPlace, HomePlace, Who, WorldSpot } from "./sceneTypes";
 import { FURNITURE_MODELS } from "./engine/assetManifest";
+import { DECOR_IDS } from "./engine/decorateMode";
 
 /* ------------------------------------------------------------------ */
 /* Furnishes the home: places every piece of furnishTable.ts, works    */
@@ -313,7 +314,7 @@ export function* furnishSteps(): Generator<number, HomeBuild> {
     }
     if (p.sit) for (const a of info.anchors) a.pose = (p.sit[a.name] ?? a.pose) as Anchor["pose"];
     const home: RoomPiece = {
-      piece, known: MOVES[p.id], make: () => atRest(p.make()), loose: Boolean(p.loose || FURNITURE_MODELS[p.id]), still: p.still ?? false,
+      piece, known: MOVES[p.id], make: () => atRest(p.make()), loose: Boolean(p.loose || FURNITURE_MODELS[p.id] || DECOR_IDS.has(p.id)), still: p.still ?? false,
       cast: !p.wall && info.height > 0.13 && !(y > 0.3 && info.height < 0.5),
     };
     if (p.wall) hang(p.room, p.wall).add(piece), wing(p.room).push({ ...home, carrier: piece.parent! });

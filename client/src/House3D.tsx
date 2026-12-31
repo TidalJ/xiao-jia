@@ -11,13 +11,16 @@ import {
   fitBox, FOLLOW_DIST, FOLLOW_FOV, FOLLOW_PITCH_DEG, HouseCameraController, type CameraFocus, type CameraFraming, type CameraReadout, type FollowAnchor,
 } from "./camera";
 import { BurstFx } from "./engine/burst";
+import { DecorateManager } from "./engine/decorateMode";
 import { disposeTree } from "./engine/dispose";
 import { applyFurnitureManifest } from "./engine/furnitureSwap";
 import { TapJuice } from "./engine/juice";
 import { applyPbrFurnitureUpgrade } from "./engine/pbrFurniture";
+import { applyResidenceInterior } from "./engine/residenceInterior";
 import { SelectRing } from "./engine/selectRing";
+import { StreetDriver, type DriveSpec } from "./engine/streetDrive";
 import { ThoughtBadge } from "./engine/thoughtBubble";
-import { playFoleyDoor, playFoleyTap } from "./sound";
+import { playFoleyCelebrate, playFoleyDoor, playFoleyTap } from "./sound";
 import { furnishSteps, type HomeBuild, type HomeItem } from "./furnish";
 import { attachGestures } from "./gestures";
 import { createHomeState, type HomeState, type HomeStateInput } from "./homeState";
@@ -75,6 +78,9 @@ export interface HomeViewControls {
   /** Where something is on screen right now: CSS px from the top left corner of the view, just above it. Null when it is not on
       screen (behind the camera, well outside, or somewhere else). Cheap enough for every frame. */
   project: (t: TapTarget) => { x: number; y: number } | null;
+  decorateRotate?: () => void;
+  decorateReset?: () => void;
+  startStreetDrive?: (spec: DriveSpec) => boolean;
 }
 
 export const OUTFITS: { id: OutfitId; label: string; tuan: string; shu: string; legs: string }[] = [
@@ -130,6 +136,8 @@ export interface House3DProps {
   rain?: boolean;
   theme?: import("./engine/homeThemes").HomeThemeId;
   residence?: string;
+  decorating?: boolean;
+  onDecorSelect?: (label: string | null) => void;
   vacuum: VacuumState;
   onVacuumClick: () => void;
   onSaleClick: (item: string) => void;
@@ -189,6 +197,9 @@ interface HomeView {
   zoom(factor: number): void;
   vacuum(): { x: number; z: number; running: boolean } | null;
   project(t: TapTarget): { x: number; y: number } | null;
+  decorateRotate(): void;
+  decorateReset(): void;
+  startStreetDrive(spec: DriveSpec): boolean;
   tapNear(): void;
   hurry(on: boolean): void;
   dispose(): void;
@@ -932,6 +943,28 @@ function openHomeView(
       return;
     }
     if (!t || now - zoomedAt < 380) return; // the second half of a double tap on a room
+    if (props().decorating && area === "home") {
+      if (t.kind === "item" && decor.canEdit(t.id)) {
+        const picked = decor.select(t.id);
+        if (picked) {
+          juice.pulse(picked.piece);
+          playFoleyTap();
+          selectRing.show(picked.x, picked.z, 0.72, "#6be08e");
+          props().onDecorSelect?.(picked.label || picked.id);
+        }
+        return;
+      }
+      if (t.kind === "floor" && decor.selectedId) {
+        const moved = decor.moveSelected(t.x, t.z);
+        if (moved) {
+          juice.pulse(moved.piece);
+          playFoleyTap();
+          selectRing.show(moved.x, moved.z, 0.72, "#6be08e");
+          burst.emit(new THREE.Vector3(moved.x, 0.65, moved.z), "sparkle", 6);
+        }
+        return;
+      }
+    }
     if (t.kind === "person") {
       (actors as Actors & { greet?(who: Who): void }).greet?.(t.who);
       actors[t.who].char.clips?.playOneShot("warmWave");
@@ -957,8 +990,10 @@ function openHomeView(
   const selectRing = new SelectRing();
   const tuanBadge = new ThoughtBadge();
   const shuBadge = new ThoughtBadge();
+  const decor = new DecorateManager();
+  const driver = new StreetDriver();
   const badgePos = new THREE.Vector3();
-  world3.add(burst.group, selectRing.mesh, tuanBadge.sprite, shuBadge.sprite);
+  world3.add(burst.group, selectRing.mesh, tuanBadge.sprite, shuBadge.sprite, driver.group);
   const useItem = (id: string): void => {
     const item = home?.items[id];
     if (!item) return;
@@ -1181,6 +1216,10 @@ function openHomeView(
       }
     }
     clearTheView(dt, still);
+    if (driver.active) {
+      driver.update(dt);
+      rig.target.set(driver.pos.x, 1.0, driver.pos.z);
+    }
     juice.update(dt);
     burst.update(dt);
     selectRing.update(dt);
@@ -1296,6 +1335,8 @@ function openHomeView(
       state = createHomeState(home!);
       freezeStill(home!.group);
       applyPbrFurnitureUpgrade(home!);
+      decor.attach(home!);
+      applyResidenceInterior(props().residence ?? "home", shell.group, home!.group);
       applyFurnitureManifest(home!, stage.renderer.capabilities.getMaxAnisotropy());
       homeClearing = new Clearing([
         ...homeBlocks(home!), ...shell.tall.map((q): Block => ({ id: q.id, room: null, x: q.x, z: q.z, ry: 0, hx: q.r, hz: q.r, top: q.h })),
@@ -1647,7 +1688,14 @@ function openHomeView(
       if (p.golden !== was.golden) stage.setGolden(p.golden ?? 0);
       if (p.rain !== was.rain) stage.setRain(Boolean(p.rain));
       if (p.theme !== was.theme) stage.setTheme(p.theme ?? "warm");
-      if (p.residence !== was.residence) stage.setResidence(p.residence ?? "home");
+      if (p.residence !== was.residence) {
+        stage.setResidence(p.residence ?? "home");
+        applyResidenceInterior(p.residence ?? "home", shell.group, home?.group);
+      }
+      if (p.decorating !== was.decorating && !p.decorating) {
+        decor.select(null);
+        p.onDecorSelect?.(null);
+      }
       if (p.vacuum !== was.vacuum) robot?.set(p.vacuum);
       if (p.outfits !== was.outfits || p.fitness !== was.fitness || p.looks !== was.looks) wear();
       if ((p.bottomInset ?? 0) !== inset) {
@@ -1665,6 +1713,20 @@ function openHomeView(
     },
     vacuum: () => robot?.pose ?? null,
     project: (t) => (!covered && ready ? taps.project(t) : null),
+    decorateRotate: () => {
+      const it = decor.rotateSelected();
+      if (it) {
+        juice.pulse(it.piece);
+        playFoleyTap();
+        selectRing.show(it.x, it.z, 0.72, "#6be08e");
+      }
+    },
+    decorateReset: () => {
+      decor.resetAll();
+      playFoleyCelebrate();
+      props().onDecorSelect?.(null);
+    },
+    startStreetDrive: (spec) => driver.start(spec),
     zoom: (factor) => {
       rig.setZoom(rig.zoom * factor);
       if (still()) redraw();
@@ -1683,6 +1745,7 @@ function openHomeView(
       selectRing.dispose();
       tuanBadge.dispose();
       shuBadge.dispose();
+      driver.dispose();
       actors?.dispose();
       labels.dispose();
       disposeTree(world3);
