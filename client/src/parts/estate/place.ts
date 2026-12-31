@@ -14,6 +14,7 @@
 import * as THREE from "three";
 import { LISTINGS, bedroomsOf, bathsOf, floorsOf, getSelectedListing, type Listing } from "../../estate";
 import { cyl, mat, put, rbox, sph, torus, type Anchor } from "../shared/kit";
+import { mountSign as sign } from "../shared/signage";
 import {
   FABRIC_ROLES, artTexture, fabricMat, plankTexture, styleOf, viewTexture,
   type ArtKind, type LampKind, type PlantKind, type StyleDef, type ViewKind,
@@ -30,27 +31,6 @@ function paint(hex: string): THREE.MeshStandardMaterial {
 const marble = () => paint("#f4efe6");
 const gold = () => mat("brass", "metal");
 const velvet = (hex: string) => paint(hex);
-
-function textTexture(text: string, bg: string, fg: string): THREE.CanvasTexture {
-  const c = document.createElement("canvas"); c.width = 640; c.height = 160;
-  const g = c.getContext("2d")!;
-  g.fillStyle = bg; g.fillRect(0, 0, 640, 160);
-  g.strokeStyle = fg; g.lineWidth = 6; g.strokeRect(6, 6, 628, 148);
-  g.fillStyle = fg; g.textAlign = "center"; g.textBaseline = "middle";
-  g.font = `700 ${Math.min(84, 560 / Math.max(2, text.length))}px "PingFang TC","PingFang SC","Microsoft JhengHei",sans-serif`;
-  g.fillText(text, 320, 84);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  return tex;
-}
-function sign(parent: THREE.Object3D, text: string, w: number, at: [number, number, number], ry = 0, bg = "#fff8ec", fg = "#433b31"): THREE.Group {
-  const board = new THREE.Group(); board.position.set(...at); board.rotation.y = ry; parent.add(board);
-  put(board, rbox(w + 0.08, w / 4 + 0.08, 0.045, 0.02), mat("walnut", "satin"), { at: [0, 0, -0.012] });
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4),
-    new THREE.MeshStandardMaterial({ map: textTexture(text, bg, fg), roughness: 0.7 }));
-  face.position.z = 0.014; board.add(face);
-  return board;
-}
 
 /** A little house: walls, pitched roof, door, windows, a tree. */
 function modelHouse(parent: THREE.Object3D, x: number, y: number, z: number, s: number, color: string, roof: string, ry = 0): void {

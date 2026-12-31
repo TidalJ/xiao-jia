@@ -47,6 +47,10 @@ import { TravelPage } from "./app/pages/TravelPage";
 import { YuesaoPage } from "./app/pages/YuesaoPage";
 import { RentalPage } from "./app/pages/RentalPage";
 import { BabyshopPage } from "./app/pages/BabyshopPage";
+import { ShopPage, SuppliesPage } from "./app/pages/ShopPage";
+import { HospitalPage } from "./app/pages/HospitalPage";
+import { MapPage } from "./app/pages/MapPage";
+import { TcmPage } from "./app/pages/TcmPage";
 import { loadThemeId, saveThemeId, type HomeThemeId } from "./engine/homeThemes";
 import {
   DAY_OUTFITS, SLEEP_GRACE_MS, WEEK, autoOutfitFor, choiceEnds, isOfficeDay, localNow, msSince17, outfitSlotKey, outfitSlotKeyAt, routineFor,
@@ -64,12 +68,12 @@ import {
   type MeowKind, type ReactionSound, type TvAudioHandle,
 } from "./sound";
 import { NPC_CONTACTS, contactById, onPartnerMessage } from "./social";
-import { TCM_COURSE_VISITS, TCM_PATIENTS, TCM_POOL, TCM_STAGES, tcmCourseStage, tcmVisit } from "./tcm";
+import { TCM_COURSE_VISITS, TCM_PATIENTS, TCM_POOL, TCM_STAGES, tcmVisit } from "./tcm";
 import { savePhoto, type PhotoKind } from "./photos";
 import { addFanPost, formatCount, followerCount, isInfluencer } from "./xhs";
 import {
-  CLOTHING_SHOP, DEFAULT_COMBO, DEFAULT_SUPPLIES, JEWELRY_SHOP, SLOT_LABEL, SUPPLIES,
-  comboLabel, comboLook, comboOutfit, dailyNewArrivals, itemsFor, type Person, type Slot, type WearItem, type WornCombo,
+  DEFAULT_COMBO, DEFAULT_SUPPLIES, SLOT_LABEL, SUPPLIES,
+  comboLabel, comboLook, comboOutfit, itemsFor, type Person, type Slot, type WearItem, type WornCombo,
 } from "./wardrobe";
 import { bedroomsOf, floorsOf, getSelectedListing, listingById, setSelectedListing, type Listing, type ListingType } from "./estate";
 import {
@@ -98,7 +102,7 @@ import {
   type RentalState, type TenantCandidate,
 } from "./rental";
 import {
-  GIRLS, GIFTS, TALK_OPTIONS, freshRomance, girlById, grandchildMonths, type RomanceState,
+  GIFTS, freshRomance, girlById, grandchildMonths, type RomanceState,
 } from "./romance";
 
 /* Calendar / recipes / game-deals panels are not first screen: their
@@ -4009,73 +4013,21 @@ export function App() {
   };
   const hint = (text: string) => <p className="mb-2.5 text-[14px] text-dim">{text}</p>;
 
-  const shopSection = () => {
-    const daily = dailyNewArrivals();
-    return (
-    <>
-        {out && doing?.kind === "outing" && (doing.place === "clothing" || doing.place === "jewelry") && (
-          <Section title={doing.place === "clothing" ? "衣服店貨架" : "首飾店櫃檯"}>
-            <p className="mb-2 text-sm text-dim">今日新款（{daily.dateLabel}上新，每天款式顏色都不同）排在最前面。{doing.place === "clothing" ? "先試穿試鞋，喜歡再買；" : "先試戴照鏡，喜歡再買；"}買完存進衣櫃，扣錢包錢並顯示餘額。錢包 ${money}</p>
-            <div className="grid grid-cols-2 gap-2">
-              {[...(doing.place === "clothing" ? daily.clothing : daily.jewelry),
-                ...(doing.place === "clothing" ? CLOTHING_SHOP : JEWELRY_SHOP)].map((item) => {
-                const owned = ownedItems.ids.includes(item.id);
-                const isNew = item.id.startsWith("daily-");
-                const tryLabel = doing.place === "jewelry" ? "試戴" : item.slot === "shoes" ? "試鞋" : "試穿";
-                return (
-                  <div key={item.id} className="rounded-2xl bg-tile px-3 py-2.5">
-                    <span aria-hidden="true" className="mb-1 block h-8 rounded-lg" style={{ background: item.color }} />
-                    {isNew && (
-                      <span className="mb-1 inline-block rounded-full bg-coral-soft px-2 py-0.5 text-[12px] font-bold text-coral">今日新款</span>
-                    )}
-                    <span className="block text-sm font-semibold">{item.name}</span>
-                    <span className="block text-[13px] text-dim">
-                      {item.category} · {item.person === "both" ? "小團小鼠都能穿" : `${NAME[item.person]}的`} · {owned ? "已在衣櫃" : `$${item.price}`}
-                    </span>
-                    <span className="mt-1.5 flex gap-1.5">
-                      <button type="button" aria-label={`${tryLabel}${item.name}`}
-                        onClick={() => tryItem(item)}
-                        className="min-h-11 flex-1 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">
-                        {tryLabel}
-                      </button>
-                      <button type="button" disabled={owned}
-                        aria-label={owned ? `${item.name}已在衣櫃` : `買${item.name}，${item.price} 元`}
-                        onClick={() => buyItem(item)}
-                        className="min-h-11 flex-1 rounded-full bg-sage px-2 text-sm font-semibold text-white disabled:opacity-50">
-                        {owned ? "已買" : "買"}
-                      </button>
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </Section>
-        )}
-    </>
-    );
-  };
+  const shopSection = () => (
+    out && doing?.kind === "outing" && (doing.place === "clothing" || doing.place === "jewelry") ? (
+      <ShopPage
+        kind={doing.place}
+        money={money}
+        ownedItemIds={ownedItems.ids}
+        tryItem={tryItem}
+        buyItem={buyItem}
+      />
+    ) : null
+  );
   const suppliesSection = () => (
-    <>
-        {out && doing?.kind === "outing" && doing.place === "market" && (
-          <Section title="超市買生活用品">
-            <p className="mb-2 text-sm text-dim">用完的在這裡補充，扣錢包錢並顯示餘額。錢包 ${money}</p>
-            <div className="grid grid-cols-2 gap-2">
-              {SUPPLIES.map((supply) => {
-                const level = supplies[supply.id] ?? 0;
-                return (
-                  <button key={supply.id} type="button"
-                    aria-label={`買${supply.name}，${supply.price} 元，現在剩 ${level}%`}
-                    onClick={() => buySupply(supply.id)}
-                    className="rounded-2xl bg-tile px-3 py-2.5 text-left">
-                    <span className="block text-sm font-semibold">{supply.name} ${supply.price}</span>
-                    <span className="block text-[13px] text-dim">{level <= 0 ? "用完了，快補充" : `還剩 ${level}%`} · 買完補到 100%</span>
-                  </button>
-                );
-              })}
-            </div>
-          </Section>
-        )}
-    </>
+    out && doing?.kind === "outing" && doing.place === "market" ? (
+      <SuppliesPage money={money} supplies={supplies} buySupply={buySupply} />
+    ) : null
   );
   const estateSection = () => (
     out && doing?.kind === "outing" && doing.place === "estate" ? (
@@ -4091,167 +4043,42 @@ export function App() {
       />
     ) : null
   );
-  const hospitalSection = () => {
-    const months = babyAgeNow(pregnancy);
-    const stage = babyStage(months);
-    return (
-    <>
-      {out && doing?.kind === "outing" && doing.place === "hospital" && (
-        <Section title="醫院婦產科">
-          {pregnancy.stage === "none" && (
-            <p className="mb-2 text-sm text-dim">
-              候診區有其他懷孕的媽媽和家人。驗孕隨機成功或沒成功：兩條線開心抱抱，一條線小團會安慰小鼠，可以再試。
-              {pregnancy.lastTest === "negative" && `上次驗孕一條線沒懷上（已驗 ${pregnancy.testAttempts} 次），肚子沒有變化，慢慢來。`}
-              {pregnancy.lastTest === "positive" && "上次驗孕兩條線成功啦。"}
-            </p>
-          )}
-          {pregnancy.stage === "pregnant" && (
-            <>
-              <p className="mb-1 text-sm">
-                小鼠懷孕 <span className="font-bold">{pregnancy.weeks} 週</span>
-                {pregnancy.genderRevealed ? ` · ${genderLabel(pregnancy.gender)}` : " · B超揭曉性別"}
-                {` · 產檢 ${pregnancy.checkups} 次`}
-                {pregnancy.classDone ? " · 已上課" : ""}
-              </p>
-              <div className="mb-2 h-2.5 overflow-hidden rounded-full bg-tile" role="progressbar"
-                aria-label={`懷孕進度 ${pregnancy.weeks} 週`} aria-valuenow={pregnancy.weeks} aria-valuemin={0} aria-valuemax={40}>
-                <div className="h-full rounded-full bg-[#e8a0a8]" style={{ width: `${Math.min(100, pregnancy.weeks / 40 * 100)}%` }} />
-              </div>
-              <p className="mb-2 text-[13px] text-dim">{bellyStageLabel(pregnancy.weeks)} · {weekNote(pregnancy.weeks)}。衣服跟著肚子，生產後肚子恢復。</p>
-            </>
-          )}
-          {pregnancy.stage === "born" && (
-            <p className="mb-2 text-sm">
-              小小团現在 <span className="text-base font-black text-[#a83a5a]">{babyAgeLabel(months)}</span>
-              <span className="font-bold"> · {stage.label}階段</span>：{genderLabel(pregnancy.gender)}，
-              性格「{personalityById(pregnancy.personality).label}」——{personalityById(pregnancy.personality).desc}。
-              {stage.line}。照顧方式：{stage.care}。小鼠小團保持現在的樣子，只有寶寶長大：現實 1 小時長 1 個月：幼兒園、小學、中學、大學畢業、工作、結婚成家，約 11 天到 22 歲畢業，兩邊同步同一個年齡。
-              {babyItems.ids.length > 0 && `家裡有母嬰店買的：${babyItems.ids.map((id) => babyItemById(id)?.name).filter(Boolean).join("、")}。`}
-            </p>
-          )}
-          <div className="grid grid-cols-2 gap-2">
-            <button type="button" aria-label="驗孕隨機結果" disabled={testWaiting} onClick={pregnancyTest}
-              className="min-h-11 rounded-full bg-[#e8a0a8] px-3 text-sm font-bold text-white disabled:opacity-60">
-              {testWaiting ? "等驗孕結果…" : "驗孕（隨機）"}</button>
-            <button type="button" aria-label="B超醫生說結果" onClick={doUltrasound}
-              className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">B超醫生說結果</button>
-            <button type="button" aria-label="產檢推進週數" onClick={doCheckup}
-              className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">產檢（週數+8）</button>
-            <button type="button" aria-label="上課老師講課學照顧寶寶" onClick={doParentClass}
-              className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">上課老師講課</button>
-            <button type="button" aria-label="去產房生產" onClick={doDelivery}
-              className="min-h-11 rounded-full bg-[#a03a4a] px-3 text-sm font-bold text-white">產房生產</button>
-            {pregnancy.stage === "born" ? (
-              <button type="button" aria-label={`照顧寶寶，${stage.care}`} onClick={careBaby}
-                className="min-h-11 rounded-full bg-[#e8a0a8] px-3 text-sm font-bold text-white">照顧寶寶（長大一個月）</button>
-            ) : (
-              <button type="button" aria-label="去嬰兒房看寶寶" onClick={() => hospitalStep("nursery")}
-                className="min-h-11 rounded-full bg-tile px-3 text-sm font-semibold">嬰兒房看寶寶</button>
-            )}
-          </div>
-          {pregnancy.stage === "born" && months >= 48 && (
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              <button type="button" aria-label="慶祝小小团人生大事，全家對話慶祝"
-                onClick={() => {
-                  const hit = BABY_MILESTONES.filter((m) => months >= m.months).pop();
-                  if (!hit) return;
-                  say(`全家慶祝小小团${hit.title}：${hit.reply}。小鼠小團不變老，一直陪著她長大。`);
-                  window.setTimeout(() => showSpeech("小小团", hit.line, 1.5, "#a83a5a", "happy"), 1000);
-                  window.setTimeout(() => showSpeech("小鼠", "我們的小小团，慢慢長大，慢慢幸福。", 1.35, "#b04468", "affection"), 5000);
-                }}
-                className="min-h-11 rounded-full bg-[#a83a5a] px-3 text-sm font-bold text-white">慶祝人生大事</button>
-              <button type="button" aria-label="去二樓看看小小团成家後的生活" disabled={months < 300}
-                onClick={() => { setPanel(null); goOut("upstairs"); }}
-                className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep disabled:opacity-50">
-                {months >= 300 ? "去二樓看她成家" : "成家後住二樓"}</button>
-            </div>
-          )}
-          {pregnancy.stage === "born" && months >= 216 && (
-            <div className="mt-3 rounded-2xl bg-tile p-3">
-              <p className="mb-1 text-sm font-bold">小小团的戀愛（女生有自己的意願，不強迫）</p>
-              {romance.stage === "none" && (
-                <>
-                  <p className="mb-2 text-sm">認識一位女生，慢慢相處：</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    {GIRLS.filter((g) => !romance.rejectedIds.includes(g.id)).map((g) => (
-                      <button key={g.id} type="button" aria-label={`認識${g.name}，${g.job}，${g.personality}`}
-                        onClick={() => meetGirl(g.id)}
-                        className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">
-                        {g.name} · {g.job}</button>
-                    ))}
-                  </div>
-                  {romance.rejectedIds.length > 0 && <p className="mt-2 text-sm">被禮貌拒絕過也沒關係，爸媽陪著，再認識別人。</p>}
-                </>
-              )}
-              {romanceGirl && romance.stage !== "none" && (
-                <>
-                  <p className="mb-2 text-sm">
-                    {romance.stage === "married" ? `已和${romanceGirl.name}結婚成家，住二樓。`
-                      : romance.stage === "dating" ? `和${romanceGirl.name}戀愛中（${romanceGirl.personality}）`
-                      : `正在認識${romanceGirl.name}（${romanceGirl.age} 歲，${romanceGirl.job}，${romanceGirl.personality}）`}
-                    {romance.stage !== "married" && ` · 好感度 ${romance.affection}/100 · 約會 ${romance.dates} 次`}
-                  </p>
-                  {romance.stage !== "married" && (
-                    <>
-                      <div className="grid grid-cols-3 gap-2">
-                        <button type="button" aria-label="約會去公園" onClick={() => romanceDate("play", "公園")} className="min-h-11 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">約會·公園</button>
-                        <button type="button" aria-label="約會去後花園" onClick={() => romanceDate("garden", "後花園")} className="min-h-11 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">約會·後花園</button>
-                        <button type="button" aria-label="約會去超市買菜做飯" onClick={() => romanceDate("market", "超市")} className="min-h-11 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">約會·超市</button>
-                      </div>
-                      <div className="mt-2 grid grid-cols-3 gap-2">
-                        {GIFTS.map((gift) => (
-                          <button key={gift.id} type="button" aria-label={`送${romanceGirl.name}${gift.name}，${gift.cost} 元`}
-                            onClick={() => romanceGift(gift.id)}
-                            className="min-h-11 rounded-full bg-tile px-2 text-sm font-semibold">送{gift.name} ${gift.cost}</button>
-                        ))}
-                      </div>
-                      <div className="mt-2 grid grid-cols-3 gap-2">
-                        {TALK_OPTIONS.map((o) => (
-                          <button key={o.id} type="button" aria-label={`說話：${o.label}`} onClick={() => romanceTalk(o.id, o.line)}
-                            className="min-h-11 rounded-full bg-tile px-2 text-sm font-semibold">{o.label}</button>
-                        ))}
-                      </div>
-                      <div className="mt-2 grid grid-cols-2 gap-2">
-                        <button type="button" aria-label="帶她回家見家長" onClick={meetParents}
-                          className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">見家長</button>
-                        {romance.stage === "knowing" ? (
-                          <button type="button" aria-label={`向${romanceGirl.name}表白，她可以答應或拒絕`} onClick={confess}
-                            className="min-h-11 rounded-full bg-[#a83a5a] px-3 text-sm font-bold text-white">表白</button>
-                        ) : (
-                          <button type="button" aria-label={`向${romanceGirl.name}求婚，她可以答應或拒絕`} onClick={propose}
-                            className="min-h-11 rounded-full bg-[#a83a5a] px-3 text-sm font-bold text-white">求婚</button>
-                        )}
-                      </div>
-                    </>
-                  )}
-                  {romance.stage === "married" && romance.grandchildBornAt === 0 && (
-                    <button type="button" aria-label="迎接孫輩，小小团和伴侶的孩子出生" onClick={welcomeGrandchild}
-                      className="min-h-11 w-full rounded-full bg-[#a83a5a] px-3 text-sm font-bold text-white">{romance.grandchildDueAt ? "孫輩出生啦" : "伴侶懷孕，迎接孫輩"}</button>
-                  )}
-                  {romance.grandchildBornAt > 0 && (
-                    <>
-                      <p className="mb-2 text-sm">孫輩{romance.grandchildName} {babyAgeLabel(grandchildMonths(romance))}，也會長大；小鼠小团是爺爺奶奶。</p>
-                      <button type="button" aria-label="爺爺奶奶抱孫照顧" onClick={holdGrandchild}
-                        className="min-h-11 w-full rounded-full bg-[#e8a0a8] px-3 text-sm font-bold text-white">爺爺奶奶抱孫</button>
-                    </>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-          {pregnancy.stage === "born" && (
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              <button type="button" aria-label="住院一晚，產後病房陪床，護士查房送餐" onClick={stayWardNight}
-                className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep">住院一晚（陪床）</button>
-              <button type="button" aria-label="第二天抱寶寶出院回家" onClick={dischargeHome}
-                className="min-h-11 rounded-full bg-[#a03a4a] px-3 text-sm font-bold text-white">抱寶寶出院回家</button>
-            </div>
-          )}
-        </Section>
-      )}
-    </>
-    );
-  };
+  const hospitalSection = () => (
+    out && doing?.kind === "outing" && doing.place === "hospital" ? (
+      <HospitalPage
+        pregnancy={pregnancy}
+        babyItemIds={babyItems.ids}
+        romance={romance}
+        testWaiting={testWaiting}
+        pregnancyTest={pregnancyTest}
+        doUltrasound={doUltrasound}
+        doCheckup={doCheckup}
+        doParentClass={doParentClass}
+        doDelivery={doDelivery}
+        careBaby={careBaby}
+        hospitalStep={hospitalStep}
+        celebrateMilestone={(months) => {
+          const hit = BABY_MILESTONES.filter((m) => months >= m.months).pop();
+          if (!hit) return;
+          say(`全家慶祝小小团${hit.title}：${hit.reply}。小鼠小團不變老，一直陪著她長大。`);
+          window.setTimeout(() => showSpeech("小小团", hit.line, 1.5, "#a83a5a", "happy"), 1000);
+          window.setTimeout(() => showSpeech("小鼠", "我們的小小团，慢慢長大，慢慢幸福。", 1.35, "#b04468", "affection"), 5000);
+        }}
+        goUpstairs={() => { setPanel(null); goOut("upstairs"); }}
+        meetGirl={meetGirl}
+        romanceDate={romanceDate}
+        romanceGift={romanceGift}
+        romanceTalk={romanceTalk}
+        meetParents={meetParents}
+        confess={confess}
+        propose={propose}
+        welcomeGrandchild={welcomeGrandchild}
+        holdGrandchild={holdGrandchild}
+        stayWardNight={stayWardNight}
+        dischargeHome={dischargeHome}
+      />
+    ) : null
+  );
   /* 招月嫂: candidates interview at home — read the résumé, ask
      questions, hire the one they like; she then looks after 小鼠 and
      the baby at home for a daily wage, and can be let go. */
@@ -4301,108 +4128,17 @@ export function App() {
       />
     ) : null
   );
-  /* Map: tap a pin, then choose how to get there. */
-  const MAP_PINS: { place: PlaceId | "home"; label: string; x: number; y: number; color: string }[] = [
-    { place: "home", label: "家", x: 50, y: 52, color: "#b34f38" },
-    { place: "garden", label: "後花園", x: 50, y: 38, color: "#61805a" },
-    { place: "clinic", label: "診所", x: 30, y: 34, color: "#33707f" },
-    { place: "it", label: "公司", x: 70, y: 30, color: "#5b7fa6" },
-    { place: "market", label: "超市", x: 24, y: 56, color: "#94661a" },
-    { place: "hospital", label: "醫院", x: 76, y: 52, color: "#b04468" },
-    { place: "tcm", label: "中醫院", x: 38, y: 20, color: "#41603b" },
-    { place: "babyshop", label: "母嬰店", x: 62, y: 68, color: "#d27f86" },
-    { place: "clothing", label: "衣服店", x: 16, y: 38, color: "#a06225" },
-    { place: "jewelry", label: "首飾店", x: 84, y: 38, color: "#8a6d3b" },
-    { place: "carshop", label: "車行", x: 84, y: 68, color: "#2c4a6e" },
-    { place: "estate", label: "地產商", x: 16, y: 72, color: "#6b5a92" },
-    { place: "play", label: "公園", x: 34, y: 72, color: "#5c9463" },
-    { place: "pool", label: "游泳池", x: 66, y: 84, color: "#3fa7c9" },
-    { place: "gym", label: "健身房", x: 48, y: 86, color: "#ad4b34" },
-    { place: "travel", label: "海邊", x: 88, y: 88, color: "#33707f" },
-  ];
   const mapSection = () => (
-    <Section title="地圖 · 點地點出發">
-      <div className="relative overflow-hidden rounded-3xl" style={{ background: "#e9f2df", aspectRatio: "4 / 3.1" }}>
-        <svg viewBox="0 0 400 310" className="absolute inset-0 h-full w-full" aria-hidden="true">
-          <path d="M0 210 Q110 180 200 205 T400 190 V310 H0Z" fill="#bfe0ea" />
-          <path d="M0 226 Q110 198 200 222 T400 208" stroke="#eaf7fc" strokeWidth="5" fill="none" />
-          <ellipse cx="70" cy="70" rx="58" ry="40" fill="#cfe3c2" />
-          <ellipse cx="330" cy="60" rx="64" ry="42" fill="#cfe3c2" />
-          <ellipse cx="200" cy="272" rx="90" ry="34" fill="#f2ddae" />
-          <g stroke="#ffffff" strokeWidth="13" strokeLinecap="round">
-            <path d="M200 310 V20" /><path d="M10 160 H390" /><path d="M60 310 L200 160 L340 20" />
-            <path d="M340 310 L200 160 L60 20" />
-          </g>
-          <g stroke="#e8dcc4" strokeWidth="2.4" strokeDasharray="9 8">
-            <path d="M200 310 V20" /><path d="M10 160 H390" />
-          </g>
-          <circle cx="200" cy="160" r="17" fill="#fdf6ec" stroke="#e3cda8" strokeWidth="3" />
-        </svg>
-        {MAP_PINS.map((pin) => (
-          <button key={pin.label} type="button"
-            aria-label={`地圖去${pin.label}`}
-            onClick={() => {
-              if (pin.place === "home") { setPendingDest(null); goHome(); }
-              else setPendingDest(pin.place);
-            }}
-            className="absolute flex min-h-11 -translate-x-1/2 -translate-y-1/2 flex-col items-center"
-            style={{ left: `${pin.x}%`, top: `${pin.y}%` }}>
-            <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-full text-[13px] font-bold text-white shadow"
-              style={{ background: pin.color }}>
-              {pin.label.slice(0, 1)}
-            </span>
-            <span className="mt-0.5 rounded-full bg-white/90 px-1.5 text-[11px] font-semibold text-ink">{pin.label}</span>
-          </button>
-        ))}
-      </div>
-      <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="旅遊目的地">
-        {DESTINATIONS.map((dest) => (
-          <button key={dest.id} type="button" aria-label={`旅遊去${dest.label}，旅費 ${dest.fee} 元`}
-            onClick={() => setPendingDest(dest.id)}
-            className="min-h-11 rounded-full bg-tile px-3.5 text-sm font-semibold">
-            {dest.label} ${dest.fee}
-          </button>
-        ))}
-      </div>
-      {pendingDest && (() => {
-        const dest = destinationById(pendingDest);
-        const name = dest ? `${dest.label}（${dest.place}）` : OUTINGS.find((o) => o.id === pendingDest)?.label ?? "外面";
-        const v = activeVehicle;
-        const babyBorn = pregnancy.stage === "born";
-        const ebikeBlocked = !!v && vehicleKind(v) === "ebike" && babyBorn;
-        return (
-          <div className="mt-2 rounded-2xl bg-sage-soft px-3 py-2.5">
-            <p className="mb-1.5 text-sm font-semibold">
-              去{name}{dest ? ` · 旅費 $${dest.fee} · ${dest.blurb}` : ""}，選交通方式：
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              <button type="button" aria-label={`走路去${name}`}
-                onClick={() => dest ? goTravel(dest, "walk") : depart(pendingDest, "walk")}
-                className="min-h-11 rounded-full bg-white px-3.5 text-sm font-semibold">走路</button>
-              <button type="button" aria-label={`坐車去${name}，車費 6 元`}
-                onClick={() => dest ? goTravel(dest, "bus") : depart(pendingDest, "bus")}
-                className="min-h-11 rounded-full bg-white px-3.5 text-sm font-semibold">坐車 $6</button>
-              {v ? (
-                <button type="button" disabled={ebikeBlocked}
-                  aria-label={ebikeBlocked ? "電瓶車不載寶寶" : `${driveVerb(v)}去${name}`}
-                  onClick={() => dest ? goTravel(dest, "vehicle") : depart(pendingDest, "vehicle")}
-                  className="min-h-11 rounded-full bg-sage px-3.5 text-sm font-bold text-white disabled:opacity-50">
-                  {driveVerb(v)}（{vehicleName(v)}）
-                </button>
-              ) : (
-                <button type="button" aria-label="先去車行買車"
-                  onClick={() => { setPendingDest(null); goOut("carshop"); }}
-                  className="min-h-11 rounded-full bg-tile px-3.5 text-sm font-semibold">開車（先去車行買車）</button>
-              )}
-              <button type="button" aria-label="取消出發" onClick={() => setPendingDest(null)}
-                className="min-h-11 rounded-full bg-white/70 px-3.5 text-sm">取消</button>
-            </div>
-            {ebikeBlocked && <p className="mt-1 text-[13px] text-coral">電瓶車不載寶寶，寶寶要坐汽車或小電車的兒童座椅。</p>}
-            {v && <p className="mt-1 text-[13px] text-dim">{vehicleName(v)} {energyLabel(v)} {Math.round(v.energy)}% · 清潔 {Math.round(v.clean)}% · 停在家門口</p>}
-          </div>
-        );
-      })()}
-    </Section>
+    <MapPage
+      pendingDest={pendingDest}
+      setPendingDest={setPendingDest}
+      activeVehicle={activeVehicle}
+      babyBorn={pregnancy.stage === "born"}
+      goHome={goHome}
+      goOut={goOut}
+      goTravel={goTravel}
+      depart={depart}
+    />
   );
   const travelSection = () => {
     if (!out || doing?.kind !== "outing" || !isDestination(doing.place)) return null;
@@ -4492,122 +4228,47 @@ export function App() {
     ? doing.place === "market" ? "market" : doing.place === "gym" ? "gym" : "outing"
     : doing ? DOING_PANEL[doing.kind] : null;
   const tcmSection = () => (
-    <>
-        <Section title="中醫院">
-          <p className="text-sm text-dim">獨立的中醫院：候診區等護士喊名字，進中醫診室把脈，拿藥方在候診區等抓藥，付錢進小團小鼠錢包。療程：初診 → 複診好轉（體質改善、藥方調整）→ 鞏固複診 → 完全好結案，病人道謝離開、從名單除掉，新病人補上候診。</p>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="中醫院候診名單">
-            {tcmWaiting.map((pt, i) => {
-              const done = tcmVisits[pt.name] ?? 0;
-              return (
-                <button key={pt.name} type="button" aria-label={`病人${pt.name}，${tcmVisit(pt, done).constitution}，療程${tcmCourseStage(done)}`}
-                  onClick={() => { setTcmPatient(i); setTcmStage(0); }}
-                  className={`min-h-11 rounded-full px-3 text-sm ${i === Math.min(tcmPatient, tcmWaiting.length - 1) ? "bg-sage text-white" : "bg-tile text-ink"}`}>
-                  {pt.name} · {tcmCourseStage(done)}
-                </button>
-              );
-            })}
-          </div>
-          {tcmRoster.cured.length > 0 && (
-            <p className="mt-1.5 text-[13px] text-sage-deep">已完全好結案：{tcmRoster.cured.join("、")}（道謝離開，名單已更新）</p>
-          )}
-          {(() => {
-            const pt = tcmWaiting[Math.min(tcmPatient, tcmWaiting.length - 1)] ?? TCM_PATIENTS[0]!;
-            const done = tcmVisits[pt.name] ?? 0;
-            const visit = tcmVisit(pt, done);
-            const total = visit.herbs.reduce((a, h) => a + h.grams, 0);
-            const stageLines = [
-              `${pt.name}在候診區坐著等，叫號牌顯示下一位。`,
-              `護士阿玲喊：「請${pt.name}進中醫診室！」${pt.name}站起來走進去。`,
-              `陳醫師把脈：${pt.name}手放桌上脈枕，陳醫師三指搭手腕。${visit.pulse}，是${visit.constitution}。${visit.better ?? ""}`,
-              `按體質開「${visit.formula}」，治療：${visit.treatment}。${done > 0 ? "和初診的藥方不一樣，已經調整過。" : "和別的病人不一樣。"}`,
-              `${pt.name}拿著藥方回候診區坐著等，藥師小青在抓藥部幫忙抓藥材。`,
-              `抓藥部抓藥稱藥：${visit.herbs.map((h) => `${h.name}${h.grams}克`).join("、")}，一副共${total}克，包成${pt.packet}。`,
-              done + 1 >= TCM_COURSE_VISITS
-                ? `${pt.name}付診金和藥錢 $${pt.fee} 取藥，收入 +$${pt.fee} 進小團小鼠錢包。陳醫師說完全好了，${pt.name}道謝離開，結案從候診名單除掉，新病人補上。`
-                : `${pt.name}付診金和藥錢 $${pt.fee} 取藥，收入 +$${pt.fee} 進小團小鼠錢包，餘額變成 $${Math.round((tcmStage >= 6 ? money : money + pt.fee) * 10) / 10}。下次複診再看脈，體質會更好。`,
-            ];
-            return (
-            <div className="rounded-2xl bg-tile p-3">
-              <p className="text-base font-semibold text-ink">{pt.name}：{visit.constitution}（療程：{tcmCourseStage(done)}，第 {Math.min(done + 1, TCM_COURSE_VISITS)}/{TCM_COURSE_VISITS} 次）</p>
-              <ol className="mt-1 flex flex-wrap gap-1" aria-label="病人療程階段">
-                {["初診", "複診好轉", "鞏固複診", "完全好結案"].map((stage, i) => (
-                  <li key={stage} aria-current={i === Math.min(done, 3) ? "step" : undefined}
-                    className={`rounded-full px-2 py-1 text-xs ${i === Math.min(done, 3) ? "bg-sage font-semibold text-white" : i < done ? "bg-sage-soft text-sage-deep" : "bg-white text-dim"}`}>
-                    {stage}
-                  </li>
-                ))}
-              </ol>
-              <p className="text-sm text-dim">症狀：{visit.symptoms}。{visit.pulse}。</p>
-              {visit.better && <p className="text-sm text-sage-deep">陳醫師：{visit.better}</p>}
-              <p className="text-sm text-ink">藥方：{visit.formula}；治療：{visit.treatment}；診金藥費 ${pt.fee}</p>
-              <div className="mt-2 flex flex-wrap gap-2" aria-label="藥材和份量">
-                {visit.herbs.map((h) => (
-                  <span key={h.name} className="flex items-center gap-1 rounded-full bg-white px-2 py-1 text-sm text-ink">
-                    <span aria-hidden="true" className="inline-block rounded-full" style={{ width: 8 + h.grams / 3, height: 8 + h.grams / 3, background: h.color }} />
-                    {h.name} {h.grams}克
-                  </span>
-                ))}
-              </div>
-              <ol className="mt-3 flex flex-wrap gap-1" aria-label="中醫院看診流程">
-                {TCM_STAGES.map((stage, i) => (
-                  <li key={stage} aria-current={i === tcmStage ? "step" : undefined}
-                    className={`rounded-full px-2 py-1 text-xs ${i === tcmStage ? "bg-sage font-semibold text-white" : i < tcmStage ? "bg-sage-soft text-sage-deep" : "bg-white text-dim"}`}>
-                    {i + 1}. {stage}
-                  </li>
-                ))}
-              </ol>
-              <p className="mt-2 text-sm text-dim" role="status">{stageLines[tcmStage]}</p>
-              {tcmStage >= 5 && (
-                <div aria-hidden="true" className="mt-2 flex h-14 w-24 items-center justify-center rounded-md text-sm font-semibold text-ink shadow" style={{ background: pt.packetColor }}>
-                  {pt.name} · {visit.formula}
-                </div>
-              )}
-              <p className="mt-2 text-sm text-dim">小團小鼠錢包餘額 ${money}</p>
-              <div className="mt-3 flex gap-2">
-                <button type="button" className="min-h-11 flex-1 rounded-full bg-sage px-3 text-sm font-semibold text-white"
-                  aria-label={tcmStage >= 6 ? `${pt.name}下次複診` : `中醫院下一步：${TCM_STAGES[tcmStage + 1]}`}
-                  onClick={() => {
-                    unlockAudio();
-                    if (tcmStage >= 6) { setTcmStage(0); say(`${pt.name}下次複診會再好轉，體質改善、藥方跟著調整`); return; }
-                    const next = tcmStage + 1;
-                    if (next === 6) {
-                      earn(pt.fee, `${pt.name}診金和藥錢`, "中醫院", "小鼠");
-                      const doneNow = done + 1;
-                      setTcmVisits((v) => ({ ...v, [pt.name]: doneNow }));
-                      if (doneNow >= TCM_COURSE_VISITS) {
-                        // fully cured: discharged off the list, new patient joins
-                        const remaining = tcmRoster.names.filter((n) => n !== pt.name);
-                        let cured = [...tcmRoster.cured, pt.name];
-                        let joining = TCM_POOL.find((x) => !remaining.includes(x.name) && !cured.includes(x.name));
-                        if (!joining) {
-                          // everyone has been cured once: a fresh round joins
-                          cured = [pt.name];
-                          joining = TCM_POOL.find((x) => !remaining.includes(x.name) && x.name !== pt.name);
-                          if (joining) setTcmVisits((v) => ({ ...v, [joining!.name]: 0 }));
-                        }
-                        const names = joining ? [...remaining, joining.name] : remaining;
-                        setTcmRoster({ names, cured });
-                        setTcmPatient(joining ? names.length - 1 : 0);
-                        setTcmStage(0);
-                        const line = `${pt.name}完全好了！付診金和藥錢 $${pt.fee}，道謝離開中醫院，結案從候診名單除掉。${joining ? `新病人${joining.name}加入候診名單，護士阿玲喊名字啦。` : ""}`;
-                        speak(line, { pitch: 1.1, emotion: "calm" });
-                        say(line);
-                        return;
-                      }
-                    }
-                    setTcmStage(next);
-                    speak(stageLines[next]!, { pitch: next === 1 || next === 4 || next === 5 ? 1.2 : 0.85, emotion: "calm" });
-                    say(stageLines[next]!);
-                  }}>
-                  {tcmStage >= 6 ? "下一位病人" : `下一步：${TCM_STAGES[tcmStage + 1]}`}
-                </button>
-                <button type="button" className="min-h-11 rounded-full bg-white px-3 text-sm text-ink" aria-label="去中醫院"
-                  onClick={() => goOut("tcm")}>去中醫院</button>
-              </div>
-            </div>
-            );
-          })()}
-        </Section>    </>
+    <TcmPage
+      tcmWaiting={tcmWaiting}
+      tcmPatient={tcmPatient}
+      tcmStage={tcmStage}
+      tcmVisits={tcmVisits}
+      curedNames={tcmRoster.cured}
+      money={money}
+      onSelectPatient={(i) => { setTcmPatient(i); setTcmStage(0); }}
+      onGoTcm={() => goOut("tcm")}
+      onAdvance={(pt, done, stageLines) => {
+        unlockAudio();
+        if (tcmStage >= 6) { setTcmStage(0); say(`${pt.name}下次複診會再好轉，體質改善、藥方跟著調整`); return; }
+        const next = tcmStage + 1;
+        if (next === 6) {
+          earn(pt.fee, `${pt.name}診金和藥錢`, "中醫院", "小鼠");
+          const doneNow = done + 1;
+          setTcmVisits((v) => ({ ...v, [pt.name]: doneNow }));
+          if (doneNow >= TCM_COURSE_VISITS) {
+            const remaining = tcmRoster.names.filter((n) => n !== pt.name);
+            let cured = [...tcmRoster.cured, pt.name];
+            let joining = TCM_POOL.find((x) => !remaining.includes(x.name) && !cured.includes(x.name));
+            if (!joining) {
+              cured = [pt.name];
+              joining = TCM_POOL.find((x) => !remaining.includes(x.name) && x.name !== pt.name);
+              if (joining) setTcmVisits((v) => ({ ...v, [joining!.name]: 0 }));
+            }
+            const names = joining ? [...remaining, joining.name] : remaining;
+            setTcmRoster({ names, cured });
+            setTcmPatient(joining ? names.length - 1 : 0);
+            setTcmStage(0);
+            const line = `${pt.name}完全好了！付診金和藥錢 $${pt.fee}，道謝離開中醫院，結案從候診名單除掉。${joining ? `新病人${joining.name}加入候診名單，護士阿玲喊名字啦。` : ""}`;
+            speak(line, { pitch: 1.1, emotion: "calm" });
+            say(line);
+            return;
+          }
+        }
+        setTcmStage(next);
+        speak(stageLines[next]!, { pitch: next === 1 || next === 4 || next === 5 ? 1.2 : 0.85, emotion: "calm" });
+        say(stageLines[next]!);
+      }}
+    />
   );
   const isOn = (id: DeedId): boolean =>
     CARE[id] ? libieAction === CARE[id]
