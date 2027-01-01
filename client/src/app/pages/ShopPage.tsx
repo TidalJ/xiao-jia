@@ -1,7 +1,8 @@
-import { Section } from "../../HomeUI";
+import { useState } from "react";
+import { Section, Segments } from "../../HomeUI";
 import { NAME } from "../../scenes";
 import {
-  CLOTHING_SHOP, JEWELRY_SHOP, SUPPLIES, dailyNewArrivals, type WearItem,
+  AGE_CLOTHING, CLOTHING_SHOP, JEWELRY_SHOP, SUPPLIES, dailyNewArrivals, type WearItem,
 } from "../../wardrobe";
 
 export interface ShopPageProps {
@@ -14,9 +15,13 @@ export interface ShopPageProps {
 
 export function ShopPage({ kind, money, ownedItemIds, tryItem, buyItem }: ShopPageProps) {
   const daily = dailyNewArrivals();
-  const list = kind === "clothing"
-    ? [...daily.clothing, ...CLOTHING_SHOP]
+  const [age, setAge] = useState<"all" | "baby" | "child" | "teen" | "adult">("all");
+  const all = kind === "clothing"
+    ? [...AGE_CLOTHING, ...daily.clothing, ...CLOTHING_SHOP]
     : [...daily.jewelry, ...JEWELRY_SHOP];
+  const list = kind === "clothing" && age !== "all"
+    ? all.filter((i) => (i.ageGroup ?? "adult") === age)
+    : all;
   return (
     <Section title={kind === "clothing" ? "衣服店貨架" : "首飾店櫃檯"}>
       <p className="mb-2 text-sm text-dim">
@@ -24,6 +29,11 @@ export function ShopPage({ kind, money, ownedItemIds, tryItem, buyItem }: ShopPa
         {kind === "clothing" ? "先試穿試鞋，喜歡再買；" : "先試戴照鏡，喜歡再買；"}
         買完存進衣櫃，扣錢包錢並顯示餘額。錢包 ${money}
       </p>
+      {kind === "clothing" && (
+        <div className="mb-2">
+          <Segments label="年齡貨架" options={[["all", "全部"], ["baby", "嬰幼兒"], ["child", "兒童"], ["teen", "青少年"], ["adult", "成人"]] as const} value={age} onChange={setAge} />
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2">
         {list.map((item) => {
           const owned = ownedItemIds.includes(item.id);

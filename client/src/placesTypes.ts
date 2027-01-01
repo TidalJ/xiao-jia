@@ -149,8 +149,11 @@ export interface Extra {
   people?: (dress: (root: THREE.Object3D) => void) => boolean;
   live?: Record<string, SpotLive>;
   floorAt?: (x: number, z: number) => number;
-  /** Boxes in the place's axes: centre x, y, z and size x, y, z. */
-  taps?: { label: string; line: string; step?: string; box: [number, number, number, number, number, number] }[];
+  /** Boxes in the place's axes: centre x, y, z and size x, y, z.
+      With `at`, the box follows a moving thing (a hen, a tenant);
+      null means it is not there just now and cannot be tapped. */
+  taps?: { label: string; line: string; step?: string; box: [number, number, number, number, number, number];
+    at?: () => [number, number, number] | null }[];
   /** People who can be tapped to talk: contact id (social.ts) and where they are now, in the place's axes (null = not there). */
   peopleTaps?: { id: string; at: () => [number, number, number] | null }[];
   /** Switches a thing on or off and returns its line. */

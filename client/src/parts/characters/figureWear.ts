@@ -21,13 +21,28 @@ function room(f: Figure): number {
   }
   return rooms.get(f)!;
 }
-/** Hats and hairbands hang on the head alone: they grow with the hair. `y` = height of the head joint. */
+/** Hats and hairbands hang on the head alone: they grow with the hair, and shrink onto a smaller
+    generated head (a realistic-proportion model beside the drawn chibi one). `y` = head joint height. */
 export function roomForHair(p: Part, f: Figure, y: number): void {
   for (let i = 0; i < p.si.length; i += 4) if (p.si[i] !== J.head || p.sw[i]! < 0.99) return;
-  const k = room(f);
+  let k = room(f),
+    shift = 0;
+  if (k === 1) {
+    const at = f.head.attributes.position!;
+    let top = -9,
+      side = 0;
+    for (let i = 0; i < at.count; i++) {
+      top = Math.max(top, at.getY(i));
+      side = Math.max(side, Math.abs(at.getX(i)));
+    }
+    if (top < 0.06) {
+      k = Math.min(1, Math.max(0.35, side / 0.214));
+      shift = top + 0.01 - 0.254 * k; // the drawn crown top sits 0.254 above the joint
+    }
+  }
   for (let i = 0; i < p.pos.length; i += 3) {
     p.pos[i]! *= k;
-    p.pos[i + 1] = y + (p.pos[i + 1]! - y) * k;
+    p.pos[i + 1] = y + (p.pos[i + 1]! - y) * k + shift;
     p.pos[i + 2]! *= k;
   }
 }
@@ -49,6 +64,21 @@ export function ownSkin(p: Part, f: Figure): void {
 export function wornAt(f: Figure, id: string): THREE.Vector3 {
   const { eyes, mouth } = f.marks,
     low = (eyes[0]?.y ?? EYES.y) - EYES.y;
-  if (id === "headTowel" || id === "hairFoam") return new THREE.Vector3(0, (room(f) - 1) * HAIR.top, 0);
+  if (id === "headTowel" || id === "hairFoam") {
+    const at = f.head.attributes.position!;
+    let top = -9;
+    for (let i = 0; i < at.count; i++) top = Math.max(top, at.getY(i));
+    return new THREE.Vector3(0, top - HAIR.top, 0); // on this head, not the drawn one
+  }
   return id === "tears" ? new THREE.Vector3(0, low, mouth.z - 0.178) : new THREE.Vector3();
+}
+
+/** The drawn swim/towel body is chibi-broad with a thick neck beside 小團's generated head:
+    slim it toward the reference youth (hat parts keep their own fit in roomForHair). */
+export function slimDrawn(p: Part): void {
+  for (let i = 0; i < p.si.length; i += 4) if (p.si[i] === J.head && p.sw[i]! >= 0.99) return;
+  for (let i = 0; i < p.pos.length; i += 3) {
+    p.pos[i]! *= 0.82;
+    p.pos[i + 2]! *= 0.88;
+  }
 }

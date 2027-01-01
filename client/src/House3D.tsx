@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import { Actors, CatActor, PersonActor, World, type AreaId } from "./actors";
 import {
-  INSPECT_MODE, isAnimationPaused, markAuditReady, subscribeAnimationPaused,
+  INSPECT_MODE, isAnimationPaused, markAuditReady, setAnimationPaused, subscribeAnimationPaused,
 } from "./capture";
 import { areaAt, inTheTown, over, type Gate } from "./journey";
 import { buildTown, isInTown, TOWN_BOUNDS, TOWN_DOORS, type Town, type TownId } from "./town/town";
 import { Clearing, cuts, melts, roomRects, stays, type Block, type ClearView, type Seen } from "./clearing";
 import {
-  fitBox, FOLLOW_DIST, FOLLOW_FOV, FOLLOW_PITCH_DEG, HouseCameraController, type CameraFraming, type CameraReadout, type FollowAnchor,
+  fitBox, FOLLOW_DIST, FOLLOW_FOV, FOLLOW_PITCH_DEG, HouseCameraController, type CameraFocus, type CameraFraming, type CameraReadout, type FollowAnchor,
 } from "./camera";
 import { BurstFx } from "./engine/burst";
 import { DecorateManager } from "./engine/decorateMode";
@@ -18,45 +18,195 @@ import { TapJuice } from "./engine/juice";
 import { applyPbrFurnitureUpgrade } from "./engine/pbrFurniture";
 import { applyResidenceInterior } from "./engine/residenceInterior";
 import { SelectRing } from "./engine/selectRing";
-import { StreetDriver } from "./engine/streetDrive";
+import { StreetDriver, type DriveSpec } from "./engine/streetDrive";
 import { applyStudioAssets } from "./engine/studioTextures";
 import { ThoughtBadge } from "./engine/thoughtBubble";
 import { playFoleyCelebrate, playFoleyDoor, playFoleyTap } from "./sound";
-import { furnishSteps, type HomeBuild } from "./furnish";
+import { furnishSteps, type HomeBuild, type HomeItem } from "./furnish";
 import { attachGestures } from "./gestures";
 import { createHomeState, type HomeState, type HomeStateInput } from "./homeState";
+import { Labels } from "./labels";
 import { HomeLamps } from "./lamps";
 import type { Body } from "./mover";
+import type { Look, OutfitId } from "./parts/characters/types";
 import { logPerfSummary, markSettled, markStage } from "./perf";
 import { getPlace, needPlace, placeIfBuilt, prepareAhead, visitors, type PlaceBuild, type PlaceTap, type PlaceView } from "./places";
 import { visitorArea } from "./placesTypes";
-import { HOME_ROOMS, WALLS, roomAt, type Point, type Rect, type RoomId } from "./plan";
+import { HOME, HOME_ROOMS, WALLS, roomAt, type Point, type Rect, type RoomId } from "./plan";
 import { Robot } from "./robot";
 import type { PlaceId, Scene3D, SpotId, TapTarget, Using, Who } from "./sceneTypes";
 import { buildShell } from "./shell";
-import { TV_CHANNELS, weightOf } from "./screens";
+import { TV_CHANNELS, type PcMode } from "./screens";
 import { createStage, SKY, type Stage } from "./stage";
 import { createTaps } from "./taps";
 import { bestYaw, type Subject } from "./viewpoint";
-import {
-  AWAY_MS, FADE_MS, HOME_RECT, HURRY, LOOKS_INTO, OPEN_YAW, OWN_ANGLE_MS, PEOPLE_MS, SALE_NAME,
-  STARTS_SOMETHING, STREET_VIEW, TOGETHER, VIEW_FOV, WAIST, WINGS, isPlace,
-  type DrinkKind, type FitnessMode, type Focus3D, type HomeView, type HomeViewControls,
-  type House3DProps, type VacuumMode, type VacuumRoom, type VacuumState, OUTFITS,
-} from "./house3d/types";
-import { BODY, Freight, freezeStill, homeBlocks, placeBlocks, sameSpace, under, warmUp } from "./house3d/sceneHelpers";
-import { createOverlayController } from "./house3d/overlayController";
-import { attachHomeDebug } from "./house3d/debugBridge";
 
 export type { Scene3D } from "./sceneTypes";
-export { drawPcScreen, drawTvScreen, TV_CHANNELS, weightOf, type PcMode } from "./screens";
+export { drawPcScreen, drawTvScreen, TV_CHANNELS, type PcMode } from "./screens";
 export type { OutfitId } from "./parts/characters/types";
+
+/* ------------------------------------------------------------------ */
+/* The 3D view of the home: puts the house, the furniture, the people   */
+/* and the camera together, runs the one frame loop and turns taps into */
+/* what the interface understands.                                      */
+/* ------------------------------------------------------------------ */
+
+/* Capture mode lives in capture.ts: inspect detection (params, flags,
+   webdriver, headless UA, software WebGL), the runtime pause a capture
+   tool can trigger, and the audit-ready markers. Re-exported here so
+   the interface keeps importing them from the 3D view. */
 export { INSPECT_MODE, INSPECT_REASON } from "./capture";
-export {
-  OUTFITS,
-  type DrinkKind, type FitnessMode, type Focus3D, type HomeViewControls,
-  type House3DProps, type VacuumMode, type VacuumRoom, type VacuumState,
+
+export type Focus3D = CameraFocus;
+export type VacuumMode = "docked" | "cleaning" | "paused" | "manual";
+export type VacuumRoom = "master" | "living" | "kitchen" | "leisure" | "guest" | "hall";
+export interface VacuumState {
+  mode: VacuumMode;
+  room: VacuumRoom;
+  /** In the units of the first floor plan, as saved; plan.ts turns them into world units. */
+  x: number;
+  y: number;
+}
+export type FitnessMode = "dumbbell" | "hoop" | "scale";
+export type DrinkKind = "coffee-americano" | "coffee-latte" | "milktea" | "milktea-pearl" | "tea" | "wellness-tea";
+
+/** Camera and view controls the interface can call. */
+export interface HomeViewControls {
+  rotate: (dYawDeg: number) => void;
+  zoom: (factor: number) => void;
+  /** Where the robot vacuum is right now, and whether it is on its way somewhere. */
+  vacuum: () => { x: number; z: number; running: boolean } | null;
+  /** Where something is on screen right now: CSS px from the top left corner of the view, just above it. Null when it is not on
+      screen (behind the camera, well outside, or somewhere else). Cheap enough for every frame. */
+  project: (t: TapTarget) => { x: number; y: number } | null;
+  decorateRotate?: () => void;
+  decorateReset?: () => void;
+  startStreetDrive?: (spec: DriveSpec) => boolean;
+}
+
+export const OUTFITS: { id: OutfitId; label: string; tuan: string; shu: string; legs: string }[] = [
+  { id: "home", label: "家居服", tuan: "#5b7fa6", shu: "#e58aa5", legs: "#5a4632" },
+  { id: "outing", label: "出門裝", tuan: "#3fa7c9", shu: "#f2c14e", legs: "#3a4a6b" },
+  { id: "sport", label: "運動裝", tuan: "#93ad8a", shu: "#ff8fab", legs: "#2e2e36" },
+  // Pajamas are deep indigo / violet with indigo legs — deliberately far
+  // from every day outfit (steel blue / pink home clothes included), so
+  // night clothes never read as a paler version of the day clothes.
+  { id: "pajamas", label: "睡衣", tuan: "#43307e", shu: "#8e6cc8", legs: "#5b4b9e" },
+  { id: "formal", label: "正式裝", tuan: "#2e2e44", shu: "#a83a5a", legs: "#1c1c22" },
+];
+
+/** Weight in kg derived from each person's saved workout count. */
+export function weightOf(kind: "tuan" | "shu", fit: number): number {
+  const w = kind === "tuan" ? 70 - fit * 0.08 : 54 - fit * 0.06;
+  return Math.round(Math.max(w, kind === "tuan" ? 62 : 47.5) * 10) / 10;
+}
+
+
+/* ---------------- the view ---------------- */
+
+export interface House3DProps {
+  scene: Scene3D;
+  /** "follow", "free", "all", a room or an outing. */
+  focus: Focus3D;
+  /** Who the camera follows and who walks when the floor is tapped. */
+  controlWho: Who;
+  /** Camera follows 小小團 instead of the controlled person. */
+  followBaby?: boolean;
+  /** Raised by the interface when the view should go back to the person even though focus is "follow" already. */
+  followNonce: number;
+  /** The view changed by itself: a gesture let go of the person, or a room was tapped in the whole view. */
+  onFocusChange: (focus: Focus3D) => void;
+  /** Height of the panel over the bottom of the view, CSS px. */
+  bottomInset?: number;
+  viewRef?: RefObject<HomeViewControls | null>;
+  /** Called once for every tap, with what the finger landed on and where (CSS px from the top left corner of the view). When it is
+      given, none of the other tap callbacks is called and nothing opens or switches by itself. Two things stay with the view: in
+      the whole view a tap zooms into the room, and a double tap on a person brings the opening view back. */
+  onTarget?: (t: TapTarget, screen: { x: number; y: number }) => void;
+  onPersonTap: (who: Who) => void;
+  /** Called first for every tap that is not on a person. True: the tap only closed a panel. */
+  onBackgroundTap?: () => boolean;
+  /** Where the controlled person is: a room, or the place outside. */
+  onRoomChange?: (room: RoomId | PlaceId | "out") => void;
+  /** Someone has reached the spot the scene names. */
+  onArrive?: (who: Who, spot: SpotId) => void;
+  /** World floor point. */
+  onGroundClick: (x: number, z: number) => void;
+  /** A piece without a button of its own was tapped; the person may walk over to it. */
+  onItemTap?: (itemId: string, label: string) => void;
+  night: boolean;
+  golden?: number;
+  rain?: boolean;
+  theme?: import("./engine/homeThemes").HomeThemeId;
+  residence?: string;
+  decorating?: boolean;
+  onDecorSelect?: (label: string | null) => void;
+  vacuum: VacuumState;
+  onVacuumClick: () => void;
+  onSaleClick: (item: string) => void;
+  onInteract: (label: string, line: string) => void;
+  onTvClick: () => void;
+  onPcClick: () => void;
+  tvFilm: number;
+  tvPlaying: boolean;
+  /** Phone call / photo pose the couple should hold right now. */
+  callState?: { phase: "ringing" | "talking" | "photo"; video: boolean } | null;
+  pcMode: PcMode;
+  fitness: { tuan: number; shu: number };
+  onFitnessClick: (mode: FitnessMode) => void;
+  onDrinkClick: (kind: "coffee" | "milktea" | "kettle") => void;
+  drink: { kind: DrinkKind; phase: number } | null;
+  onWellnessClick: (kind: "foot" | "cupping") => void;
+  onLaundryClick: () => void;
+  outfits: { tuan: OutfitId; shu: OutfitId };
+  looks?: { tuan: Look | null; shu: Look | null };
+  onWardrobeClick: () => void;
+}
+
+const isPlace = (f: string): f is PlaceId => f !== "home" && isInTown(f);
+/** Wider parts of the home that saved views may still name. */
+const WINGS: Partial<Record<Focus3D, RoomId[]>> = {
+  suite: ["master", "wardrobe", "masterBath"], living: ["livingRoom", "kitchen"], east: ["leisure", "guest", "guestBath"], bed: ["master"],
 };
+const HOME_RECT: Rect = [HOME.x1, HOME.z1, HOME.x2, HOME.z2];
+/** What starts an activity by itself, so nobody is also sent walking to the piece. */
+const STARTS_SOMETHING = new Set(["洗菜", "水槽水龍頭", "切菜區", "煮飯區", "電飯煲", "洗碗", "洗碗機", "大圓真皮轉椅", "大沙發", "陽台休閒椅"]);
+const VIEW_FOV = 35;
+/** Looking from the front door side, a little from the right. */
+const OPEN_YAW = 12;
+/** A little above the hips of someone standing: what the follow camera looks at. */
+const WAIST = 0.74;
+/** Two people at most this far apart are looked at together. */
+const TOGETHER = 3.1;
+/** After turning the view themselves people keep their angle for this long, whatever starts meanwhile. */
+const OWN_ANGLE_MS = 60_000;
+/** Spots where the inside or the front of the piece is what counts. */
+const LOOKS_INTO = /^(door|window):|^(laundry|fridge|wardrobe)\.|^item:(washer|fridge|standing-mirror|wardrobe-\w+|guest-wardrobe|vanity-table|guest-vanity-table|dresser-master|guest-dresser|linen-cabinet|bath-cabinet|guest-cabinet|shoe-cabinet|bookshelf|bookshelf-master|leisure-shelf|buffet|sideboard|dressing-island)\./;
+const FADE_MS = 170;
+/** A place without a street waits this long behind the veil for the other people there. */
+const PEOPLE_MS = 700;
+/** The page was out of sight for so long: they have got where they were going meanwhile. */
+const AWAY_MS = 60_000;
+/** Walking is this much faster when nobody wants to watch all of the way. */
+const HURRY = 3;
+/** Out in the street the view stands back a little, so that the houses are seen too. */
+const STREET_VIEW = { yaw: 18, dist: 1.95, pitch: 30 };
+/** How near the controlled person must stand for the name of a piece to show. */
+const NEAR = 1.2;
+
+interface HomeView {
+  set(p: House3DProps, was: House3DProps): void;
+  rotate(deg: number): void;
+  zoom(factor: number): void;
+  vacuum(): { x: number; z: number; running: boolean } | null;
+  project(t: TapTarget): { x: number; y: number } | null;
+  decorateRotate(): void;
+  decorateReset(): void;
+  startStreetDrive(spec: DriveSpec): boolean;
+  tapNear(): void;
+  hurry(on: boolean): void;
+  dispose(): void;
+}
 
 function openHomeView(
   host: HTMLElement, veil: HTMLElement, near: HTMLButtonElement, layer: HTMLElement, latest: { current: House3DProps }, onWay: (on: boolean) => void,
@@ -139,12 +289,22 @@ function openHomeView(
       anchor.companion.copy(anchor.primary);
       return anchor;
     }
+    if (props().followBaby) {
+      anchor.id = "baby";
+      actors.babyWorldPos(anchor.primary);
+      anchor.primary.y = Math.max(0.45, anchor.primary.y);
+      anchor.companion.copy(anchor.primary);
+      return anchor;
+    }
     anchor.primary.set(me.pos.x, height0(me), me.pos.z);
     if (paired > 0) anchor.primary.lerp(v2.set(mate.pos.x, height0(mate), mate.pos.z), 0.5 * paired * paired * (3 - 2 * paired));
+    // Evening first frame: pull the follow anchor toward 小小團 in the
+    // living room so the whole family (and his nameplate) is in frame.
+    const hr = Number(new Intl.DateTimeFormat("en-AU", { hour: "numeric", hour12: false, timeZone: "Australia/Adelaide" }).format(new Date()));
+    if (area === "home" && hr >= 19 && hr < 22) { actors.babyWorldPos(v2); anchor.primary.lerp(v2, width < height ? 0.65 : 0.45); }
     anchor.companion.copy(mate.pos);
     return anchor;
   };
-  const v = new THREE.Vector3();
   const v2 = new THREE.Vector3();
   const updatePair = (dt: number, snap: boolean): void => {
     const goal = mateNear(true) && (!controlled()!.mover.moving || controlled()!.together) ? 1 : 0;
@@ -156,7 +316,7 @@ function openHomeView(
     viewport: () => ({ width, height }),
     clampTarget: (t) => {
       if (actors?.vehicleFocus()) return t; // the road runs past the area bounds
-      const [x1, z1, x2, z2] = inTheTown(area) ? TOWN_BOUNDS : areaBounds();
+      const [x1, z1, x2, z2] = props().followBaby ? HOME_RECT : inTheTown(area) ? TOWN_BOUNDS : areaBounds();
       t.x = Math.min(x2 - 0.4, Math.max(x1 + 0.4, t.x));
       t.z = Math.min(z2 - 0.4, Math.max(z1 + 0.4, t.z));
       t.y = Math.min(1.2, Math.max(0, t.y));
@@ -244,7 +404,12 @@ function openHomeView(
       q.middle = p.pos.y + (top - p.pos.y) * 0.5;
       inView.push(q);
     }
-    if (area === "home" && me.goal?.chase === "cat" && actors.cat.pos.distanceTo(me.pos) < TOGETHER) {
+    if (props().followBaby && area === "home") {
+      const q = eyes[2]!;
+      const bp = actors.babyWorldPos(v);
+      q.x = bp.x; q.z = bp.z; q.head = bp.y + 0.35; q.middle = bp.y;
+      inView.push(q);
+    } else if (area === "home" && me.goal?.chase === "cat" && actors.cat.pos.distanceTo(me.pos) < TOGETHER) {
       const q = eyes[2]!;
       const { x, y, z } = actors.cat.pos;
       q.x = x;
@@ -364,6 +529,7 @@ function openHomeView(
   let wish: PlaceId | null = null;
   const canShow = (id: AreaId): boolean => id === "home" || id === "town" || placeIfBuilt(id) !== null;
   const wantedArea = (): AreaId => {
+    if (props().followBaby) return "home"; // 小小團 is at home (or at the front door for school)
     const f = rig.focus;
     if (f !== "follow" && f !== "free") return isPlace(f) ? f : "home";
     const { x, z } = rig.target;
@@ -463,7 +629,10 @@ function openHomeView(
   const fadeOver = (nowMs: number): void => {
     const sofa = state!.roundSofaAngle();
     if (!veiledAt) {
-      if (rig.focus !== "free" && !(rig.focus === "follow" && controlled()!.leaps)) return actors!.leap(sofa);
+      // Dragging the camera never flashes a veil/black frame: settle
+      // the scene in place instead of fading over it.
+      if (rig.focus === "free") { actors!.leap(sofa); showNow(); return; }
+      if (!(rig.focus === "follow" && controlled()!.leaps)) return actors!.leap(sofa);
       cover(area === "home" ? "出門囉…" : "在路上…");
       veil.style.transition = `opacity ${FADE_MS}ms ease-out`;
       veil.style.opacity = "1";
@@ -525,16 +694,112 @@ function openHomeView(
     if (host.dataset.cameraFollowTarget !== readout.followTarget) host.dataset.cameraFollowTarget = readout.followTarget;
   };
 
-  /* ---- names, tap ring, nearby item prompt ---- */
-  const overlay = createOverlayController({
-    layer, near, world3, camera, reduced,
-    getViewport: () => ({ width, height, inset, covered }),
-    getState: () => ({
-      actors, home, area, wholeView: shell.wholeView(),
-      followMode: rig.mode === "follow", controlled: controlled(), clearing,
-    }),
-  });
-  const { labels, markFloor, placeNames, updateRing, updateNear } = overlay;
+  /* ---- names ---- */
+  const labels = new Labels(layer, reduced);
+  const v = new THREE.Vector3();
+  let catNamed = 0;
+  const onScreenPx = (p: THREE.Vector3): [number, number] => {
+    p.project(camera);
+    return [((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height];
+  };
+  const placeNames = (dt: number): void => {
+    if (!actors) return;
+    const unitPx = height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+    const whole = area === "home" && shell.wholeView();
+    for (const [i, p] of actors.people.entries()) {
+      const q = labels.heads[i]!;
+      const d = p.char.headTop(v).distanceTo(camera.position);
+      // close up everybody knows who it is
+      q.on = p.area === area && d > 4.2;
+      if (!q.on) continue;
+      q.depth = d;
+      q.r = (0.27 * unitPx) / d;
+      v2.copy(v);
+      v2.y -= 0.3;
+      [q.x, q.y] = onScreenPx(v);
+      [q.faceX, q.faceY] = onScreenPx(v2);
+    }
+    // libie's name shows for a moment when she is tapped
+    catNamed = Math.max(0, catNamed - dt);
+    const c = labels.catHead;
+    c.on = catNamed > 0 && area === "home";
+    if (c.on) {
+      actors.cat.char.headTop(v);
+      v.y += 0.05;
+      [c.x, c.y] = onScreenPx(v);
+    }
+    labels.update(dt, camera, width, height, whole, c.on);
+  };
+
+  /* ---- the ring where someone was sent ---- */
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.15, 0.2, 40).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: "#fffaf0", transparent: true, opacity: 0, depthWrite: false }),
+  );
+  ring.name = "walk-target";
+  ring.visible = false;
+  ring.renderOrder = 5;
+  world3.add(ring);
+  let ringLife = 0;
+  const markFloor = (x: number, z: number): void => {
+    ring.position.set(x, 0.045, z);
+    ringLife = 1;
+  };
+  const updateRing = (dt: number): void => {
+    ring.visible = ringLife > 0;
+    if (!ring.visible) return;
+    ringLife = Math.max(0, ringLife - dt / 1.1);
+    const k = 1 - ringLife;
+    ring.scale.setScalar(0.6 + 0.75 * (1 - (1 - k) ** 3));
+    (ring.material as THREE.MeshBasicMaterial).opacity = Math.min(1, ringLife * 1.6) * 0.9;
+  };
+
+  /* ---- the name of the piece one is standing at ---- */
+  let nearItem: HomeItem | null = null;
+  let nearCheck = 0;
+  const findNear = (): HomeItem | null => {
+    const me = controlled();
+    if (!home || !me || area !== "home" || !me.idle || rig.mode !== "follow" || inset > 0 || covered) return null;
+    let best: HomeItem | null = null;
+    let bestD = NEAR;
+    const { x, z } = me.pos;
+    const room = roomAt(x, z);
+    const fx = Math.sin(me.char.root.rotation.y);
+    const fz = Math.cos(me.char.root.rotation.y);
+    for (const id in home.items) {
+      const it = home.items[id]!;
+      if (!it.label || it.room !== room || !it.piece.visible) continue;
+      let d = it.solid.length ? Infinity : Math.hypot(it.x - x, it.z - z);
+      for (const r of it.solid) d = Math.min(d, Math.hypot(Math.max(r[0] - x, 0, x - r[2]), Math.max(r[1] - z, 0, z - r[3])));
+      if (d > NEAR) continue;
+      // what one is looking at counts as closer
+      const dx = it.x - x;
+      const dz = it.z - z;
+      d += 0.35 * (1 - (dx * fx + dz * fz) / (Math.hypot(dx, dz) || 1));
+      if (d < bestD && !clearing?.isGone(id)) { bestD = d; best = it; }
+    }
+    return best;
+  };
+  const updateNear = (dt: number): void => {
+    nearCheck -= dt;
+    if (nearCheck <= 0) {
+      nearCheck = 0.25;
+      const next = findNear();
+      if (next !== nearItem) {
+        nearItem = next;
+        if (next) near.firstElementChild!.textContent = next.label;
+        near.style.display = next ? "flex" : "none";
+        near.style.opacity = next ? "1" : "0";
+        near.style.pointerEvents = next ? "auto" : "none";
+        near.tabIndex = next ? 0 : -1;
+      }
+    }
+    if (!nearItem) return;
+    v.set(nearItem.x, nearItem.y + Math.min(1.5, nearItem.piece.userData.piece.height) + 0.12, nearItem.z).project(camera);
+    const x = THREE.MathUtils.clamp(((v.x + 1) / 2) * width, 56, width - 56);
+    const y = THREE.MathUtils.clamp(labels.clearOf(x, ((1 - v.y) / 2) * height, near.offsetWidth, 26), 96, height - 120);
+    near.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -35px)`;
+  };
 
   /* ---- taps ---- */
   const ray = new THREE.Raycaster();
@@ -735,7 +1000,7 @@ function openHomeView(
       if (!char.action && pos.y < 0.05) char.hop();
       selectRing.show(pos.x, pos.z, 0.42, "#ffd98a");
       burst.emit(pos, "heart", 5);
-      overlay.showCatName(2.5);
+      catNamed = 2.5;
     } else if (t.kind === "floor") markFloor(t.x, t.z);
     // the door they stand at already: the other way round
     if ((t.kind === "door" || t.kind === "window") && actors) {
@@ -835,7 +1100,7 @@ function openHomeView(
     }
     if (hit && "cat" in hit) {
       actors!.cat.char.hop();
-      overlay.showCatName(2.5);
+      catNamed = 2.5;
       p.onInteract("libie", "libie 跳起來蹭你，擼擼牠");
       return;
     }
@@ -1331,21 +1596,71 @@ function openHomeView(
   });
 
   /* ---- for tests ---- */
-  attachHomeDebug({
-    canvas, world3, camera, stage, rig, getView: () => view, latest,
-    getState: () => ({
-      ready, covered, shown, wish, town, stepMs, area, frames, actors, robot,
-      home, place, nearItem: overlay.getNearItem(), clearing, t,
-    }),
-    setHurry: (on) => { hurry = on; },
-    setProbe: (fn) => { probe = fn; },
-    setForced: (s) => { forced = s; },
-    setWalking: (on) => { walking = on; },
-    clearingOf, useItem, targetAt,
-    openWithView: (v) => { tried = v; openOn(); tried = null; },
-    drawSnap: () => { snapCamera = true; publishedAt = -Infinity; draw(0.016, performance.now()); },
-    tick: (sec) => draw(sec, performance.now()),
-    skip: (sec) => {
+  const describe = (p: PersonActor) => ({
+    x: +p.pos.x.toFixed(3), y: +p.pos.y.toFixed(3), z: +p.pos.z.toFixed(3), area: p.area, phase: p.phase, busy: p.char.busy,
+    pose: p.char.pose, action: p.char.action, seated: p.seated, spot: p.at?.key ?? null, goal: p.goal?.key ?? null,
+    way: p.bound, together: p.together, seen: p.char.root.visible,
+    speed: +p.mover.speed.toFixed(2), left: +p.mover.left.toFixed(2), arrived: p.arrived, heading: +p.char.root.rotation.y.toFixed(2),
+  });
+  (window as unknown as { __HOME_DEBUG__?: unknown }).__HOME_DEBUG__ = {
+    get ready() { return ready && !covered && shown; },
+    get veil() { return covered; },
+    get wish() { return wish; },
+    town: () => town,
+    hurry: (on: boolean) => { hurry = on; },
+    /** The place they are on the way to, at once. */
+    build: () => { if (wish && !placeIfBuilt(wish)) { const q = getPlace(wish); clearingOf(q); actors?.placeBuilt(q.id); while (!q.prepare()); } },
+    get loading() { return stepMs; },
+    get area() { return area; },
+    get frames() { return frames; },
+    people: () => actors && { tuan: describe(actors.tuan), shu: describe(actors.shu) },
+    cat: () => actors && { x: +actors.cat.pos.x.toFixed(3), y: +actors.cat.pos.y.toFixed(3), z: +actors.cat.pos.z.toFixed(3), phase: actors.cat.phase, pose: actors.cat.char.pose, action: actors.cat.char.action },
+    vacuum: () => robot && { ...robot.pose },
+    near: () => nearItem?.id ?? null,
+    gone: () => clearing?.gone() ?? [],
+    blocks: () => clearing?.list() ?? [],
+    /** Turns the camera, for pictures. */
+    look: (yaw: number, pitch?: number, dist?: number) => rig.point(yaw, pitch, dist),
+    /** The same as a finger on that piece. */
+    tap: (id: string) => useItem(id),
+    /** What a tap at these page px would give, without doing it. In the whole view a tap only zooms. */
+    target: (x: number, y: number) => {
+      const box = canvas.getBoundingClientRect();
+      return rig.isWhole ? null : targetAt(x - box.left, y - box.top);
+    },
+    /** Listens to taps as if the interface had given onTarget; null gives them back to it. */
+    onTarget: (fn: House3DProps["onTarget"] | null) => { probe = fn; },
+    /** Where a target is, px from the corner of the view. */
+    where: (t: TapTarget) => view.project(t),
+    items: () => Object.keys(home?.items ?? {}),
+    spots: () => Object.keys(home?.spots ?? {}),
+    item: (id: string) => { const it = home?.items[id]; return it ? [it.x, it.y, it.z, it.ry] : null; },
+    taps: () => (place?.taps ?? []).map((q) => ({ label: q.label, at: q.box.getCenter(new THREE.Vector3()).toArray() })),
+    path: (who: Who) => actors?.[who].mover.path,
+    blocked: (x: number, z: number, r?: number) => actors?.world.area(area).nav.blocked(x, z, r),
+    /** Sends someone to a named spot or a floor point until the next change of the scene. */
+    go: (who: Who, to: SpotId | Point) => actors?.order(who, to),
+    /** Puts the two (and what is on) into any scene; null gives the scene back to the interface. */
+    scene: (patch: Partial<Scene3D> | null) => {
+      const was = latest.current;
+      forced = null;
+      const p = { ...was, scene: patch ? { ...was.scene, walk: undefined, ...patch } : was.scene };
+      view.set(p, was);
+      latest.current = p;
+      forced = patch ? p.scene : null;
+    },
+    /** Stops the pictures, for a screenshot; people stay as they are. */
+    hold: (on: boolean, walk = false) => { walking = walk; setAnimationPaused(on, "debug-hold"); },
+    /** The view as it opens on the person in focus. */
+    open: (view: PlaceView | null = null) => { tried = view; openOn(); tried = null; },
+    /** Everybody in the place on screen, at once. */
+    crowd: () => { while (place && !place.prepare()); },
+    /** One picture now, with the camera where it is heading. */
+    draw: () => { snapCamera = true; publishedAt = -Infinity; draw(0.016, performance.now()); },
+    /** One frame of this length, as while playing. */
+    tick: (sec: number) => draw(sec, performance.now()),
+    /** Lets time pass without drawing. */
+    skip: (sec: number) => {
       const from = performance.now();
       for (let s = 0; s < sec; s += 0.05) {
         move(0.05);
@@ -1355,7 +1670,15 @@ function openHomeView(
         rig.update(0.05, from);
       }
     },
-  });
+    /** Where a world point is on screen, CSS px. */
+    project: (x: number, y: number, z: number) => {
+      const q = new THREE.Vector3(x, y, z).project(camera);
+      const box = canvas.getBoundingClientRect();
+      return [box.left + ((q.x + 1) / 2) * box.width, box.top + ((1 - q.y) / 2) * box.height];
+    },
+    three: { scene: world3, camera, renderer: stage.renderer },
+    heads: () => actors!.people.map((p) => p.char.headTop(new THREE.Vector3()).toArray().map((n) => +n.toFixed(2))),
+  };
 
   /* ---- go ---- */
   stage.setNight(props().night, true);
@@ -1410,7 +1733,8 @@ function openHomeView(
         rig.setBottomInset(inset);
         if (rig.asFramed) applyFocus(rig.focus); // the whole house still fits above the panel
       }
-      if (p.followNonce !== was.followNonce) applyFocus("follow");
+      if (p.followBaby !== was.followBaby) { rig.setFollowDistance(p.followBaby ? 0.42 : 1); if (p.followBaby) applyFocus("follow"); }
+      else if (p.followNonce !== was.followNonce && !p.followBaby) applyFocus("follow");
       else if (p.focus !== was.focus && p.focus !== rig.focus) applyFocus(p.focus);
       if (still()) redraw();
     },
@@ -1439,7 +1763,7 @@ function openHomeView(
       if (still()) redraw();
     },
     hurry: (on) => { hurry = on; },
-    tapNear: () => { const it = overlay.getNearItem(); if (it) useItem(it.id); },
+    tapNear: () => { if (nearItem) useItem(nearItem.id); },
     dispose() {
       cancelAnimationFrame(raf);
       detach();
@@ -1464,6 +1788,160 @@ function openHomeView(
     },
   };
   return view;
+}
+
+/** Kitchen and hall are one open space. */
+const sameSpace = (a: RoomId | null, b: RoomId | null): boolean => a === b || (a === "hall" && b === "kitchen") || (a === "kitchen" && b === "hall");
+
+/** The furniture as boxes. What hangs on a wall goes with its wall, what is carried around is small. */
+/** Beds and desks are low but for one part. */
+const BODY: Record<string, number> = { bed: 0.62, "guest-bed": 0.6, desk: 0.76, "coffee-table": 0.46 };
+function homeBlocks(home: HomeBuild): Block[] {
+  const out: Block[] = [];
+  const rugs = Object.values(home.items).filter((it) => it.y < 0.05 && it.bounds.max.y < 0.06 && it.bounds.max.x > 0.7);
+  for (const it of Object.values(home.items)) {
+    const b = it.bounds;
+    if (b.isEmpty() || it.y + b.max.y < 0.08 || it.piece.parent?.name.includes("@") || it.piece.position.x !== it.x && Math.abs(it.piece.position.x - it.x) > 0.01) continue;
+    const block = blockOf(it.id, it.room, it.x, it.z, it.ry, b, it.y + b.max.y);
+    block.body = BODY[it.id];
+    const reach = Math.hypot(block.hx, block.hz);
+    block.onRug = rugs.some((r) => {
+      const turned = Math.abs(Math.sin(r.ry)) > 0.7;
+      const [hx, hz] = turned ? [r.bounds.max.z, r.bounds.max.x] : [r.bounds.max.x, r.bounds.max.z];
+      const k = r.piece.scale.x;
+      return Math.abs(r.x - block.x) < hx * k + reach && Math.abs(r.z - block.z) < hz * k + reach;
+    });
+    out.push(block);
+  }
+  return out;
+}
+/** The piece a tap box of a place stands for: the one that fills most of it. None for a zone with several things in it. */
+function under(box: THREE.Box3, blocks: readonly Block[]): Block | null {
+  const w = box.max.x - box.min.x;
+  const d = box.max.z - box.min.z;
+  let best: Block | null = null;
+  let most = 0.4;
+  for (const b of blocks) {
+    const c = Math.abs(Math.cos(b.ry));
+    const s = Math.abs(Math.sin(b.ry));
+    const hx = b.hx * c + b.hz * s;
+    const hz = b.hx * s + b.hz * c;
+    const over = Math.min(box.max.x, b.x + hx) - Math.max(box.min.x, b.x - hx);
+    const deep = Math.min(box.max.z, b.z + hz) - Math.max(box.min.z, b.z - hz);
+    if (over <= 0 || deep <= 0 || box.min.y > b.top) continue;
+    const share = (over * deep) / Math.max(w * d, 4 * hx * hz);
+    if (share > most) { most = share; best = b; }
+  }
+  return best;
+}
+/** The same for a place outside, where the pieces only tell their footprint. */
+function placeBlocks(group: THREE.Group): Block[] {
+  const out: Block[] = [];
+  /** Some kinds stand there several times; every one gets a name of its own. */
+  const names = new Map<string, number>();
+  const nameOf = (o: THREE.Object3D): string => {
+    const n = (names.get(o.name) ?? 0) + 1;
+    names.set(o.name, n);
+    return n > 1 ? `${o.name}#${n}` : o.name;
+  };
+  const at = new THREE.Vector3();
+  const size = new THREE.Vector3();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const b = new THREE.Box3();
+  group.updateMatrixWorld(true);
+  const walk = (o: THREE.Object3D): void => {
+    const info = (o.userData as { piece?: { footprint: readonly number[]; height: number; mount?: string; crown?: readonly [number, number] } }).piece;
+    if (info) {
+      if (!info.footprint[0] || info.height < 0.55 || (info.mount ?? "floor") !== "floor") return;
+      o.matrixWorld.decompose(at, q, size);
+      const [w, d] = info.crown ? [info.crown[0], info.crown[0]] : (info.footprint as [number, number]);
+      const reach = o.userData.reach as THREE.Box3 | undefined;
+      const over = Math.max(w, d) > 1.9 ? 0.2 : 0.12;
+      b.min.set(-w / 2 - over, 0, -d / 2 - over);
+      b.max.set(w / 2 + over, info.height, d / 2 + over);
+      if (reach && !info.crown) b.union(reach); // some parts are already joined with their neighbours, so neither is enough alone
+      out.push({ ...blockOf(nameOf(o), null, at.x, at.z, e.setFromQuaternion(q, "YXZ").y, b, at.y + info.height), onFloor: true, above: info.crown?.[1] });
+      return;
+    }
+    for (const c of o.children) walk(c);
+  };
+  walk(group);
+  return out;
+}
+function blockOf(id: string, room: RoomId | null, x: number, z: number, ry: number, b: THREE.Box3, top: number): Block {
+  const cx = (b.min.x + b.max.x) / 2;
+  const cz = (b.min.z + b.max.z) / 2;
+  const c = Math.cos(ry);
+  const s = Math.sin(ry);
+  return { id, room, x: x + cx * c + cz * s, z: z + cz * c - cx * s, ry, hx: (b.max.x - b.min.x) / 2, hz: (b.max.z - b.min.z) / 2, top };
+}
+
+/** The names the sale list uses. */
+const SALE_NAME: Record<string, string> = { "sale-chair": "Sihoo M57 椅子" };
+
+/** Merged, nameless meshes never move by themselves, so three need not work out their place every frame. */
+function freezeStill(root: THREE.Object3D): void {
+  root.updateMatrixWorld(true);
+  const walk = (o: THREE.Object3D) => {
+    if (o.name.startsWith("mv-")) return;
+    if (o instanceof THREE.Mesh && o.name === "" && o.children.length === 0) o.matrixAutoUpdate = false;
+    for (const c of o.children) walk(c);
+  };
+  walk(root);
+}
+
+/** Compiles every material before it is needed. Meshes that were merged away keep their material but have nothing to
+    draw; a shared material compiled for one of those would come out without its vertex colours. */
+function warmUp(renderer: THREE.WebGLRenderer, scene: THREE.Object3D, camera: THREE.Camera, lights?: THREE.Scene): void {
+  const empty: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
+  scene.traverse((o) => { if (o instanceof THREE.Mesh && o.layers.mask === 0) empty.push([o, o.material]); });
+  for (const [o] of empty) o.material = [];
+  renderer.compile(scene, camera, lights);
+  for (const [o, m] of empty) o.material = m;
+}
+
+/** Brings the shapes and pictures of a place to the graphics chip a few at a time while they are still on the way, so that
+    its door does not open with a jerk: each is drawn once into a picture of one pixel. */
+class Freight {
+  private readonly shapes: THREE.BufferGeometry[] = [];
+  private readonly pictures: THREE.Texture[] = [];
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.Camera();
+  private readonly load = new THREE.Mesh(undefined, new THREE.MeshBasicMaterial());
+  private readonly pixel = new THREE.WebGLRenderTarget(1, 1);
+  constructor(private readonly renderer: THREE.WebGLRenderer) {
+    this.load.frustumCulled = false;
+    this.scene.add(this.load);
+  }
+  add(root: THREE.Object3D): void {
+    const known = new Set<unknown>();
+    root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || o.layers.mask === 0 || o instanceof THREE.SkinnedMesh) return;
+      const g = o.geometry as THREE.BufferGeometry;
+      if (!known.has(g) && g.getAttribute("position")) this.shapes.push(g);
+      known.add(g);
+      for (const m of [o.material].flat() as THREE.MeshStandardMaterial[]) {
+        for (const t of [m.map, m.emissiveMap, m.normalMap, m.roughnessMap]) {
+          if (t?.image && !known.has(t)) this.pictures.push(t);
+          known.add(t);
+        }
+      }
+    });
+  }
+  /** One small helping. */
+  send(): void {
+    const picture = this.pictures.pop();
+    if (picture) return this.renderer.initTexture(picture);
+    if (!this.shapes.length) return;
+    this.renderer.setRenderTarget(this.pixel);
+    for (let corners = 0; corners < 15000 && this.shapes.length;) {
+      this.load.geometry = this.shapes.pop()!;
+      corners += this.load.geometry.getAttribute("position").count;
+      this.renderer.render(this.scene, this.camera);
+    }
+    this.renderer.setRenderTarget(null);
+  }
 }
 
 export function House3D(props: House3DProps) {

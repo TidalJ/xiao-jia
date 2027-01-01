@@ -5,6 +5,7 @@ import { PLACES, type Place } from "./furnishTable";
 import { wallFaces, wingOf } from "./furnishWalls";
 import type { Anchor, Piece } from "./parts/shared/kit";
 import { BODY_R } from "./nav";
+import { registerChair } from "./chairs";
 import { OPENING_PLACES, OPENINGS, wallRects, type HomeOpening, type Point, type Rect, type RoomId } from "./plan";
 import { ACTS, BESIDE, HANDS, MORE, type HandDef, type MoreDef } from "./furnishHands";
 import type { PersonAction } from "./parts/characters/types";
@@ -350,6 +351,17 @@ export function* furnishSteps(): Generator<number, HomeBuild> {
     group.add(stretch);
     wallBase.push(stretch);
     wing(f.room).push({ piece: face, make: f.make, loose: false, still: true, cast: false, carrier: stretch });
+  }
+
+  /* Chairs that pull out to sit on: the four dining chairs and the two
+     desk chairs. Registered before the room merge; mv-/loose bones
+     keep the groups movable afterwards. */
+  const diningSet = items["dining-set"];
+  const chairGroups = (diningSet?.piece.userData.chairGroups ?? []) as THREE.Object3D[];
+  for (const cg of chairGroups) registerChair(cg, [0, 0.01], 0, 0.72);
+  for (const id of ["desk-chair-tuan", "desk-chair-shu"]) {
+    const it = items[id];
+    if (it) registerChair(it.piece, [0, 0.08], 0, 0.82);
   }
 
   const spots: Record<string, WorldSpot> = {};

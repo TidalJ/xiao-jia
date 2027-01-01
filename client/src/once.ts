@@ -27,6 +27,13 @@ export const LASTS: Readonly<Record<string, number | "stays">> = {
   talk: 6, wave: 3, cheer: 3, phone_out: 12, read_out: 14, press: 4, carry: 5, push: 6, acupuncture: 14, pulseArm: 16,
   browseClothes: 14, changeClothes: 7, mirrorPose: 9, tryShoe: 8, shoeWalk: 9, tryJewelry: 10, sleep_out: 16,
   eat_out: 20, drink_out: 18, sit_out: 14, side_out: 16, hug: 7, holdBaby: 10, washHands: 8, stir: 8,
+  "garden/harvest1": 13, "garden/harvest2": 13, "garden/harvest3": 13,
+  "garden/harvest4": 13, "garden/harvest5": 13, "garden/harvest6": 13,
+  "garden/eggs": 13, "garden/henFeed": 12, "garden/henPet": 11, "garden/henHome": 11,
+  "upstairs/stairsUp": 10, "upstairs/tenantMeal": 26, "upstairs/tenantChat": 14,
+  "upstairs/tenantRent": 10,
+  "upstairs/tenantVisit1": 12, "upstairs/tenantVisit2": 12, "upstairs/tenantVisit3": 12,
+  "upstairs/tenantVisit4": 12, "upstairs/tenantVisit5": 12,
 };
 /** Seconds they stand or sit there afterwards with nothing in hand, before they look for something quiet by themselves. */
 export const BREATH = 14;

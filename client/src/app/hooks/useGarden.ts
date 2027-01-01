@@ -9,10 +9,11 @@ import type { PlaceId } from "../../sceneTypes";
 import { playCluck, unlockAudio } from "../../sound";
 import { moneyText } from "../../wallet";
 import {
-  CUSTOMERS, HAGGLE_LINES, SELL_LINES, cropById, eggsReady, emptyPlot,
-  freshness, plotStage, seededPlots, sellValue,
-  type BasketItem, type Chickens, type Plot,
+  CUSTOMERS, HAGGLE_LINES, SELL_LINES, STAGE_LABEL, cropById, eggsReady, emptyPlot,
+  freshness, nextEggsLabel, plotStage, readyLabel, seededPlots, sellValue,
+  type BasketItem, type Chickens, type GardenEvent, type Plot,
 } from "../../garden";
+import type { Once } from "../useOnce";
 
 export interface GardenHookInput {
   seedPick: string;
@@ -27,6 +28,10 @@ export interface GardenHookInput {
   doThere: (place: PlaceId, step: number, keepTry?: boolean) => void;
   bump: (patch: { mood?: number; hunger?: number }) => void;
   say: (text: string) => void;
+  money: number;
+  setGardenEvent: Dispatch<SetStateAction<GardenEvent | null>>;
+  onceRefs: Once["refs"];
+  openOuting: () => void;
   showSpeech: (
     speaker: string, text: string, pitch: number, color: string,
     emotion?: "happy" | "calm" | "cry" | "affection", rate?: number,
@@ -87,27 +92,50 @@ function usePlotActions(ctx: GardenHookInput) {
       ]));
   };
 
+  /* Picking is acted out first: walk to that bed, crouch, pick into
+     the basket one by one — only when the picking is done does the
+     bed empty and the harvest land in the basket. */
   const harvestPlot = (index: number) => {
     const plot = ctx.gardenState.plots[index];
     const crop = plot?.crop ? cropById(plot.crop) : undefined;
-    if (!plot || !crop || plotStage(plot) < 5) {
-      ctx.say("還沒成熟呢，再等等，澆水施肥能快一點");
-      return;
-    }
-    ctx.setGardenState((g) => ({ plots: g.plots.map((p, i) => (i === index ? emptyPlot() : p)) }));
-    ctx.setBasket((b) => ({
-      items: [{ id: `${Date.now()}`, crop: crop.id, name: crop.name, kind: crop.kind, at: Date.now() }, ...b.items].slice(0, 40),
-    }));
-    runGardenStep(ctx, "harvest");
-    ctx.bump({ mood: 12 });
-    ctx.say(pickLine("harvest", [
-      `親手摘下${crop.name}放進籃子，${crop.blurb}，菜畦空出來可以再種`,
-      `收穫${crop.name}啦！自己種的摘下來最有成就感，提回廚房`,
-      `蹲下摘${crop.name}，一顆顆放好進籃子，新鮮水靈`,
-    ]));
+    if (!plot || !crop) { lookPlot(index); return; }
+    if (plotStage(plot) < 5) { lookPlot(index); return; }
+    unlockAudio();
+    ctx.setGardenEvent({ kind: "harvest", index, at: Date.now(), color: crop.fruit });
+    runGardenStep(ctx, `harvest${index + 1}`);
+    ctx.say(`菜畦${index + 1}的${crop.name}成熟啦，走過去蹲下親手摘，一樣一樣放進籃子`);
+    ctx.onceRefs.follow = () => {
+      ctx.setGardenState((g) => ({ plots: g.plots.map((p, i) => i === index ? emptyPlot() : p) }));
+      ctx.setBasket((b) => ({
+        items: [{ id: `${Date.now()}`, crop: crop.id, name: crop.name, kind: crop.kind, at: Date.now() }, ...b.items].slice(0, 40),
+      }));
+      ctx.setGardenEvent(null);
+      ctx.bump({ mood: 12 });
+      ctx.say(pickLine("harvest", [
+        `親手摘下${crop.name}放進籃子，${crop.blurb}，菜畦${index + 1}空出來可以再種，提回廚房煮或者擺攤賣都可以`,
+        `收穫${crop.name}啦！自己種的摘下來最有成就感，籃子提回廚房`,
+        `蹲下摘${crop.name}，一顆顆放好進籃子，新鮮水靈，菜畦空了隨時重種`,
+      ]));
+    };
   };
 
-  return { sowPlot, sowAllEmpty, tendPlot, harvestPlot };
+  /** Walk to a bed and look: empty, growing (how long left), or ready. */
+  const lookPlot = (index: number) => {
+    const plot = ctx.gardenState.plots[index];
+    const crop = plot?.crop ? cropById(plot.crop) : undefined;
+    runGardenStep(ctx, `look${index + 1}`);
+    if (!plot || !crop) {
+      ctx.say(`菜畦${index + 1}是空地，鬆好土啦，選種子就能播種`);
+      ctx.onceRefs.follow = () => ctx.openOuting();
+      return;
+    }
+    const stage = plotStage(plot);
+    ctx.say(stage >= 5
+      ? `菜畦${index + 1}的${crop.name}成熟啦，點植物就能親手摘進籃子`
+      : `菜畦${index + 1}的${crop.name}${STAGE_LABEL[stage]}，${readyLabel(plot)}，澆水施肥能快一點`);
+  };
+
+  return { sowPlot, sowAllEmpty, tendPlot, harvestPlot, lookPlot };
 }
 
 function useBasketActions(ctx: GardenHookInput) {
@@ -178,46 +206,91 @@ function useCoopActions(ctx: GardenHookInput) {
       : pickLine("buy-hen", ["母雞買回來啦，在園子走動啄食咯咯叫，明天去雞窩撿蛋", "母雞安家雞舍，餵飽了就下蛋，雞蛋做菜賣錢都可以"]));
   };
 
-  const feedChickens = () => {
+  const feedChickens = (henIndex = 0) => {
     if (ctx.chickens.count === 0) { ctx.say("還沒有雞，先買小雞或母雞回來養"); return; }
-    if (!ctx.spend(12, "雞飼料", "後花園雞舍", "小團小鼠")) return;
-    ctx.setChickens((c) => ({ ...c, fedAt: Date.now() }));
-    runGardenStep(ctx, "chickens");
+    if (ctx.money < 12) { ctx.say("雞飼料要 $12，錢包不夠啦"); return; }
     unlockAudio();
-    playCluck();
-    ctx.say(pickLine("feed-chickens", [
-      "撒飼料餵雞，母雞圍過來啄食咯咯叫，再添滿水碗",
-      "餵食餵水完成，雞吃得香，下蛋也勤快",
-      "雞飼料倒進食槽，libie 在旁邊看，不嚇雞",
-    ]));
+    ctx.setGardenEvent({ kind: "henFeed", index: henIndex, at: Date.now() });
+    runGardenStep(ctx, "henFeed");
+    window.setTimeout(() => playCluck(), 3500);
+    ctx.say("蹲下撒飼料，母雞和小雞圍過來啄食咯咯叫，libie 在花邊看著不嚇雞");
+    ctx.onceRefs.follow = () => {
+      if (!ctx.spend(12, "雞飼料", "後花園雞舍", "小團小鼠")) { ctx.setGardenEvent(null); return; }
+      ctx.setChickens((c) => ({ ...c, fedAt: Date.now() }));
+      ctx.setGardenEvent(null);
+      playCluck();
+      ctx.bump({ mood: 8 });
+      ctx.say(pickLine("feed-chickens", [
+        "餵食餵水完成，雞吃得香，下蛋也勤快，雞窩裡很快有蛋",
+        "母雞吃飽啦咯咯叫，小雞跟著媽媽啄，libie 在旁邊看不嚇雞",
+        "飼料撒完，水碗添滿，雞群心滿意足",
+      ]));
+    };
   };
 
   const collectEggs = () => {
     const ready = eggsReady(ctx.chickens);
     if (ready <= 0) {
-      ctx.say(ctx.chickens.count === 0 ? "還沒有雞，先買母雞回來養" : "雞窩還沒有蛋，餵飽母雞等等再來撿");
+      runGardenStep(ctx, "eggs");
+      ctx.say(ctx.chickens.count === 0
+        ? "雞窩空空的，還沒有雞，先買母雞回來養"
+        : `雞窩還沒有蛋，${nextEggsLabel(ctx.chickens)}，餵飽母雞下蛋快一點`);
       return;
     }
-    ctx.setChickens((c) => ({ ...c, eggs: 0, eggAt: Date.now() }));
-    ctx.setBasket((b) => ({
-      items: [
-        ...Array.from({ length: ready }, (_, i) => ({
-          id: `${Date.now()}-egg-${i}`, crop: "egg", name: "雞蛋", kind: "egg" as const, at: Date.now(),
-        })),
-        ...b.items,
-      ].slice(0, 40),
-    }));
-    runGardenStep(ctx, "chickens");
     unlockAudio();
-    playCluck();
-    ctx.say(pickLine("collect-eggs", [
-      `去雞窩撿了 ${ready} 個雞蛋，輕輕放進籃子，做菜吃或賣錢都可以`,
-      `撿蛋啦，${ready} 個還溫溫的，母雞咯咯叫像在邀功`,
-      `雞窩裡 ${ready} 個雞蛋收好啦，自家雞下的最香`,
-    ]));
+    ctx.setGardenEvent({ kind: "eggs", index: 0, at: Date.now() });
+    runGardenStep(ctx, "eggs");
+    window.setTimeout(() => playCluck(), 3200);
+    ctx.say(`雞窩裡有 ${ready} 個雞蛋，走過去蹲下一個一個撿進籃子，母雞在旁邊咯咯叫`);
+    ctx.onceRefs.follow = () => {
+      ctx.setChickens((c) => ({ ...c, eggs: 0, eggAt: Date.now() }));
+      ctx.setBasket((b) => ({
+        items: [
+          ...Array.from({ length: ready }, (_, i) => ({
+            id: `${Date.now()}-egg-${i}`, crop: "egg", name: "雞蛋", kind: "egg" as const, at: Date.now(),
+          })),
+          ...b.items,
+        ].slice(0, 40),
+      }));
+      ctx.setGardenEvent(null);
+      playCluck();
+      ctx.bump({ mood: 8 });
+      ctx.say(pickLine("collect-eggs", [
+        `撿了 ${ready} 個雞蛋放進籃子，雞窩空啦，母雞之後再下。雞蛋提回廚房煮或者擺攤賣都可以`,
+        `${ready} 個雞蛋收好，還溫溫的，母雞咯咯叫像在邀功，窩空了等下一批`,
+        `雞蛋進籃子啦，自家雞下的最香，炒蛋做蛋糕都好`,
+      ]));
+    };
   };
 
-  return { buyChicken, feedChickens, collectEggs };
+  /** Tapping a hen: feed her, pet her, collect eggs, herd them home. */
+  const henInteract = (kind: "henFeed" | "henPet" | "henHome" | "eggs", henIndex: number) => {
+    if (kind === "henFeed") return feedChickens(henIndex);
+    if (kind === "eggs") return collectEggs();
+    unlockAudio();
+    ctx.setGardenEvent({ kind, index: henIndex, at: Date.now() });
+    runGardenStep(ctx, kind);
+    window.setTimeout(() => playCluck(), 3200);
+    ctx.say(kind === "henPet"
+      ? "蹲下伸手輕輕摸母雞，她靠近過來拍拍翅膀咯咯叫，小雞跟在媽媽身邊"
+      : "慢慢把母雞小雞趕回雞舍，她們拍著翅膀排隊走回去，libie 不追雞");
+    ctx.onceRefs.follow = () => {
+      ctx.setGardenEvent(null);
+      playCluck();
+      ctx.bump({ mood: kind === "henPet" ? 10 : 6 });
+      ctx.say(kind === "henPet"
+        ? pickLine("pet-hen", [
+          "摸摸母雞，羽毛軟軟的，她咯咯叫很開心，小雞在腳邊轉",
+          "母雞被摸得舒服，拍拍翅膀靠過來，libie 遠遠看著",
+        ])
+        : pickLine("hen-home", [
+          "雞群回雞舍啦，在門口排好隊，晚上睡得安穩",
+          "趕回雞舍完成，母雞小雞都進窩了，明天再下蛋",
+        ]));
+    };
+  };
+
+  return { buyChicken, feedChickens, collectEggs, henInteract };
 }
 
 export function useGarden(ctx: GardenHookInput) {

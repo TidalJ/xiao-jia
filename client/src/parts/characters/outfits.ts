@@ -275,16 +275,21 @@ function crownSheet(c: Ctx, s: Sdf, C: V3, line: Sdf, color: string, N: number, 
 const press = (crown: Sdf, line: Sdf) => (hair: Sdf): Sdf => (x, y, z) => Math.max(hair(x, y, z), crown(x, y, z) + 0.009 - 1.5 * Math.max(0, line(x, y, z) + 0.002));
 interface Hat { parts: Part[]; press: (hair: Sdf) => Sdf }
 function cap(c: Ctx, main: string, dark: string): Hat {
-  // crown close to the head, front panels a little higher and steeper
-  const crown = blend(0.07, egg([0, 0.05, -0.014], [0.214, 0.204, 0.22]), egg([0, 0.125, 0.062], [0.142, 0.115, 0.125])), line = half([0, 0.083, 0], [0, -1, 0.2]), C: V3 = [0, 0.085, -0.012], out: Part[] = [];
+  // crown close to the head, front panels a little higher and steeper;
+  // 小鼠's yellow cap is cut to her smaller head, edge above the brow
+  const tuan = c.k === "tuan", edge = tuan ? 0.083 : 0.106;
+  const crown = tuan
+    ? blend(0.07, egg([0, 0.05, -0.014], [0.214, 0.204, 0.22]), egg([0, 0.125, 0.062], [0.142, 0.115, 0.125]))
+    : blend(0.055, egg([0, 0.046, -0.012], [0.172, 0.164, 0.178]), egg([0, 0.118, 0.05], [0.112, 0.094, 0.1]));
+  const line = half([0, edge, 0], [0, -1, 0.2]), C: V3 = [0, edge + 0.002, -0.012], out: Part[] = [];
   out.push(crownSheet(c, crown, C, line, main, 26, 7));
-  out.push(band(onHead(c, crown), { c: H3(c, [0, 0.083, 0]), up: [0, 1, -0.2], h: 0.018, t: 0.0032, n: 26, color: tone(main, -0.1), skin: c.head, inside: 0.016 }));
+  out.push(band(onHead(c, crown), { c: H3(c, [0, edge, 0]), up: [0, 1, -0.2], h: 0.018, t: 0.0032, n: 26, color: tone(main, -0.1), skin: c.head, inside: 0.016 }));
   // brim: only at the front, long in the middle, its sides bent down
   const M = 14, K = 4, A = 1.08, topR: V3[][] = [], botR: V3[][] = [];
   for (let r = 0; r <= K; r++) { topR.push([]); botR.push([]); for (let i = 0; i <= M; i++) {
     const q = (i / M - 0.5) * 2, a = q * A, u = r / K, v: V3 = [Math.sin(a), 0, Math.cos(a)];
-    let y0 = 0.115; for (let k = 0; k < 4; k++) { const R = reach(crown, [0, y0, -0.012], v); y0 = 0.083 + 0.2 * (v[2] * R - 0.012); }
-    const R = reach(crown, [0, y0, -0.012], v) - 0.006, x0 = v[0] * R, z0 = v[2] * R - 0.012, reachOut = Math.max(0, 1 - q * q) ** 0.42, ext = 0.002 + 0.146 * reachOut * u, x = x0 * (1 + 0.05 * u * reachOut), z = z0 + ext, drop = ((x / 0.18) ** 2 * 0.05 + 0.016 * u) * u * reachOut, t = 0.0062 * (r === K ? 0.1 : 1);
+    let y0 = edge + 0.032; for (let k = 0; k < 4; k++) { const R = reach(crown, [0, y0, -0.012], v); y0 = edge + 0.2 * (v[2] * R - 0.012); }
+    const R = reach(crown, [0, y0, -0.012], v) - 0.006, x0 = v[0] * R, z0 = v[2] * R - 0.012, reachOut = Math.max(0, 1 - q * q) ** 0.42, ext = 0.002 + (tuan ? 0.146 : 0.086) * reachOut * u, x = x0 * (1 + 0.05 * u * reachOut), z = z0 + ext, drop = ((x / 0.18) ** 2 * (tuan ? 0.05 : 0.032) + (tuan ? 0.016 : 0.008) * u) * u * reachOut, t = 0.0062 * (r === K ? 0.1 : 1);
     topR[r]!.push(H3(c, [x, y0 + 0.004 - drop + t, z])); botR[r]!.push(H3(c, [x, y0 + 0.004 - drop - t, z])); } }
   out.push(sheet([...topR, ...botR.reverse()], { paint: dark, skin: c.head, dim: (r) => (r > K ? 0.2 : 0), probe: 2, face: () => [0, 1, 0] }));
   const topY = C[1] + reach(crown, C, [0, 1, 0]), knob: V3[][] = ([[0.016, -0.004], [0.0155, 0.005], [0.009, 0.0095], [0, 0.0105]] as const).map(([r, y]) => Array.from({ length: 10 }, (_, i): V3 => { const a = (i / 10) * Math.PI * 2; return H3(c, [Math.cos(a) * r, topY + y, C[2] + Math.sin(a) * r]); }));
@@ -294,15 +299,16 @@ function cap(c: Ctx, main: string, dark: string): Hat {
   return { parts: out, press: press(crown, line) };
 }
 function nightcap(c: Ctx, main: string, gold: string): Hat {
-  const t = c.k === "tuan", dome = egg([0, 0.05, -0.014], [0.218, 0.202, 0.223]), line = half([0, 0.075, 0], [0, -1, 0.22]);
+  // 小鼠's head is smaller: her cap is cut close to the head, not tuan-sized
+  const t = c.k === "tuan", dome = t ? egg([0, 0.05, -0.014], [0.218, 0.202, 0.223]) : egg([0, 0.042, -0.012], [0.186, 0.174, 0.192]), line = half([0, t ? 0.075 : 0.062, 0], [0, -1, 0.22]);
   // 小團's falls over to the side, 小鼠's goes up between the ears and folds to the back
   const tail = t ? strand([[0.0, 0.17, -0.03], [0.05, 0.285, -0.05], [0.15, 0.285, -0.075], [0.235, 0.2, -0.09], [0.272, 0.1, -0.095]], [0.13, 0.092, 0.07, 0.052, 0.034], 9)
-    : strand([[0.0, 0.15, -0.04], [0.0, 0.232, -0.085], [0.035, 0.25, -0.17], [0.09, 0.185, -0.25], [0.125, 0.09, -0.275]], [0.12, 0.084, 0.068, 0.05, 0.034], 9);
-  const tip: V3 = t ? [0.288, 0.045, -0.098] : [0.14, 0.035, -0.285], crown = blend(0.05, both(0.01, dome, line), tail), hi: V3 = t ? [0.34, 0.41, 0.25] : [0.26, 0.42, 0.25], lo: V3 = t ? [-0.26, 0.02, -0.27] : [-0.26, 0.02, -0.35];
+    : strand([[0.0, 0.128, -0.035], [0.0, 0.196, -0.072], [0.03, 0.21, -0.145], [0.076, 0.156, -0.212], [0.106, 0.076, -0.234]], [0.098, 0.07, 0.057, 0.042, 0.029], 9);
+  const tip: V3 = t ? [0.288, 0.045, -0.098] : [0.12, 0.03, -0.243], crown = blend(0.05, both(0.01, dome, line), tail), hi: V3 = t ? [0.34, 0.41, 0.25] : [0.23, 0.36, 0.22], lo: V3 = t ? [-0.26, 0.02, -0.27] : [-0.22, 0.015, -0.3];
   const parts = [
     slim(mesh({ sdf: onHead(c, crown), from: H3(c, lo), to: H3(c, hi), cell: 0.034, paint: main, skin: c.head, hide: onHead(c, egg([0, 0.02, -0.01], [0.2, 0.2, 0.2])), hideDepth: 0.004, shade: 0.5 }), 0.36),
-    band(onHead(c, dome), { c: H3(c, [0, 0.062, 0]), up: [0, 1, -0.22], h: 0.046, t: 0.013, n: 28, ribs: true, color: "#f3ecff", skin: c.head, inside: 0.02 }),
-    slim(mesh({ sdf: onHead(c, (x, y, z) => ball(tip, 0.047)(x, y, z) + Math.sin(x * 120) * Math.sin(y * 120) * Math.sin(z * 120) * 0.005), from: H3(c, [tip[0] - 0.065, tip[1] - 0.065, tip[2] - 0.065]), to: H3(c, [tip[0] + 0.065, tip[1] + 0.065, tip[2] + 0.065]), cell: 0.026, paint: gold, skin: c.head, shade: 0.3 }), 0.8),
+    band(onHead(c, dome), { c: H3(c, [0, t ? 0.062 : 0.052, 0]), up: [0, 1, -0.22], h: t ? 0.046 : 0.038, t: t ? 0.013 : 0.011, n: 28, ribs: true, color: "#f3ecff", skin: c.head, inside: 0.02 }),
+    slim(mesh({ sdf: onHead(c, (x, y, z) => ball(tip, t ? 0.047 : 0.04)(x, y, z) + Math.sin(x * 120) * Math.sin(y * 120) * Math.sin(z * 120) * 0.005), from: H3(c, [tip[0] - 0.065, tip[1] - 0.065, tip[2] - 0.065]), to: H3(c, [tip[0] + 0.065, tip[1] + 0.065, tip[2] + 0.065]), cell: 0.026, paint: gold, skin: c.head, shade: 0.3 }), 0.8),
   ];
   return { parts, press: press(dome, line) };
 }

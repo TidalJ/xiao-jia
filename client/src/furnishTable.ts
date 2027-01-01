@@ -303,8 +303,8 @@ export const PLACES: readonly Place[] = [
   { id: "plant-guest-2", room: "guest", make: () => D.buildPeaceLily("denim"), x: 6.48, z: 4.74, shade: [0.34, 0.34], round: true, still: true },
   { id: "rug-desk", room: "guest", make: () => M.buildSoftRug(3.6, 1.75, { field: "cream", border: "denim" }), x: 10.2, z: 4.17 },
   { id: "desk", room: "guest", make: O.buildComputerDesk, x: 10.2, z: 4.75, ry: NORTH, label: "書桌電腦" },
-  { id: "desk-chair-tuan", room: "guest", make: () => O.buildDeskChair("denim"), x: 10.88, z: 4.11, round: true },
-  { id: "desk-chair-shu", room: "guest", make: () => O.buildDeskChair("blush"), x: 9.52, z: 4.11, round: true },
+  { id: "desk-chair-tuan", room: "guest", make: () => O.buildDeskChair("denim"), x: 10.88, z: 4.11, round: true, loose: true },
+  { id: "desk-chair-shu", room: "guest", make: () => O.buildDeskChair("blush"), x: 9.52, z: 4.11, round: true, loose: true },
   { id: "guest-basket", room: "guest", make: () => D.buildBasket("tall"), x: 11.92, z: 4.88, round: true },
 
   /* ---- 客廁: washing, toilet, towels and shower along the north wall, bathing corner south-east, bench south-west ---- */

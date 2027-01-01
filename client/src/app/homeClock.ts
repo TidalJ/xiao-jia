@@ -56,16 +56,23 @@ export function localNow(): HomeClock {
 export const isOfficeDay = (weekday: string): boolean => ["Mon", "Tue", "Fri"].includes(weekday);
 export const isDeskDay = (weekday: string): boolean => ["Wed", "Thu"].includes(weekday);
 
-export function routineFor(hour: number, weekday: string): { activity: Resolved; label: string } {
-  const works = isOfficeDay(weekday) || isDeskDay(weekday);
+/** Australian public holidays (fixed dates); holidays follow the real
+    calendar, so nobody is 上班中 on New Year's Day. */
+const AU_HOLIDAYS = new Set(["01-01", "01-26", "04-25", "12-25", "12-26"]);
+export const isHoliday = (dateKey?: string): boolean => !!dateKey && AU_HOLIDAYS.has(dateKey.slice(5));
+
+export function routineFor(hour: number, weekday: string, dateKey?: string): { activity: Resolved; label: string } {
+  const holiday = isHoliday(dateKey);
+  const works = !holiday && (isOfficeDay(weekday) || isDeskDay(weekday));
   if (hour >= 23 || hour < 7) return { activity: "sleep", label: "睡覺時間" };
   if (hour < 9) return { activity: "eat", label: works ? "起床早餐牛奶麵包，準備上班" : "週末慢慢吃早餐牛奶麵包" };
   if (hour < 17) {
+    if (holiday) return { activity: "sofa", label: "假期休息，在家陪小小團和 libie" };
     if (isOfficeDay(weekday)) return { activity: "work", label: "上班 9-5：小團 IT 公司 · 小鼠診所" };
     if (isDeskDay(weekday)) return { activity: "work", label: "小團居家辦公 coding 開會 · 小鼠休息" };
     return { activity: "sofa", label: "週末休息" };
   }
-  if (hour < 18) return { activity: "cook", label: isOfficeDay(weekday) ? "下班回家，做晚飯" : "一起做晚飯" };
+  if (hour < 18) return { activity: "cook", label: works && isOfficeDay(weekday) ? "下班回家，做晚飯" : "一起做晚飯" };
   if (hour < 20) return { activity: "eat", label: "晚飯時間" };
   if (hour < 22) return { activity: "sofa", label: "晚上放鬆" };
   return { activity: "spa", label: "睡前泡澡" };

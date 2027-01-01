@@ -99,7 +99,7 @@ export function buildDiningTable(): Piece {
   return piece("dining-table", g, { label: "餐桌", footprint: [TABLE.w, TABLE.d], height: TABLE.h, anchors: [] });
 }
 
-function chair(g: THREE.Object3D, c: ColorName, at: P3 = [0, 0, 0], ry = 0) {
+function chair(g: THREE.Object3D, c: ColorName, at: P3 = [0, 0, 0], ry = 0): THREE.Group {
   const o = new THREE.Group(); o.position.set(...at); o.rotation.y = ry; g.add(o);
   const oak = mat("oak", "satin"), wood = mat("honey", "satin");
   put(o, loft(0.43, 0.38, 0.13, [[0.03, 0.322], [0.006, 0.332], [0, 0.345], [0.004, 0.357], [0.014, 0.361]], 3), oak, { at: [0, 0, -0.015] });
@@ -110,6 +110,7 @@ function chair(g: THREE.Object3D, c: ColorName, at: P3 = [0, 0, 0], ry = 0) {
   }
   for (const sx of [-1, 1]) put(o, tube([[sx * 0.135, 0.335, -0.155], [sx * 0.142, 0.5, -0.183], [sx * 0.15, 0.7, -0.217]], 0.0135, 4, 5), wood);
   put(o, bentBack(0.46, 0.19, 0.034, 0.075), oak, { at: [0, 0.655, -0.236], rot: [-0.16, 0, 0] });
+  return o;
 }
 /** Chair: 0.46 x 0.5, seat at 0.40, back at 0.76. Front is +Z. */
 export function buildDiningChair(color: ColorName = "butter"): Piece {
@@ -122,8 +123,12 @@ export function buildDiningSet(o: { chairs?: [ColorName, ColorName, ColorName, C
   const g = new THREE.Group(), cols = o.chairs ?? ["denim", "blush", "sage", "sage"];
   table(g);
   const cz = TABLE.d / 2 + 0.15, cx = TABLE.w / 2 + 0.13, S = SIZE.seatH;
-  chair(g, cols[0], [0, 0, -cz], 0); chair(g, cols[1], [0, 0, cz], Math.PI);
-  chair(g, cols[2], [-cx, 0, 0], Math.PI / 2); chair(g, cols[3], [cx, 0, 0], -Math.PI / 2);
+  // mv- chairs stay movable: pulled out to sit, pushed in after standing
+  const chairGroups = [
+    chair(g, cols[0], [0, 0, -cz], 0), chair(g, cols[1], [0, 0, cz], Math.PI),
+    chair(g, cols[2], [-cx, 0, 0], Math.PI / 2), chair(g, cols[3], [cx, 0, 0], -Math.PI / 2),
+  ];
+  chairGroups.forEach((c, i) => { c.name = `mv-chair-${i}`; });
   // linen runner with a sage band near each end
   const y = TABLE.h;
   put(g, loft(1.14, 0.3, 0.025, [[0, y - 0.002], [0.001, y + 0.004], [0.004, y + 0.0055]], 2, true, false), mat("linen", "fabric"), { shadow: false });
@@ -145,7 +150,7 @@ export function buildDiningSet(o: { chairs?: [ColorName, ColorName, ColorName, C
     label: "餐桌", footprint: [W, D], height: 0.77,
     anchors: [a("seat-tuan", 0, -cz + 0.01, 0, [0, -az]), a("seat-shu", 0, cz - 0.01, Math.PI, [0, az]), a("seat-west", -cx + 0.01, 0, Math.PI / 2, [-ax, 0]), a("seat-east", cx - 0.01, 0, -Math.PI / 2, [ax, 0])],
   });
-  p.userData.centre = c; p.userData.tableTop = [0, y + 0.0055, 0];
+  p.userData.centre = c; p.userData.tableTop = [0, y + 0.0055, 0]; p.userData.chairGroups = chairGroups;
   return p;
 }
 

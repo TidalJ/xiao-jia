@@ -99,7 +99,7 @@ export const syncMeta = sqliteTable("sync_meta", {
   syncedAt: integer("synced_at"),
 });
 
-/** 小團的 one-week recipe board, day_index 0 = Monday .. 6 = Sunday. */
+/** Charlie's one-week recipe board, day_index 0 = Monday .. 6 = Sunday. */
 export const weeklyRecipes = sqliteTable("weekly_recipes", {
   dayIndex: integer("day_index").primaryKey(),
   dish: text("dish").notNull().default(""),

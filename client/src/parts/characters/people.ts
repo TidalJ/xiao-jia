@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { shapeOf, torsoSdf } from "./body";
 import { figureOf, painted, SEWN, type Figure } from "./figure";
 import { figureFace } from "./figureFace";
-import { ownSkin, roomForHair, wornAt } from "./figureWear";
+import { ownSkin, roomForHair, slimDrawn, wornAt } from "./figureWear";
 import { ears as earSdf, HAIR, hairPart, hairSdf, headPart, headSdf, makeFace, mouseEars, onFace, skull, type Face } from "./head";
 import { defaultSurface, isLying, Motion } from "./motion";
 import { dress, type Dressed, type Feet, type Look, type Wear } from "./outfits";
@@ -100,7 +100,11 @@ export class Person implements PersonCharacter {
     const sig = w === this.outfit ? this.lookSig : "";
     if (w === this.wear && feet === this.feet && sig === (this as unknown as { putSig?: string }).putSig) return;
     this.wear = w; this.feet = feet; (this as unknown as { putSig?: string }).putSig = sig;
-    const f = this.figure, whole = sig ? undefined : this.sewn.get(w);
+    const f = this.figure,
+      // 小團's generated body is realistic-proportioned: on the drawn chibi bodies his head looked
+      // tiny, his neck thick and hats clipped his hair, so every outfit wears the generated body
+      // (cream jacket) except swim/towel. 小鼠 keeps her drawn outfits as before.
+      whole = this.kind === "tuan" && w !== "swim" && w !== "towel" ? (this.sewn.get(w) ?? this.sewn.get("home")) : sig ? undefined : this.sewn.get(w);
     this.skin.material = whole ? whole.skin : bodyMat;
     this.cloth = whole ? `#${painted(whole.marks.cloth, whole).getHexString()}` : undefined;
     if (whole) { this.skin.geometry = whole.body; return; }
@@ -108,7 +112,7 @@ export class Person implements PersonCharacter {
     if (!c) {
       const look = w === this.outfit ? this.look : null;
       const d = (this.o.clothes ?? ((id: Wear) => dress(this.kind, id, { feet, look })))(w), h = f ? [] : this.o.head ? this.o.head(d.hat) : headParts(this.kind, d.hat, d.press);
-      if (f) for (const p of d.parts) { roomForHair(p, f, DIMS[this.kind].head); ownSkin(p, f); }
+      if (f) for (const p of d.parts) { if (this.kind === "tuan") slimDrawn(p); roomForHair(p, f, DIMS[this.kind].head); ownSkin(p, f); }
       c = { g: join([...d.parts, ...h.map((p) => lift(p, DIMS[this.kind].head))], true), hat: d.hat }; cache.set(key, c);
     }
     if (!this.keys.has(key)) { this.keys.add(key); users.set(key, (users.get(key) ?? 0) + 1); }
@@ -129,6 +133,7 @@ export class Person implements PersonCharacter {
   setAction(a: PersonAction | null, o?: ActionOptions) { this.motion.setAction(a, o); }
   setCarry(h: Held | null) { this.motion.setCarry(h); } get touching() { return this.motion.touching; }
   enter(a: WorldAnchor, blend?: number) { this.motion.enter(a, blend); this.dressNow(); }
+  retargetApproach(x: number, z: number) { this.motion.retargetApproach(x, z); }
   leave(blend?: number) { this.motion.leave(blend); if (this.wearGoal !== "swim") this.dressNow(); }
   setLookAt(p: THREE.Vector3 | null) { this.motion.setLookAt(p); }
   setExpression(e: Expression | null) { this.motion.expression = e; }
@@ -137,7 +142,7 @@ export class Person implements PersonCharacter {
   /* ---- extras worn or floating ---- */
   setEffects(e: Effects) {
     this.fx = { ...this.fx, ...e }; const f = this.fx, h = this.motion.rig.bones.head;
-    const prop = (id: "sweat" | "zzz" | "sparkles" | "hairFoam" | "headTowel" | "tears" | "heart", on: boolean) => { let p = this.ticks.get(id); if (!p && on) { p = buildProp(id, this.kind); this.ticks.set(id, p); h.add(p.obj); if (this.figure) p.obj.position.add(wornAt(this.figure, id)); } if (p) p.obj.visible = on; };
+    const prop = (id: "sweat" | "zzz" | "sparkles" | "hairFoam" | "headTowel" | "tears" | "heart", on: boolean) => { let p = this.ticks.get(id); if (!p && on) { p = buildProp(id, this.kind); this.ticks.set(id, p); (id === "zzz" ? this.root : h).add(p.obj); /* Zzz anchored to headPos in update, not the head bone */ if (this.figure) p.obj.position.add(wornAt(this.figure, id)); } if (p) p.obj.visible = on; };
     prop("sweat", !!f.sweat); prop("zzz", !!f.zzz); prop("sparkles", !!f.sparkles); prop("hairFoam", !!f.foam); prop("headTowel", !!f.headTowel); prop("tears", !!f.tears); prop("heart", !!f.hearts);
     let m = this.bits.get("mask"); if (!m && f.mask) { m = faceMask(this.figure); this.bits.set("mask", m); h.add(m); } if (m) m.visible = !!f.mask;
     this.cups(); this.dressNow();
@@ -248,6 +253,10 @@ export class Person implements PersonCharacter {
     const lying = isLying(m.pose), a = this.a.copy(m.hipsPos), b = this.b.copy(m.headPos); if (!lying) a.y = Math.max(0.3, a.y - 0.25);
     this.pick.position.addVectors(a, b).multiplyScalar(0.5); b.sub(a); const len = b.length() || 1; this.pick.quaternion.setFromUnitVectors(UP, b.multiplyScalar(1 / len)); this.pick.scale.set(1, (len + 0.42) / 1.34, 1);
     if (this.nameTag.visible) this.nameTag.position.set(m.headPos.x, m.headPos.y + this.above(), m.headPos.z);
+    /* Zzz anchors directly above the head in world space, same offset
+       for both sleepers, just clear of the nameplate top edge; letters
+       render over the plate (renderOrder 40 > 30, no depth test). */
+    const zp = this.ticks.get("zzz"); if (zp?.obj.visible) zp.obj.position.set(m.headPos.x, m.headPos.y + this.above() + 0.14, m.headPos.z);
   }
   private above() { return isLying(this.motion.pose) ? 0.36 : this.kind === "shu" || this.outfit === "pajamas" ? 0.46 : 0.45; }
   headTop(out: THREE.Vector3) { const h = this.motion.headPos; return out.set(h.x, h.y + this.above() - 0.1, h.z).applyAxisAngle(UP, this.motion.yaw).add(this.root.position); }

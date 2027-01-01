@@ -39,16 +39,16 @@ export function buildSofa(o: SofaOpts = {}): Piece {
   pipe(chW - 0.012, cd, [cx, baseTop + seatT - 0.022, z0 + backT + cd / 2 + 0.02]);
   // back cushions: plump, leaning back
   const bw = [cw, cw, chW], bx = [-s * (W / 2 - armW - cw * 0.5), -s * (W / 2 - armW - cw * 1.5), cx];
-  bw.forEach((w, i) => put(g, cushion(w - 0.03, 0.42, 0.25, 0.1, 0.045, 3), body, { at: [bx[i]!, seatH + 0.195, z0 + backT + 0.205], rot: [-0.29, 0, 0] }));
+  bw.forEach((w, i) => put(g, cushion(w - 0.03, 0.42, 0.2, 0.09, 0.035, 3), body, { at: [bx[i]!, seatH + 0.195, z0 + backT + 0.13], rot: [-0.29, 0, 0] }));
   // legs
   const L: [number, number][] = [[-W / 2 + 0.13, z0 + 0.13], [W / 2 - 0.13, z0 + 0.13], [-s * (W / 2 - 0.13), -z0 - 0.13], [s * (W / 2 - 0.13), -z0 - 0.13], [s * (W / 2 - armW - 0.1), z0 + CD - 0.14], [s * (W / 2 - armW - chW + 0.1), z0 + CD - 0.14]];
   for (const [x, z] of L) put(g, leg(legH + 0.02, 0.036, 0.024), oak, { at: [x, legH + 0.02, z] });
   // throw pillows
-  const P = (c: ColorName, x: number, z: number, ry: number, rz = 0, w = 0.36) => put(g, pillow(w, w, 0.17), mat(c, "fabric"), { at: [x, seatH + w * 0.5 + 0.005, z], rot: [-0.3, ry, rz] });
+  const P = (c: ColorName, x: number, z: number, ry: number, rz = 0, w = 0.36) => put(g, pillow(w, w, 0.13), mat(c, "fabric"), { at: [x, seatH + w * 0.5 + 0.005, z], rot: [-0.3, ry, rz] });
   // beside the people, never behind them: one against the arm, one where the chaise starts, one in the chaise's corner
-  P("blush", -s * (W / 2 - armW - 0.1), hips - 0.06, s * 1.22, 0.04, 0.33);
-  P("cream", -s * (W / 2 - armW - cw * 2 - 0.03), hips - 0.03, -s * 0.1, -0.05, 0.35);
-  P("butter", s * (W / 2 - armW - 0.22), hips - 0.03, -s * 0.35, -0.04, 0.33);
+  P("blush", -s * (W / 2 - armW - 0.08), hips - 0.17, s * 1.22, 0.04, 0.3);
+  P("cream", -s * (W / 2 - armW - cw * 2 - 0.03), hips - 0.18, -s * 0.1, -0.05, 0.31);
+  P("butter", s * (W / 2 - armW - 0.2), hips - 0.18, -s * 0.35, -0.04, 0.3);
   mergeStatic(g);
   const front = z0 + D + 0.34;
   const seat = (name: string, x: number): Anchor => ({ name, at: [x, seatH, hips], facing: 0, pose: "sit", approach: [x, front] });

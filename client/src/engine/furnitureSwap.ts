@@ -34,7 +34,15 @@ function fitModelToItem(model: THREE.Group, item: HomeItem, spec: FurnitureAsset
     localMinY - srcBox.min.y * s,
     localCenter.z - srcCenter.z * s,
   );
-  model.traverse((obj) => { obj.raycast = () => undefined; });
+  model.traverse((obj) => {
+    obj.raycast = () => undefined;
+    // Some generated shells wind their faces inward; single-sided
+    // rendering left only a thin arc of the pouf visible.
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh) {
+      for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) mat.side = THREE.DoubleSide;
+    }
+  });
   wrapper.add(model);
   return wrapper;
 }

@@ -565,12 +565,12 @@ function zzz(kind: Kind): Made {
      over the plate (renderOrder 31 > plate 30, no depth test) so every
      Z stays whole, and the fade keeps a floor instead of shrinking the
      letter away to nothing. Size unchanged. */
-  const g = new THREE.Group(), up = mover(g, "world"), side = kind === "tuan" ? 1 : -1, ph = kind === "shu" ? 0.5 : 0;
+  const g = new THREE.Group(), up = mover(g, "world"), side = 1, ph = kind === "shu" ? 0.5 : 0;
   const base = own(kind === "tuan" ? "#8fd8ff" : "#ffb3d9", "glow").clone();
   base.emissive.set(kind === "tuan" ? "#4db8ff" : "#ff7fb8"); base.emissiveIntensity = 0.95;
   base.transparent = true; base.depthTest = false; base.depthWrite = false;
-  const zs = [0, 1, 2].map(() => { const o = faceCamera(new THREE.Mesh(zGeo(), base.clone())); o.renderOrder = 31; up.add(o); return o; });
-  return { g, tick(t, k) { upright(up); zs.forEach((o, i) => { const u = wave(t, 3.6, ph - i / 3); o.position.set(side * (0.24 + u * 0.05) + Math.sin(u * 7) * 0.008, 0.42 + u * 0.24, 0.03); o.userData.roll = Math.sin(u * 6 + i) * 0.16 - 0.08; o.scale.setScalar(Math.max(0.0001, k * (0.028 + u * 0.036))); (o.material as THREE.MeshStandardMaterial).opacity = k * (0.35 + 0.65 * Math.min(1, u * 6) * Math.min(1, (1 - u) * 4)); }); } };
+  const zs = [0, 1, 2].map(() => { const o = faceCamera(new THREE.Mesh(zGeo(), base.clone())); o.renderOrder = 40; up.add(o); return o; });
+  return { g, tick(t, k) { upright(up); zs.forEach((o, i) => { const u = wave(t, 3.6, ph - i / 3); o.position.set(side * (0.02 + u * 0.02) + Math.sin(u * 7) * 0.008, u * 0.14, 0.03) /* anchored just over the head */; o.userData.roll = Math.sin(u * 6 + i) * 0.16 - 0.08; o.scale.setScalar(Math.max(0.0001, k * (0.028 + u * 0.036))); (o.material as THREE.MeshStandardMaterial).opacity = k * (0.35 + 0.65 * Math.min(1, u * 6) * Math.min(1, (1 - u) * 4)); }); } };
 }
 let sg: THREE.BufferGeometry | null = null;
 function starGeo() {

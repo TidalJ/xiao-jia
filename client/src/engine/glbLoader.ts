@@ -31,7 +31,7 @@ function loadOrParse(url: string): Promise<GLTF> {
     const raw = atob(url.slice(b64Idx + 8));
     const buf = new Uint8Array(raw.length);
     for (let i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
-    return loader().parseAsync(buf.buffer, "");
+    return loader().parseAsync(buf.buffer as ArrayBuffer, "");
   }
   return loader().loadAsync(url);
 }

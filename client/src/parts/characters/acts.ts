@@ -136,10 +136,32 @@ export function laterAct(M: Doer, a: PersonAction, u: number, t: number, I: numb
     }
     /* ---- the two of them ---- */
     case "hug": {
-      const m = M.mate, d = m.on ? m.d : at ? hypot(R.x, R.z) : 0.55, v = m.u >= 0 ? m.u : u, k = sm(0.05, 0.75, v), fx = m.on ? m.x / d : 0, fz = m.on ? m.z / d : 1, s = clamp((d - 0.285) / 2, 0, 0.42) * k, tall = M.kind === "tuan", sway = sin(v * 1.7) * 0.035 * sm(0.8, 1.6, v);
-      A.mx = fx * s - 0.05 * k; A.mz = fz * s; ad[5] = 0.1 * k; ad[8] = 0.1 * k + sway * (tall ? 1 : -1); ad[11] = 0.05 * k; ad[14] = 0.1 * k; ad[12] = -0.05 * k; ad[3] = 0.05 * k; if (!tall) ad[1] = 0.01 * k;
-      A.look = 1 - k; A.eyes = 1 - sm(0.6, 0.85, v) * (0.75 + 0.25 * sm(-0.3, 0.2, sin(v * 0.8))); A.smile = 1; const pat = max(0, sin(v * 5.2)) * 0.014 * hold((v * 0.16) % 1, 0.3, 0.4, 0.7, 0.8), r = sm(0, 0.5, v), c = sm(0.35, 0.85, v);
-      for (const h of [1, -1]) A.hand(h, CHEST, mix(0.24, tall ? 0.085 : 0.07, c), tall ? mix(-0.06, h > 0 ? -0.075 : -0.02, c) : mix(0.1, h > 0 ? 0.075 : 0.12, c), mix(0.2, 0.335, r) + (h < 0 ? pat : 0), mix(-0.1, -0.88, c), 0.12, mix(0.9, 0.25, c), mix(-0.9, -0.15, c), 0, mix(-0.2, -1, c), 0.95, tall ? -0.45 : -0.1, 0, 0.18, 0.1, 0.012, -0.055, 0); break;
+      /* A real hug, face to face: step in until the chests touch (centres
+         0.24 apart) with the centres aligned — no sideways step, because
+         each shifting to their own left shifts them opposite ways in the
+         world and they end up 错位, hugging past each other. The heads
+         pass on each one's own left (cheek to cheek, 小團's chin over
+         小鼠's shoulder, her face turned into his chest), both arms wrap
+         round the sides and the palms land flat on the other's back:
+         小團's on her waist/lower back, 小鼠's on his mid/upper back.
+         Hand points are chest-space; at 0.24 apart the other's back
+         surface sits near z 0.335, so palms at z 0.32 press on it, and
+         the wrist stays inside arm reach (no hovering short of the back). */
+      const m = M.mate, d = m.on ? m.d : at ? hypot(R.x, R.z) : 0.55, v = m.u >= 0 ? m.u : u, k = sm(0.05, 0.75, v), fx = m.on ? m.x / d : 0, fz = m.on ? m.z / d : 1, s = clamp((d - 0.24) / 2, 0, 0.42) * k, tall = M.kind === "tuan", sway = sin(v * 1.7) * 0.03 * sm(0.8, 1.6, v);
+      A.mx = fx * s; A.mz = fz * s;
+      ad[3] = 0.04 * k; ad[6] = 0.07 * k; ad[9] = 0.05 * k; // lean in from hips, spine and chest
+      ad[8] = sway * (tall ? 1 : -1); // sway together: opposite root signs, same world tilt
+      ad[12] = (tall ? 0.12 : 0.2) * k; ad[13] = 0.42 * k; ad[14] = 0.18 * k; // head turned and tipped to own left, cheek close
+      if (!tall) ad[1] = 0.012 * k; // 小鼠 rises a little onto her toes into him
+      A.look = 1 - k; A.eyes = 1 - sm(0.6, 0.85, v) * (0.75 + 0.25 * sm(-0.3, 0.2, sin(v * 0.8))); A.smile = 1; const pat = max(0, sin(v * 5.2)) * 0.01 * hold((v * 0.16) % 1, 0.3, 0.4, 0.7, 0.8), r = sm(0, 0.5, v), c = sm(0.35, 0.85, v);
+      for (const h of [1, -1]) A.hand(h, CHEST,
+        mix(0.27, tall ? 0.075 : 0.06, c),
+        tall ? mix(-0.02, h > 0 ? -0.07 : -0.01, c) : mix(0.06, h > 0 ? 0.03 : 0.09, c),
+        mix(0.16, 0.325, r) + (h < 0 ? pat : 0),
+        mix(-0.05, -0.85, c), mix(0.05, 0.3, c), mix(0.95, -0.25, c), // fingers reach across the back towards the spine
+        mix(-0.9, -0.1, c), 0, mix(-0.2, -1, c), // palm flat on the back
+        0.95, -0.5, -0.3, // elbows out, down and back: the upper arm wraps the side
+        0.14, 0.08, 0.012, -0.055, 0); break;
     }
     case "holdHands": {
       const m = M.mate, side = m.on && abs(m.x) > abs(m.z) * 0.9; A.smile = 1; A.look = 0.85; ad[14] = 0.05 * sin(t * 1.1 + M.ph); const swing = sin(t * 2.1);

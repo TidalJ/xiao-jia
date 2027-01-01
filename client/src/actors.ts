@@ -1,28 +1,33 @@
 import * as THREE from "three";
 import { CatActor, type CatCompany } from "./catActor";
-import type { HomeBuild } from "./furnish";
-import { besideCat, inFrontOf, meetHalfway, through, turnTo, wrap, type Spot3 } from "./live";
+import type { HomeBuild, HomeItem } from "./furnish";
+import { besideCat, inFrontOf, meetHalfway, through, turnTo, wrap, type Floor, type Spot3 } from "./live";
 import { KEEP_APART, Mover, pathLength, type Body } from "./mover";
-import type { TownId } from "./town/town";
-import { roomAt, type Point } from "./plan";
-import { placeIfBuilt, PLACE_ORIGIN, type SpotLive } from "./places";
-import { buildShu, buildTuan } from "./parts/characters";
+import { NavGrid } from "./nav";
+import { chairAt, chairWorld, resetChairs, setChairPull, type ChairSeat } from "./chairs";
+import { parkingOf, TOWN_BOUNDS, townFloorAt, townObstacles, type TownId } from "./town/town";
+import { HOME, WALLS, roomAt, wallRects, type Point, type Rect } from "./plan";
+import { getPlace, placeIfBuilt, PLACE_ORIGIN, type SpotLive } from "./places";
+import { buildPerson, buildShu, buildTuan } from "./parts/characters";
+import { figureOf } from "./parts/characters/figure";
 import { nameplate } from "./parts/characters/people";
-import type { CarShape } from "./parts/car/carModel";
+import { buildVehicle, childSeat, type CarShape } from "./parts/car/carModel";
+import { vehicleModel, type Garage } from "./vehicles";
 import { bellyGeometry } from "./parts/characters/body";
+import { buildExtra } from "./parts/characters/extras";
 import { buildBaby, type BabyFigure } from "./parts/characters/baby";
-import { babyStage, bellyScale, getPregnancyVisual, personalityById } from "./pregnancy";
+import { yuesaoById } from "./yuesao";
+import { RENTAL_ROOMS, STAIR, TENANT_SPOTS, getTenantEvent, tenantAt, tenantById, type RentalState } from "./rental";
+import { isInfluencer } from "./xhs";
+import { babyIdentity, babyStage, bellyScale, CRIB_MAX_MONTHS, getPregnancyVisual, personalityById } from "./pregnancy";
 import { areaAt, BACK_HOME, gapsOf, insideOf, laneOf, LEAVING, inTheTown, STREET_PACE, wayInto, type AreaId, type Gate, type Way } from "./journey";
+import { effectsLayer, type Effect, type EffectPool } from "./parts/effects/effects";
 import {
   CONTACT, type ActionOptions, type Effects, type Expression, type Held, type Look,
   type OutfitId, type PersonAction, type PersonCharacter, type PersonPose, type WorldAnchor,
 } from "./parts/characters/types";
 import type { TvMood } from "./tv";
 import { isSoup, type ActorScene, type Errand, type PlaceId, type Scene3D, type SpotId, type Using, type Who, type WorldSpot } from "./sceneTypes";
-import { World, type Doors, type Found } from "./actors/world";
-import { FanActor, Moments } from "./actors/fanAndMoments";
-import { TenantsController, YuesaoController } from "./actors/yuesaoTenants";
-import { VehicleController } from "./actors/vehicleController";
 
 /* ------------------------------------------------------------------ */
 /* Where the two people are: turns the named spots of a scene into      */
@@ -32,11 +37,18 @@ import { VehicleController } from "./actors/vehicleController";
 /* ------------------------------------------------------------------ */
 
 export { CatActor } from "./catActor";
-export { World, type Area, type Doors } from "./actors/world";
-export type { FanTalkDetail } from "./actors/fanAndMoments";
-export type { AreaId } from "./journey";
 
+export type { AreaId } from "./journey";
+export interface Area {
+  id: AreaId;
+  bounds: Rect;
+  nav: NavGrid;
+}
 const OUTFITS: readonly OutfitId[] = ["home", "outing", "sport", "pajamas", "formal"];
+/* The home keeps Adelaide time wherever it is opened (same clock as
+   App.tsx): day/night spots must not follow the viewing device. */
+const ADELAIDE_HOUR = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Adelaide", hour: "numeric", hourCycle: "h23" });
+const adelaideHour = (): number => Number(ADELAIDE_HOUR.format(new Date())) % 24;
 const NO_EFFECTS: Effects = {
   swim: false, sweat: false, zzz: false, foam: false, sparkles: false, mask: false, towel: false, headTowel: false, cupping: false, cupMarks: false,
   tears: false, hearts: false, guasha: false, shaMarks: false, needles: false,
@@ -56,6 +68,252 @@ const TV_FACE: Record<TvMood, { face: Expression | null; fx: Effects }> = {
 };
 const NAP: Effects = { zzz: true };
 const TAU = Math.PI * 2;
+
+/* ---------------- floors and spots ---------------- */
+
+interface Found {
+  area: AreaId;
+  spot: WorldSpot;
+  /** The place is not built yet. */
+  standIn?: boolean;
+}
+
+export class World {
+  private readonly areas = new Map<AreaId, Area>();
+  private readonly spots = new Map<string, { area: AreaId; spot: WorldSpot } | null>();
+  private readonly solid: Rect[];
+  private catGrid: NavGrid | null = null;
+  private robotGrid: NavGrid | null = null;
+
+  constructor(readonly home: HomeBuild) {
+    const living = WALLS.find((w) => w.id === "living-east")!;
+    // the corner north of the leisure room is outside the house, not balcony
+    this.solid = [...home.obstacles, ...wallRects(), [living.at, HOME.z1, HOME.x2, HOME.north]];
+    const bounds: Rect = [HOME.x1, HOME.z1, HOME.x2, HOME.z2];
+    this.areas.set("home", { id: "home", bounds, nav: new NavGrid(bounds, this.solid) });
+    for (const w of WALLS) for (const o of w.openings) {
+      const key = home.openings.find((q) => q.id === o.id);
+      if (key && o.kind !== "open") this.doorways.push({ id: o.id, axis: w.axis, at: w.at, from: o.from, to: o.to, action: key.action });
+    }
+  }
+  /** One search for a way per frame is enough: two at once would be felt on a phone. */
+  private searches = 0;
+  newFrame(): void { this.searches = 0; }
+  maySearch(): boolean { return this.searches++ === 0; }
+
+  private readonly doorways: { id: string; axis: "x" | "z"; at: number; from: number; to: number; action: PersonAction }[] = [];
+  /** The shut door somebody is about to walk through: how a hand opens it. `busy`: the hand is on it already. */
+  doorAhead(p: { x: number; z: number }, heading: number, doors: Doors | null, busy: boolean, except: string | null = null): PersonAction | null {
+    for (const d of this.doorways) {
+      if (d.id === except) continue; // that one is what they are going for
+      const across = (d.axis === "x" ? p.z : p.x) - d.at;
+      const along = d.axis === "x" ? p.x : p.z;
+      const dist = Math.abs(across);
+      if (dist > 0.95 || dist < 0.3 || along < d.from || along > d.to) continue;
+      const way = d.axis === "x" ? Math.cos(heading) : Math.sin(heading);
+      if (way * across > -0.6 * dist) continue; // along the wall, or away from it
+      if (!busy && doors?.isOpen(d.id)) continue;
+      return d.action;
+    }
+    return null;
+  }
+
+  /** The floor of an area, for places that are looked for on the spot. */
+  floorOf(id: AreaId): Floor {
+    const nav = this.area(id).nav;
+    if (id !== "home") return { open: (x, z) => !nav.blocked(x, z), together: () => true };
+    const room = (x: number, z: number) => { const r = roomAt(x, z); return r === "hall" ? "kitchen" : r; };
+    return { open: (x, z) => this.reachable(x, z), together: (ax, az, bx, bz) => room(ax, az) === room(bx, bz) };
+  }
+  get catNav(): NavGrid {
+    return (this.catGrid ??= new NavGrid(this.area("home").bounds, this.solid, 0.14));
+  }
+  get robotNav(): NavGrid {
+    return (this.robotGrid ??= new NavGrid(this.area("home").bounds, this.solid, 0.21));
+  }
+  /** They are being driven just now. */
+  onWheels = false;
+  /** The streets: what stands in the way there, once the town is built. */
+  setTown(solid: readonly Rect[]): void {
+    this.areas.set("town", { id: "town", bounds: TOWN_BOUNDS, nav: new NavGrid(TOWN_BOUNDS, solid) });
+  }
+  area(id: AreaId): Area {
+    let a = this.areas.get(id);
+    if (!a && id === "town") {
+      this.setTown(townObstacles());
+      a = this.areas.get(id)!;
+    }
+    if (!a) {
+      const p = placeIfBuilt(id as PlaceId);
+      if (!p) return this.standIn(id as PlaceId);
+      this.areas.set(id, (a = { id, bounds: p.bounds, nav: new NavGrid(p.bounds, p.obstacles) }));
+    }
+    return a;
+  }
+  /** A few steps of empty floor for whoever is at a place that nobody has looked at yet: it is only built when it is needed. */
+  private readonly standIns = new Map<PlaceId, Area>();
+  private standIn(id: PlaceId): Area {
+    let a = this.standIns.get(id);
+    if (!a) {
+      const [x, z] = PLACE_ORIGIN[id];
+      const bounds: Rect = [x - 2, z - 2, x + 2, z + 2];
+      this.standIns.set(id, (a = { id, bounds, nav: new NavGrid(bounds, []) }));
+    }
+    return a;
+  }
+  /** Height of the floor under someone: 0 at home, steps and slopes in some places. */
+  floorY(id: AreaId, x: number, z: number): number {
+    return id === "home" ? 0 : id === "town" ? townFloorAt(x, z) : (placeIfBuilt(id)?.floorAt?.(x, z) ?? 0);
+  }
+
+  /** A named spot in world numbers; null when nothing carries that name. */
+  resolve(id: SpotId): Found | null {
+    const place = id.startsWith("item:") || !id.includes("/") ? null : (id.slice(0, id.indexOf("/")) as PlaceId);
+    if (place && !placeIfBuilt(place)) {
+      const x = PLACE_ORIGIN[place][0] + (id.endsWith("tuan") ? -0.45 : 0.45);
+      const z = PLACE_ORIGIN[place][1];
+      return { area: place, spot: { x, y: 0, z, facing: 0, pose: "stand", approach: [x, z] }, standIn: true };
+    }
+    let r = this.spots.get(id);
+    if (r === undefined) this.spots.set(id, (r = this.find(id)));
+    return r;
+  }
+  /** The side of a door they are on, or get to first: nobody walks through it to open it. */
+  openingSide(id: string, p: { x: number; z: number }): string {
+    const o = this.home.openings.find((q) => q.key === id || q.back === id);
+    const a = o && this.home.spots[o.key];
+    const b = o?.back && this.home.spots[o.back];
+    if (!a || !b) return id;
+    const { together } = this.floorOf("home");
+    const here = together(p.x, p.z, a.x, a.z);
+    if (here !== together(p.x, p.z, b.x, b.z)) return here ? o.key : o.back!;
+    const { nav } = this.area("home");
+    const way = (s: WorldSpot) => { const path = nav.findPath([p.x, p.z], s.approach); return path ? pathLength(p, path) : Math.hypot(s.x - p.x, s.z - p.z) + 50; };
+    return way(b) < way(a) ? o.back! : o.key;
+  }
+  private find(id: string): { area: AreaId; spot: WorldSpot } | null {
+    if (id.startsWith("item:")) {
+      const spot = this.itemSpot(id.slice(5));
+      return spot && { area: "home", spot };
+    }
+    const cut = id.indexOf("/");
+    if (cut < 0) {
+      const spot = this.home.spots[id];
+      return spot ? { area: "home", spot } : null;
+    }
+    const place = id.slice(0, cut) as PlaceId;
+    const key = id.slice(cut + 1);
+    const who = key.slice(key.lastIndexOf(".") + 1);
+    const { spots, framing } = getPlace(place);
+    const spot = spots[key] ?? spots[`main.${who}`];
+    if (spot) return { area: place, spot };
+    const side = who === "tuan" ? -0.45 : 0.45;
+    const [x, z] = this.area(place).nav.nearestOpen([framing.target.x + side, framing.target.z]) ?? [framing.target.x, framing.target.z];
+    return { area: place, spot: { x, y: 0, z, facing: 0, pose: "stand", approach: [x, z] } };
+  }
+
+  /** A point of a piece's own space in the room. False when there is no such piece. */
+  pointOn(id: string, x: number, y: number, z: number, out: THREE.Vector3): boolean {
+    const it = this.home.items[id];
+    if (!it) return false;
+    const cos = Math.cos(it.ry);
+    const sin = Math.sin(it.ry);
+    out.set(it.x + x * cos + z * sin, it.y + y, it.z - x * sin + z * cos);
+    return true;
+  }
+
+  /** "shoe-cabinet.use": an anchor of one piece; without a name the place to use it from, or the floor in front. */
+  itemSpot(ref: string): WorldSpot | null {
+    const dot = ref.indexOf(".");
+    const item = this.home.items[dot < 0 ? ref : ref.slice(0, dot)];
+    if (!item) return null;
+    const cos = Math.cos(item.ry);
+    const sin = Math.sin(item.ry);
+    const at = (x: number, z: number): Point => [item.x + x * cos + z * sin, item.z - x * sin + z * cos];
+    const { footprint } = item.piece.userData.piece;
+    // libie's own places are not for people
+    const anchors = item.piece.userData.piece.anchors.filter((q) => !q.name.startsWith("cat") && q.name !== "scratch" && !(q.pose === "sleep" && q.name !== "lie"));
+    const name = dot < 0 ? "use" : ref.slice(dot + 1);
+    const a = anchors.find((q) => q.name === name) ?? anchors.find((q) => q.name === "use") ?? anchors[0];
+    if (!a) return this.before(item, at(0, footprint[1] / 2 + 0.4));
+    const [x, z] = at(a.at[0], a.at[2]);
+    // on the floor, but behind something: as near as one can get
+    if (a.pose === "stand" && a.at[1] < 0.02 && !this.reachable(x, z)) return this.before(item, [x, z]);
+    const known = this.home.spots[`item:${item.id}.${a.name}`];
+    if (known) return known;
+    const approach = at(a.approach[0], a.approach[1]);
+    return { x, y: a.pose === "stand" ? a.at[1] : item.y + a.at[1], z, facing: wrap(a.facing + item.ry), pose: a.pose, approach };
+  }
+
+  /** Free floor nearest to a point, looking at the piece. */
+  private before(item: HomeItem, near: Point): WorldSpot | null {
+    let best: Point | null = null;
+    for (let r = 0; r < 2.4 && !best; r += 0.15) {
+      let bestD = Infinity;
+      for (let k = 0; k < (r ? 16 : 1); k++) {
+        const p: Point = [near[0] + Math.sin((k / 16) * TAU) * r, near[1] + Math.cos((k / 16) * TAU) * r];
+        const d = Math.hypot(p[0] - item.x, p[1] - item.z);
+        if (d < bestD && roomAt(p[0], p[1]) === item.room && this.reachable(p[0], p[1])) { bestD = d; best = p; }
+      }
+    }
+    return best && { x: best[0], y: 0, z: best[1], facing: wrap(Math.atan2(item.x - best[0], item.z - best[1])), pose: "stand", approach: best };
+  }
+
+  /** Floor of the home that can be walked to: not a pocket between a lamp and a wall. */
+  private floor: Set<number> | null = null;
+  private reachable(x: number, z: number): boolean {
+    const { nav, bounds } = this.area("home");
+    if (nav.blocked(x, z)) return false;
+    const step = 0.16;
+    const row = 1000;
+    const cell = (v: number, from: number) => Math.round((v - from) / step);
+    if (!this.floor) {
+      const seen = (this.floor = new Set<number>());
+      const start = nav.nearestOpen([0.2, -2.4]) ?? [0.2, -2.4];
+      const queue = [cell(start[1], bounds[1]) * row + cell(start[0], bounds[0])];
+      seen.add(queue[0]!);
+      for (let i = 0; i < queue.length; i++) {
+        const c = queue[i]! % row;
+        const r = Math.floor(queue[i]! / row);
+        for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const key = (r + dr) * row + c + dc;
+          if (seen.has(key) || c + dc < 0 || r + dr < 0 || nav.blocked(bounds[0] + (c + dc) * step, bounds[1] + (r + dr) * step)) continue;
+          seen.add(key);
+          queue.push(key);
+        }
+      }
+    }
+    const c = cell(x, bounds[0]);
+    const r = cell(z, bounds[1]);
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if (this.floor.has((r + dr) * row + c + dc)) return true;
+    return false;
+  }
+
+  /** Like findPath, but when there is no way through it leads as close as one can walk. */
+  route(nav: NavGrid, from: Point, to: Point): Point[] | null {
+    const direct = nav.findPath(from, to);
+    if (direct) return direct;
+    const start = nav.nearestOpen(from);
+    if (!start) return null;
+    const step = 0.3;
+    const seen = new Set<string>();
+    const queue: Point[] = [start];
+    let best = start;
+    let bestD = Infinity;
+    for (let q = queue.shift(); q; q = queue.shift()) {
+      const d = Math.hypot(q[0] - to[0], q[1] - to[1]);
+      if (d < bestD) { bestD = d; best = q; }
+      for (const [dx, dz] of [[step, 0], [-step, 0], [0, step], [0, -step]] as const) {
+        const p: Point = [q[0] + dx, q[1] + dz];
+        const key = `${Math.round((p[0] - start[0]) / step)},${Math.round((p[1] - start[1]) / step)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (!nav.blocked(p[0], p[1])) queue.push(p);
+      }
+    }
+    return nav.findPath(from, best);
+  }
+}
 
 /* ---------------- one person ---------------- */
 
@@ -231,9 +489,16 @@ export class PersonActor {
   /** Was put somewhere at once since the places last looked. */
   fresh = false;
   private outfit: OutfitId | null = null;
+  /** Pulling a chair out / pushing it in, stage by stage. */
+  private chairSeq: {
+    chair: ChairSeat; stage: "pull" | "stepIn" | "sit" | "scoot" | "scootOut" | "stand" | "stepBehind" | "pushIn";
+    t: number; key: string; seat: { x: number; z: number; facing: number };
+    from: [number, number]; side: [number, number];
+  } | null = null;
 
   constructor(readonly who: Who, private readonly world: World) {
     this.char = who === "tuan" ? buildTuan() : buildShu();
+    if (who === "tuan") this.char.root.scale.setScalar(1.18); // a little taller than 小鼠, heads met halfway in figure.ts
     this.mover = new Mover(this.char.root.position, world.area("home").nav);
     this.body = this.mover;
   }
@@ -446,6 +711,8 @@ export class PersonActor {
   }
   /** Put them at their goal at once: opening, going out, after a long pause. */
   snap(others: readonly PersonActor[], sofa: number): void {
+    this.chairSeq = null;
+    resetChairs();
     this.skipErrands();
     this.leaps = false;
     const g = this.goal;
@@ -492,6 +759,14 @@ export class PersonActor {
       return;
     }
     if (this.isDriven(dt, g)) return;
+    if (this.chairSeq && g.key !== this.chairSeq.key && this.phase === "entering") {
+      setChairPull(this.chairSeq.chair, 0);
+      this.pos.x = this.chairSeq.seat.x;
+      this.pos.z = this.chairSeq.seat.z;
+      this.chairSeq = null;
+      this.seated = true;
+      this.phase = "there";
+    }
     switch (this.phase) {
       case "there":
         if (g.key !== this.at!.key || g.rev !== this.at!.rev) this.depart(ctx.sofa);
@@ -499,7 +774,8 @@ export class PersonActor {
         else if (this.aside && this.freeAgain(dt, others)) this.phase = "leaving";
         break;
       case "leaving":
-        if (!char.busy) {
+        if (this.chairSeq) this.advanceChair(dt, ctx.sofa);
+        else if (!char.busy) {
           this.seated = false;
           this.route(others);
         }
@@ -519,7 +795,8 @@ export class PersonActor {
         }
         break;
       case "entering":
-        if (!char.busy) {
+        if (this.chairSeq) this.advanceChair(dt, ctx.sofa);
+        else if (!char.busy) {
           this.phase = "there";
           this.lastSofa = ctx.sofa;
           if (this.at!.live?.stroke) char.setPose(this.at!.pose, { stroke: this.at!.live.stroke });
@@ -543,7 +820,7 @@ export class PersonActor {
     }
     this.lookAround(dt, others, ctx);
     // a place knows what comes after what: coffee, then the cup, then the talk
-    const place = this.phase === "there" && g.area !== "home" && g.area !== "town" && !g.own && !g.walk && !ctx.call && !char.busy ? (placeIfBuilt(g.area) as Leader | null) : null;
+    const place = !this.chairSeq && this.phase === "there" && g.area !== "home" && g.area !== "town" && !g.own && !g.walk && !ctx.call && !char.busy ? (placeIfBuilt(g.area) as Leader | null) : null;
     const n = place?.now?.(this.who, stepOf(g.key)) ?? null;
     if (n) {
       this.busyWith(n);
@@ -553,7 +830,7 @@ export class PersonActor {
         this.placeFace = false;
         char.setExpression(null);
       }
-      const next = this.decide(others, ctx);
+      const next = this.chairSeq ? this.acting : this.decide(others, ctx);
       if (next !== this.acting) this.act(next, this.phase === "there" ? 0.35 : 0.25, this.phase === "there" ? this.at! : undefined);
     }
     this.react(ctx);
@@ -636,7 +913,16 @@ export class PersonActor {
       this.letGo = false;
       this.hold(null);
     }
+    if (this.seated && this.at!.pose === "sit" && chairAt(this.at!.spot.x, this.at!.spot.z, this.at!.spot.facing)) {
+      this.startChairOut();
+      return;
+    }
     if (this.seated) {
+      // out in front of the seat, never backwards through its back
+      if (this.at!.pose === "sit" || this.at!.pose === "lounge" || this.at!.pose === "tuck") {
+        const sp = this.at!.spot;
+        this.char.retargetApproach(sp.x + Math.sin(sp.facing) * 0.62, sp.z + Math.cos(sp.facing) * 0.62);
+      }
       // the round chair may have turned since they sat down
       if (this.at!.key.startsWith("roundSofa") && Math.abs(wrap(sofa)) > 0.05) this.seat(this.anchorFor(this.at!, sofa));
       const out = this.at!.live?.out;
@@ -699,12 +985,18 @@ export class PersonActor {
     let front: Point | null = null;
     if (seatedPose) {
       const fx = Math.sin(g.spot.facing), fz = Math.cos(g.spot.facing);
-      const dx = g.spot.approach[0] - g.spot.x, dz = g.spot.approach[1] - g.spot.z;
-      const ahead = dx * fx + dz * fz;
-      const side = Math.abs(dx * fz - dz * fx);
-      front = ahead >= 0.3 && side <= 0.45
-        ? g.spot.approach
-        : [g.spot.x + fx * 0.58, g.spot.z + fz * 0.58];
+      // a pull-out chair is met from behind: hand on the backrest, pull, step in
+      const chair = g.pose === "sit" ? chairAt(g.spot.x, g.spot.z, g.spot.facing) : null;
+      if (chair) {
+        front = [g.spot.x - fx * 0.66, g.spot.z - fz * 0.66];
+      } else {
+        const dx = g.spot.approach[0] - g.spot.x, dz = g.spot.approach[1] - g.spot.z;
+        const ahead = dx * fx + dz * fz;
+        const side = Math.abs(dx * fz - dz * fx);
+        front = ahead >= 0.3 && side <= 0.45
+          ? g.spot.approach
+          : [g.spot.x + fx * 0.58, g.spot.z + fz * 0.58];
+      }
       g.spot = { ...g.spot, approach: front };
     }
     const target: Point = (stand && !step) || g.pose === "crouch" ? this.standPoint(g, others)
@@ -865,6 +1157,136 @@ export class PersonActor {
     return false;
   }
 
+
+  /** The open side of a pulled-out chair to step in from. */
+  private chairSide(seat: { x: number; z: number; facing: number }, pull: number): [number, number] {
+    const fx = Math.sin(seat.facing), fz = Math.cos(seat.facing);
+    const px = seat.x - fx * pull, pz = seat.z - fz * pull;
+    const nav = this.world.area(this.area).nav;
+    for (const sd of [1, -1]) {
+      const q: [number, number] = [px + fz * 0.46 * sd - fx * 0.02, pz - fx * 0.46 * sd - fz * 0.02];
+      if (!nav.blocked(q[0], q[1], 0.16)) return q;
+    }
+    return [px + fz * 0.46, pz - fx * 0.46];
+  }
+
+  /** Hand on the backrest: the push action with its target on the chair. */
+  private chairHand(seat: { x: number; z: number; facing: number }, chair: ChairSeat): void {
+    const fx = Math.sin(seat.facing), fz = Math.cos(seat.facing);
+    const back = 0.27 + chair.k * chair.pull;
+    this.hand.set(seat.x - fx * back, chair.backH, seat.z - fz * back);
+    this.opts.at = this.hand;
+    this.opts.blend = 0.3;
+    this.opts.intensity = 1;
+    this.opts.targets = null;
+    this.acting = "push";
+    this.char.setAction("push", this.opts);
+  }
+
+  /** Arrived behind a pull-out chair: pull it out, step in, sit, scoot in. */
+  private startChairIn(g: Goal, chair: ChairSeat): void {
+    const seat = chairWorld(chair);
+    this.chairSeq = {
+      chair, stage: "pull", t: 0, key: g.key, seat,
+      from: [this.pos.x, this.pos.z], side: this.chairSide(seat, chair.pull),
+    };
+    this.seated = false;
+    this.phase = "entering";
+    this.turn = seat.facing;
+    this.chairHand(seat, chair);
+  }
+
+  /** Standing up from a pull-out chair: scoot out, stand, step behind, push in. */
+  private startChairOut(): void {
+    const g = this.at!;
+    const chair = chairAt(g.spot.x, g.spot.z, g.spot.facing)!;
+    const seat = chairWorld(chair);
+    this.chairSeq = {
+      chair, stage: "scootOut", t: 0, key: g.key, seat,
+      from: [this.pos.x, this.pos.z], side: this.chairSide(seat, chair.pull),
+    };
+    this.phase = "leaving";
+  }
+
+  private advanceChair(dt: number, sofa: number): void {
+    const seq = this.chairSeq!;
+    const { chair, seat } = seq;
+    const fx = Math.sin(seat.facing), fz = Math.cos(seat.facing);
+    const ease = (t: number) => t * t * (3 - 2 * t);
+    seq.t += dt;
+    const move = (dur: number, to: [number, number], kFrom: number, kTo: number) => {
+      const e = ease(Math.min(1, seq.t / dur));
+      this.pos.x = seq.from[0] + (to[0] - seq.from[0]) * e;
+      this.pos.z = seq.from[1] + (to[1] - seq.from[1]) * e;
+      setChairPull(chair, kFrom + (kTo - kFrom) * e);
+      return seq.t >= dur;
+    };
+    const next = (stage: NonNullable<PersonActor["chairSeq"]>["stage"]) => {
+      seq.stage = stage; seq.t = 0; seq.from = [this.pos.x, this.pos.z];
+    };
+    switch (seq.stage) {
+      case "pull": {
+        this.turn = seat.facing;
+        this.chairHand(seat, chair);
+        if (move(0.9, [seat.x - fx * (0.66 + chair.pull), seat.z - fz * (0.66 + chair.pull)], 0, 1)) next("stepIn");
+        break;
+      }
+      case "stepIn": {
+        this.turn = seat.facing;
+        if (move(0.55, seq.side, 1, 1)) {
+          const a = this.anchorFor(this.at!, sofa);
+          a.at.set(seat.x - fx * chair.pull, a.at.y, seat.z - fz * chair.pull);
+          a.approach.set(seq.side[0], this.pos.y, seq.side[1]);
+          this.char.enter(a);
+          this.seated = true;
+          this.act(null, 0.3);
+          next("sit");
+        }
+        break;
+      }
+      case "sit":
+        if (!this.char.busy) next("scoot");
+        break;
+      case "scoot":
+        if (move(0.7, [seat.x, seat.z], 1, 0)) {
+          this.chairSeq = null;
+          this.phase = "there";
+          this.lastSofa = sofa;
+          this.take(seat.x, seat.z);
+          this.begin();
+        }
+        break;
+      case "scootOut":
+        if (move(0.6, [seat.x - fx * chair.pull, seat.z - fz * chair.pull], 0, 1)) {
+          this.char.retargetApproach(seq.side[0], seq.side[1]);
+          this.char.leave();
+          next("stand");
+        }
+        break;
+      case "stand":
+        if (!this.char.busy) { this.seated = false; next("stepBehind"); }
+        break;
+      case "stepBehind": {
+        this.turn = seat.facing;
+        if (move(0.55, [seat.x - fx * (0.66 + chair.pull), seat.z - fz * (0.66 + chair.pull)], 1, 1)) {
+          this.chairHand(seat, chair);
+          next("pushIn");
+        }
+        break;
+      }
+      case "pushIn": {
+        this.turn = seat.facing;
+        this.chairHand(seat, chair);
+        if (move(0.85, [seat.x - fx * 0.66, seat.z - fz * 0.66], 1, 0)) {
+          this.chairSeq = null;
+          this.act(null, 0.3);
+          this.phase = "leaving"; // route() on the next step, from behind the chair
+        }
+        break;
+      }
+    }
+  }
+
   private arrive(sofa: number): void {
     const g = this.at!;
     // the push at a door on the way is over: what is done here begins afresh
@@ -884,6 +1306,10 @@ export class PersonActor {
       this.turn = turnTo(this.pos, g.spot);
       this.begin();
       return;
+    }
+    if (g.pose === "sit") {
+      const chair = chairAt(g.spot.x, g.spot.z, g.spot.facing);
+      if (chair) { this.startChairIn(g, chair); return; }
     }
     const a = this.anchorFor(g, sofa);
     if (g.pose === "sit" || g.pose === "lounge" || g.pose === "tuck") {
@@ -1352,6 +1778,48 @@ export interface ActorContext {
   /** Is this door on the way open, and what is behind it there? */
   mayPass(gate: Gate): boolean;
 }
+export interface Doors {
+  setOpen(id: string, on: boolean): void;
+  isOpen(id: string): boolean;
+  /** Whoever stands at this point is on the way to open or shut that one by hand: it does not open by itself for them. */
+  aim?(who: THREE.Vector3, id: string | null): void;
+}
+
+/* ---------------- small signs of life ---------------- */
+
+/** Hearts while libie is stroked, a sleepy z over her basket, a twinkle on new clothes: one or two small draws, and only then. */
+class Moments {
+  private readonly layer: EffectPool;
+  private readonly head = new THREE.Object3D();
+  private hearts: Effect | null = null;
+  private sleepy: Effect | null = null;
+  private t = 0;
+
+  constructor(root: THREE.Object3D) {
+    this.layer = effectsLayer(root);
+    // once under the floor, so that everything is prepared before it is needed
+    const cellar = new THREE.Vector3(0, -40, 0);
+    for (const e of [this.layer.play("hearts", cellar, HEARTS), this.layer.play("zzz", cellar, SLEEPY), this.layer.play("sparkles", cellar, TWINKLE)]) e.stop();
+  }
+  twinkle(p: PersonActor): void {
+    this.layer.play("sparkles", p.char.root, TWINKLE);
+  }
+  update(dt: number, cat: CatActor): void {
+    this.t += dt;
+    cat.char.headTop(this.head.position);
+    this.head.updateMatrixWorld(true);
+    if (cat.purring !== (this.hearts !== null)) {
+      if (this.hearts) { this.hearts.stop(); this.hearts = null; } else this.hearts = this.layer.play("hearts", this.head, HEARTS);
+    }
+    if (cat.dozing !== (this.sleepy !== null)) {
+      if (this.sleepy) { this.sleepy.stop(); this.sleepy = null; } else this.sleepy = this.layer.play("zzz", this.head, SLEEPY);
+    }
+    this.layer.update(this.t);
+  }
+}
+const HEARTS = { n: 3, size: 0.062, spread: 0.26, height: 0.42 };
+const SLEEPY = { size: 0.045, height: 0.3, color: "terracotta" as const };
+const TWINKLE = { box: [0.75, 1.3, 0.75] as [number, number, number], n: 10, size: 0.075, once: true };
 /** Seconds on their feet with nothing to do: the one who is not being led about finds something sooner. */
 const SIT_AFTER = 30;
 const LOOK_AFTER = 13;
@@ -1368,7 +1836,378 @@ const PASTIME = /^(plant-|planter-|balcony-tree|guest-plant-stand|bookshelf|leis
 /** A tap's goal as one word, for telling whether it is still the same. */
 const sentTo = (to: Point | SpotId | undefined): string => (to === undefined ? "" : typeof to === "string" ? to : `${to[0]},${to[1]}`);
 
+/* ---------------- the fan who recognises an influencer ---------------- */
+
+/** Fan dialogue goes to the app as an event: subtitle bubble + voice,
+    and the selfie is saved into the influencer's album. */
+export interface FanTalkDetail {
+  speaker: string; line: string; who: Who; kind: "talk" | "sign" | "photo"; place: string; pitch?: number; fan?: boolean;
+}
+const fanSay = (detail: FanTalkDetail): void => {
+  try { window.dispatchEvent(new CustomEvent("fan-talk", { detail })); } catch { /* no window in tests */ }
+};
+/* Every fan is a different person: a new face, build, clothes, height,
+   name and lines each time, never the same passer-by twice in a row. */
+const FAN_NAMES: Record<"shu" | "tuan", string[]> = {
+  shu: ["粉絲小美", "粉絲阿欣", "粉絲小雅", "粉絲婷婷", "粉絲小雯", "粉絲阿May", "粉絲小琪", "粉絲阿玲"],
+  tuan: ["粉絲阿強", "粉絲小明", "粉絲阿傑", "粉絲大偉", "粉絲阿豪", "粉絲小宇", "粉絲阿斌", "粉絲子豪"],
+};
+const FAN_HELLO = [
+  "{name}！真的是你！我天天刷你的小紅書，libie 太可愛了！",
+  "哇，{name}！沒想到在這裡遇見你，我關注你好久了！",
+  "{name}你好！你的筆記我每篇都點讚，今天太幸運了！",
+  "天啊是{name}本人！你和小團（小鼠）的日常太甜了！",
+  "{name}！我剛還在看你的筆記，轉頭就遇見真人了！",
+];
+const FAN_SIGN = [
+  "可以幫我簽個名嗎？我帶了本子！",
+  "能簽個名嗎？就簽在這一頁，謝謝！",
+  "我可以要一個簽名嗎？回去要裱起來！",
+  "拜託拜託，幫我簽個名好不好？",
+];
+const FAN_PHOTO = [
+  "再一起拍張合照好不好？茄子！",
+  "可以合照一張嗎？我發小紅書 tag 你！",
+  "我們站一起拍一張吧，三、二、一！",
+  "合照合照！我要發給朋友們羨慕一下！",
+];
+const FAN_BYE = [
+  "謝謝{name}！我會一直關注你的！",
+  "太開心了，祝{name}和 libie 天天開心！",
+  "謝謝你，回去我就把合照發出來！",
+  "拜拜{name}，期待你的新筆記！",
+];
+const FAN_REPLY: Record<Who, string[]> = {
+  shu: ["你好呀，謝謝你喜歡我們和 libie，今天過得好嗎？", "哇謝謝你！你也喜歡 libie 嗎？她在家睡覺呢。", "你好你好，謝謝關注，見到你很開心！"],
+  tuan: ["哈哈謝謝，我們就是普普通通的小日子。", "你好，謝謝支持，libie 在家等我們呢。", "謝謝你喜歡我們的筆記，今天出來逛逛。"],
+};
+const FAN_SIGNED: Record<Who, string[]> = {
+  shu: ["好呀，簽好了，要天天開心哦！", "簽好啦，謝謝你一直支持我們！", "好，寫好了，記得常來看 libie 哦！"],
+  tuan: ["簽好了，謝謝你的支持！", "好，簽在這裡，謝謝你關注我們。", "簽好啦，祝你今天愉快！"],
+};
+/** Fans only appear in public places — never at home, and never where
+    the two of them work (診所 / IT公司 / 中醫院 / 醫院). */
+const FAN_PLACES = new Set(["market", "clothing", "jewelry", "babyshop", "park", "beach", "pool", "gym", "estate", "travel", "play"]);
+const lastPick = new Map<string, number>();
+const pickLine = (key: string, pool: string[]): string => {
+  let i = Math.floor(Math.random() * pool.length);
+  if (pool.length > 1 && i === lastPick.get(key)) i = (i + 1) % pool.length;
+  lastPick.set(key, i);
+  return pool[i]!;
+};
+
+/** When 小團 or 小鼠 is a 小紅書網紅 (over 900 likes) and arrives somewhere
+    outside, a passer-by really appears: walks over waving, says hello,
+    poses for a selfie together, waves goodbye and walks off. Once per
+    visit to a place, per influencer. */
+class FanActor {
+  char: PersonCharacter;
+  private readonly mover: Mover;
+  private fanName = "路人粉絲";
+  private fanPitch = 1.25;
+  private lastSeed = 42;
+  private clock = 0;
+  private nextFanAt = 0;
+  private phase: "idle" | "approach" | "greet" | "leave" = "idle";
+  private t = 0;
+  private area: AreaId = "home";
+  private target: PersonActor | null = null;
+  private spawn: Point = [0, 0];
+  private heading = 0;
+  private readonly prevArea: Record<Who, AreaId> = { tuan: "home", shu: "home" };
+  private readonly serial: Record<Who, number> = { tuan: 0, shu: 0 };
+  private readonly lookAt = new THREE.Vector3();
+  private readonly notebook: THREE.Group;
+  private spoken = new Set<string>();
+  private lines: { hello: string; reply: string; sign: string; signed: string; photo: string; bye: string } | null = null;
+
+  constructor(private readonly world: World) {
+    this.char = buildExtra("shopper", { seed: 42 });
+    this.char.root.visible = false;
+    this.char.nameTag.visible = false;
+    this.char.setExpression("smile");
+    this.mover = new Mover(this.char.root.position, world.area("home").nav);
+    // the autograph notebook the fan holds out when asking for a signature
+    this.notebook = new THREE.Group();
+    const cover = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.4, 0.035),
+      new THREE.MeshStandardMaterial({ color: "#ff2442", roughness: 0.7 }));
+    const page = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.36, 0.04),
+      new THREE.MeshStandardMaterial({ color: "#fff8ec", roughness: 0.9 }));
+    page.position.z = 0.006;
+    const pen = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 8),
+      new THREE.MeshStandardMaterial({ color: "#2c5f6e", roughness: 0.5 }));
+    pen.position.set(0.2, 0, 0.05); pen.rotation.z = 0.5;
+    this.notebook.add(cover, page, pen);
+    this.notebook.position.set(0, 0.95, 0.42);
+    this.notebook.rotation.x = -0.5;
+    this.notebook.visible = false;
+    this.char.root.add(this.notebook);
+  }
+  get pos(): THREE.Vector3 { return this.char.root.position; }
+  get visible(): boolean { return this.phase !== "idle"; }
+
+  private start(person: PersonActor): boolean {
+    const area = person.area;
+    const nav = this.world.area(area).nav;
+    const [bx1, bz1, bx2, bz2] = this.world.area(area).bounds;
+    // beside the influencer, a little in front, on free floor
+    let beside: Point | null = null;
+    for (const r of [0.85, 1.05, 1.3]) {
+      for (let k = 0; k < 16 && !beside; k++) {
+        const a = (k / 16) * TAU;
+        const q: Point = [person.pos.x + Math.sin(a) * r, person.pos.z + Math.cos(a) * r];
+        if (q[0] > bx1 + 0.4 && q[0] < bx2 - 0.4 && q[1] > bz1 + 0.4 && q[1] < bz2 - 0.4 && !nav.blocked(q[0], q[1])) beside = q;
+      }
+      if (beside) break;
+    }
+    if (!beside) return false;
+    // spawn a few metres away, preferring the camera side (+z), with a
+    // real walking route to the influencer that avoids the furniture
+    let best: { spawn: Point; path: Point[] } | null = null;
+    for (const r of [5.2, 4.2, 6.2, 3.4]) {
+      for (let k = 0; k < 24 && !best; k++) {
+        const a = (k / 24) * TAU;
+        const q: Point = [person.pos.x + Math.sin(a) * r, person.pos.z + Math.cos(a) * r];
+        if (q[0] < bx1 + 0.4 || q[0] > bx2 - 0.4 || q[1] < bz1 + 0.4 || q[1] > bz2 - 0.4 || nav.blocked(q[0], q[1])) continue;
+        const path = this.world.route(nav, q, beside);
+        if (path && pathLength({ x: q[0], z: q[1] }, path) > 1.6) best = { spawn: q, path };
+      }
+      if (best) break;
+    }
+    if (!best) return false;
+    // a brand-new passer-by every time: different seed (hair style and
+    // colour, skin, clothes), build, height, name and voice
+    let seed = 1 + Math.floor(Math.random() * 900);
+    if (seed === this.lastSeed) seed += 7;
+    this.lastSeed = seed;
+    const female = Math.random() < 0.55;
+    const parent = this.char.root.parent;
+    this.char.root.remove(this.notebook);
+    this.char.dispose();
+    this.char = buildExtra("shopper", { seed, build: female ? "shu" : "tuan" });
+    this.char.root.scale.multiplyScalar(0.94 + Math.random() * 0.13);
+    this.char.nameTag.visible = false;
+    this.char.setExpression("smile");
+    this.char.root.add(this.notebook);
+    if (parent) parent.add(this.char.root);
+    this.fanName = pickLine(`name${female ? "f" : "m"}`, FAN_NAMES[female ? "shu" : "tuan"]);
+    this.fanPitch = female ? 1.3 + Math.random() * 0.25 : 0.78 + Math.random() * 0.14;
+    this.area = area;
+    this.target = person;
+    this.spawn = best.spawn;
+    this.pos.set(best.spawn[0], this.world.floorY(area, best.spawn[0], best.spawn[1]), best.spawn[1]);
+    this.char.root.visible = true;
+    this.char.setPose("stand", { blend: 0 });
+    this.char.snap(best.spawn[0], best.spawn[1], Math.atan2(person.pos.x - best.spawn[0], person.pos.z - best.spawn[1]));
+    this.mover.nav = nav;
+    this.mover.start(best.path, 1.45);
+    this.heading = this.mover.heading;
+    this.char.setAction("wave", { intensity: 1.1 });
+    this.phase = "approach";
+    this.t = 0;
+    return true;
+  }
+
+  private finish(): void {
+    if (this.target) this.target.fanFace = null;
+    this.phase = "idle";
+    this.target = null;
+    // another, different fan may come by later on the same outing
+    this.nextFanAt = this.clock + 22 + Math.random() * 30;
+    this.char.root.visible = false;
+    this.mover.stop();
+  }
+
+  update(dt: number, people: readonly PersonActor[], bodies: readonly Body[]): void {
+    this.clock += dt;
+    for (const p of people) {
+      if (p.area !== this.prevArea[p.who]) {
+        this.prevArea[p.who] = p.area;
+        if (p.area !== "home" && p.area !== "town") this.serial[p.who]++;
+        // arriving somewhere public: a fan may spot them within seconds
+        if (FAN_PLACES.has(p.area)) this.nextFanAt = Math.min(this.nextFanAt, this.clock + 2 + Math.random() * 4);
+      }
+    }
+    if (this.phase === "idle") {
+      if (this.clock >= this.nextFanAt) {
+        for (const p of people) {
+          if (!FAN_PLACES.has(p.area) || !p.arrived || !isInfluencer(p.who)) continue;
+          if (this.start(p)) break;
+          this.nextFanAt = this.clock + 8;
+        }
+      }
+      if (this.phase === "idle") return;
+    }
+    const target = this.target;
+    if (!target || target.area !== this.area) { this.finish(); return; }
+    this.t += dt;
+    // the influencer stops and turns face to face with the fan at once
+    const selfie = this.phase === "greet" && this.t >= 8.2 && this.t < 10.6;
+    target.fanFace = selfie ? { x: target.pos.x, z: target.pos.z + 6 } : { x: this.pos.x, z: this.pos.z };
+    let speed = 0;
+    if (this.phase === "approach" || this.phase === "leave") {
+      const done = this.mover.step(dt, bodies);
+      speed = this.mover.speed;
+      this.heading = this.mover.heading;
+      this.pos.y = this.world.floorY(this.area, this.pos.x, this.pos.z);
+      if (done) {
+        if (this.phase === "leave") { this.finish(); return; }
+        this.phase = "greet";
+        this.t = 0;
+        this.spoken = new Set();
+        this.lines = null;
+        this.char.setAction("cheer", { intensity: 1.1 });
+      }
+    } else {
+      // Face the influencer: hello and chat, autograph, selfie, goodbye.
+      // 小鼠/小團 answer back, sign the notebook and pose for the photo.
+      this.heading = selfie ? 0 : Math.atan2(target.pos.x - this.pos.x, target.pos.z - this.pos.z);
+      this.char.setLookAt(this.lookAt.set(target.pos.x, target.pos.y + 1.2, target.pos.z));
+      const name = target.who === "shu" ? "小鼠" : "小團";
+      const fill = (line: string) => line.replaceAll("{name}", name).replace("小團（小鼠）", target.who === "shu" ? "小團" : "小鼠");
+      if (!this.lines) {
+        this.lines = {
+          hello: fill(pickLine("hello", FAN_HELLO)),
+          reply: pickLine(`reply${target.who}`, FAN_REPLY[target.who]),
+          sign: pickLine("sign", FAN_SIGN),
+          signed: pickLine(`signed${target.who}`, FAN_SIGNED[target.who]),
+          photo: pickLine("photo", FAN_PHOTO),
+          bye: fill(pickLine("bye", FAN_BYE)),
+        };
+      }
+      const lines = this.lines;
+      const sayOnce = (key: string, at: number, speaker: string, line: string, kind: FanTalkDetail["kind"] = "talk") => {
+        if (this.t >= at && !this.spoken.has(key)) {
+          this.spoken.add(key);
+          const isFan = speaker === this.fanName;
+          fanSay({ speaker, line, who: target.who, kind, place: this.area, fan: isFan, pitch: isFan ? this.fanPitch : undefined });
+        }
+      };
+      sayOnce("hello", 0.1, this.fanName, lines.hello);
+      sayOnce("reply", 2.2, name, lines.reply);
+      sayOnce("sign", 4.2, this.fanName, lines.sign, "sign");
+      sayOnce("signed", 6.4, name, lines.signed, "sign");
+      sayOnce("photo", 8.2, this.fanName, lines.photo, "photo");
+      sayOnce("bye", 10.6, this.fanName, lines.bye);
+      const action: PersonAction =
+        this.t < 2.2 ? "cheer" : this.t < 4.2 ? "talk" : this.t < 8.2 ? "carry" : this.t < 10.6 ? "callVideo" : "wave";
+      if (this.char.action !== action) this.char.setAction(action, { intensity: 1.1 });
+      this.notebook.visible = this.t >= 4.2 && this.t < 8.2;
+      const theirs: PersonAction =
+        this.t < 2.2 ? "wave" : this.t < 4.2 ? "talk" : this.t < 8.2 ? "press" : this.t < 10.6 ? "callVideo" : "wave";
+      if (target.char.action !== theirs) target.char.setAction(theirs, { intensity: 1.05 });
+      if (this.t >= 11.8) {
+        this.notebook.visible = false;
+        const nav = this.world.area(this.area).nav;
+        const path = this.world.route(nav, [this.pos.x, this.pos.z], this.spawn);
+        if (!path) { this.finish(); return; }
+        this.mover.nav = nav;
+        this.mover.start(path, 1.45);
+        this.char.setAction("wave", { intensity: 1 });
+        this.phase = "leave";
+        this.t = 0;
+      }
+    }
+    this.char.update(dt, speed, this.heading);
+  }
+  dispose(): void { this.char.dispose(); }
+}
+
 /* ---------------- everyone together ---------------- */
+
+/* 小小團 (and, grown up, the partner): one little figure built once at
+   unit height and posed by age. Hair is a full cap with a fringe and
+   sides — the crown is covered from every angle, never a bald dome
+   with a crescent at the back. Arms and legs are two segments with
+   elbows and knees, hands and shoes, so walking swings and bends
+   instead of splitting stiff sticks. */
+interface KidLimb { g: THREE.Group; joint: THREE.Group; end: THREE.Group }
+interface KidHair { g: THREE.Group; locks: THREE.Mesh[] }
+const kidMat = (color: string, rough = 0.9) => new THREE.MeshStandardMaterial({ color, roughness: rough });
+function kidBall(r: number, mat: THREE.Material, at: [number, number, number], scale: [number, number, number] = [1, 1, 1]): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 14), mat);
+  m.position.set(...at); m.scale.set(...scale); m.castShadow = true;
+  return m;
+}
+function kidHair(color: string): KidHair {
+  const mat = kidMat(color, 0.95);
+  mat.side = THREE.DoubleSide;
+  const g = new THREE.Group();
+  // crown cap: a partial sphere tilted so the front edge sits on the
+  // forehead and the back edge comes well down — no scalp shows
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.168, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.58), mat);
+  cap.position.set(0, 0.014, -0.006); cap.scale.set(1.03, 1, 1.03); cap.rotation.x = -0.3; cap.castShadow = true;
+  // fringe across the forehead, ending just above the brows
+  const fringe = kidBall(0.15, mat, [0, 0.102, 0.052], [1.04, 0.6, 0.74]);
+  // back and sides come down past the ears, like a neat bob / short back
+  const back = kidBall(0.157, mat, [0, -0.012, -0.052], [1.04, 1.06, 0.78]);
+  const locks: THREE.Mesh[] = [];
+  for (const sd of [-1, 1]) {
+    const lock = kidBall(0.078, mat, [sd * 0.146, -0.035, 0.012], [0.55, 1.45, 0.85]);
+    locks.push(lock); g.add(lock);
+  }
+  g.add(cap, fringe, back);
+  return { g, locks };
+}
+function kidFace(head: THREE.Group, skin: THREE.Material, hairColor: string): void {
+  const eyeMat = kidMat("#2e2c34", 0.45);
+  const cheekMat = kidMat("#f2a7a7", 0.9);
+  for (const sd of [-1, 1]) {
+    head.add(kidBall(0.034, skin, [sd * 0.148, -0.015, 0], [0.5, 0.85, 0.7])); // ear, peeking under the hair
+    const eye = kidBall(0.021, eyeMat, [sd * 0.056, 0.008, 0.14], [0.9, 1.15, 0.55]);
+    const glint = kidBall(0.007, kidMat("#ffffff", 0.3), [sd * 0.05, 0.02, 0.156]);
+    glint.castShadow = false;
+    const cheek = kidBall(0.03, cheekMat, [sd * 0.096, -0.045, 0.116], [1, 0.68, 0.45]);
+    cheek.castShadow = false;
+    const brow = new THREE.Mesh(new THREE.TorusGeometry(0.023, 0.0038, 6, 12, Math.PI * 0.8), kidMat(hairColor, 0.9));
+    brow.position.set(sd * 0.056, 0.05, 0.14); brow.rotation.z = Math.PI * 0.1;
+    head.add(eye, glint, cheek, brow);
+    for (let l = 0; l < 3; l++) { // lashes at the outer corner
+      const lash = new THREE.Mesh(new THREE.CylinderGeometry(0.0026, 0.0014, 0.021, 5), eyeMat);
+      lash.position.set(sd * (0.072 + l * 0.005), 0.024 - l * 0.007, 0.144);
+      lash.rotation.z = sd * (0.9 - l * 0.35);
+      head.add(lash);
+    }
+  }
+  const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.023, 0.005, 6, 14, Math.PI), kidMat("#c96a72", 0.7));
+  mouth.position.set(0, -0.048, 0.144); mouth.rotation.z = Math.PI;
+  head.add(mouth, kidBall(0.012, skin, [0, -0.016, 0.152], [1, 0.85, 0.7]));
+}
+/** Two-segment arm: shoulder -> elbow -> hand. Sleeve on the upper arm,
+    skin forearm and a soft hand with a thumb. */
+function kidArm(sleeve: THREE.Material, skin: THREE.Material): KidLimb {
+  const g = new THREE.Group();
+  const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.038, 0.17, 12), sleeve);
+  upper.position.y = -0.075; upper.castShadow = true;
+  g.add(upper, kidBall(0.047, sleeve, [0, 0, 0])); // rounded shoulder
+  const joint = new THREE.Group(); joint.position.y = -0.16; g.add(joint);
+  const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.029, 0.15, 12), skin);
+  fore.position.y = -0.065; fore.castShadow = true;
+  const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.037, 0.011, 8, 16), sleeve);
+  cuff.rotation.x = Math.PI / 2; cuff.position.y = -0.01;
+  joint.add(fore, cuff);
+  const end = new THREE.Group(); end.position.y = -0.15; joint.add(end);
+  end.add(kidBall(0.037, skin, [0, -0.02, 0.004], [0.85, 1.1, 0.95]));
+  end.add(kidBall(0.014, skin, [0.03, -0.025, 0.018])); // thumb
+  return { g, joint, end };
+}
+/** Two-segment leg: hip -> knee -> shoe, toe pointing forward (+z).
+    Hip at y 0.34, ankle at 0.02, shoe sole on the floor. */
+function kidLeg(pants: THREE.Material, shoe: THREE.Material): KidLimb {
+  const g = new THREE.Group();
+  const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.047, 0.19, 12), pants);
+  thigh.position.y = -0.08; thigh.castShadow = true;
+  g.add(thigh, kidBall(0.056, pants, [0, 0, 0]));
+  const joint = new THREE.Group(); joint.position.y = -0.17; g.add(joint);
+  const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.036, 0.16, 12), pants);
+  shin.position.y = -0.07; shin.castShadow = true;
+  joint.add(shin);
+  const end = new THREE.Group(); end.position.y = -0.15; joint.add(end);
+  const shoeMesh = kidBall(0.052, shoe, [0, -0.005, 0.028], [0.88, 0.62, 1.55]);
+  const sole = kidBall(0.052, kidMat("#fdf6ec", 0.85), [0, -0.028, 0.03], [0.92, 0.3, 1.6]);
+  end.add(shoeMesh, sole);
+  return { g, joint, end };
+}
 
 export class Actors {
   readonly world: World;
@@ -1393,6 +2232,9 @@ export class Actors {
   /** The baby in its crib (home, or the hospital nursery), behaving by personality. */
   readonly baby: THREE.Group;
   private readonly crib: THREE.Group;
+  private readonly cribMat: THREE.MeshStandardMaterial;
+  private readonly cribSign: THREE.Sprite;
+  private readonly childBlanket: THREE.Mesh;
   private readonly babyFigure: BabyFigure;
   /** The baby in 小鼠's arms (discharge day, held properly). */
   private readonly heldBaby: BabyFigure;
@@ -1405,14 +2247,39 @@ export class Actors {
   private readonly heldFromQuat = new THREE.Quaternion();
   /** The 月嫂: interviewing in the living room, or hired and looking
       after 小鼠 and the baby around the home. */
-  private readonly yuesaoCtrl: YuesaoController;
-  readonly yuesao: THREE.Group;
+  readonly yuesao = new THREE.Group();
+  private yuesaoChar: PersonCharacter | null = null;
+  private yuesaoTag = "";
+  private yuesaoId = "";
+  private yuesaoMover: Mover | null = null;
+  private yuesaoTask = 0;
+  private yuesaoTaskT = 0;
+  private yuesaoCheckT = 0;
   /** The growing child: sits, crawls, stands, toddles, then walks and
       talks. Height, clothes and hair change with age; the parents do not. */
   private readonly child: THREE.Group;
   private readonly childBody: THREE.Group;
+  private readonly childFigure: PersonCharacter;
   private readonly childHead: THREE.Group;
-  private readonly childHair: THREE.Mesh;
+  private readonly childHair: THREE.Group;
+  private readonly childHairLocks: THREE.Mesh[];
+  private readonly childTorso: THREE.Mesh;
+  private readonly childShoeMat: THREE.MeshStandardMaterial;
+  private readonly childElbowL: THREE.Group;
+  private readonly childElbowR: THREE.Group;
+  private readonly childKneeL: THREE.Group;
+  private readonly childKneeR: THREE.Group;
+  private readonly childFootL: THREE.Group;
+  private readonly childFootR: THREE.Group;
+  private readonly partnerLimbs: { armL: KidLimb; armR: KidLimb; legL: KidLimb; legR: KidLimb };
+  /** Walking round the room, accumulated so pauses and sitting blend in. */
+  private babyOutfitWorn = "";
+  /** 小小團's world position, for the follow camera. */
+  babyWorldPos(out: THREE.Vector3): THREE.Vector3 {
+    this.babyTag.updateWorldMatrix(true, false);
+    return out.setFromMatrixPosition(this.babyTag.matrixWorld).add(new THREE.Vector3(0, -0.35, 0));
+  }
+  private childGait = 0;
   private readonly childPack: THREE.Mesh;
   private readonly childCap: THREE.Group;
   private readonly partner: THREE.Group;
@@ -1421,7 +2288,7 @@ export class Actors {
   private readonly partnerTopMat: THREE.MeshStandardMaterial;
   private partnerTagText = "";
   private partnerTag!: THREE.Sprite;
-  private readonly childHat: THREE.Mesh;
+  private readonly childHat: THREE.Group;
   private readonly childTopMat: THREE.MeshStandardMaterial;
   private readonly childLegMat: THREE.MeshStandardMaterial;
   private readonly childArmL: THREE.Group;
@@ -1438,13 +2305,33 @@ export class Actors {
   private babyT = 0;
   private babyMoodUntil = 0;
   private photoPoseUntil = 0;
-  /** Their vehicle & road scenery controller. */
-  private readonly vehicleCtrl: VehicleController;
-  readonly vehicle: THREE.Group;
-  readonly road: THREE.Group;
+  /** Their vehicle: parked at the front door at home, parked by the
+      entrance while they are out, and driven in with both of them
+      seated (seatbelts on, baby in the child seat) on arrival. */
+  readonly vehicle = new THREE.Group();
+  private vehicleKey = "";
+  private vehicleMesh: THREE.Group | null = null;
+  private driveClones: { tuan: PersonCharacter; shu: PersonCharacter } | null = null;
+  private driveBelts: THREE.Mesh[] = [];
+  /** Boarding, driving past scenery, parking and getting out — one
+      continuous sequence, never a teleport with a caption. */
+  private driveSeq: {
+    mode: "depart" | "arrive"; t: number; shape: CarShape; baby: boolean;
+    carX: number; carZ: number; seated: boolean; done: boolean;
+  } | null = null;
+  /** Road, trees, lamps and houses the car drives past. */
+  readonly road = new THREE.Group();
+  private roadBuilt = false;
+  private vehicleCheckT = 0;
   /** Tenants living upstairs + the applicant interviewing at home. */
-  private readonly tenantsCtrl: TenantsController;
-  readonly tenants: THREE.Group;
+  readonly tenants = new THREE.Group();
+  private tenantChars = new Map<string, {
+    char: PersonCharacter; mover: Mover; room: number; task: number; taskT: number;
+    phase: "inside" | "down" | "street" | "up"; stairT: number;
+  }>();
+  private interviewChar: PersonCharacter | null = null;
+  private interviewId = "";
+  private tenantCheckT = 0;
   private scene: Scene3D | null = null;
   /** Tests can send someone to a spot; the next scene change ends it. */
   private readonly orders: { tuan?: Point | SpotId; shu?: Point | SpotId } = {};
@@ -1463,13 +2350,6 @@ export class Actors {
     this.ctx = { sofa: 0, cat: this.cat, catBusy: false, tv: null, tvMood: null, call: null, doors: null, viewer: null, mayPass: () => true };
     this.moments = new Moments(home.group);
     this.fan = new FanActor(world);
-    this.yuesaoCtrl = new YuesaoController(world);
-    this.yuesao = this.yuesaoCtrl.group;
-    this.vehicleCtrl = new VehicleController({ tuan: this.tuan.char.root, shu: this.shu.char.root });
-    this.vehicle = this.vehicleCtrl.vehicle;
-    this.road = this.vehicleCtrl.road;
-    this.tenantsCtrl = new TenantsController(world);
-    this.tenants = this.tenantsCtrl.group;
     this.bellyMat = new THREE.MeshStandardMaterial({ color: "#e58aa5", roughness: 0.9 });
     this.belly = new THREE.Mesh(bellyGeometry(), this.bellyMat);
     this.belly.visible = false;
@@ -1479,6 +2359,17 @@ export class Actors {
     this.crib = new THREE.Group();
     this.baby.add(this.crib);
     const cribMat = new THREE.MeshStandardMaterial({ color: "#fdfcfa", roughness: 0.6 });
+    this.cribMat = cribMat;
+    this.cribSign = nameplate("實木嬰兒床", "shu");
+    this.cribSign.position.set(0, 1.3, 0);
+    this.cribSign.scale.set(0.62, 0.22, 1);
+    this.cribSign.visible = false;
+    this.crib.add(this.cribSign);
+    this.childBlanket = new THREE.Mesh(new THREE.SphereGeometry(0.5, 18, 12),
+      new THREE.MeshStandardMaterial({ color: "#f6c9d4", roughness: 0.95 }));
+    this.childBlanket.castShadow = true;
+    this.childBlanket.visible = false;
+    this.baby.add(this.childBlanket);
     const cribBase = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.42, 0.66), cribMat);
     cribBase.position.y = 0.42;
     this.crib.add(cribBase);
@@ -1517,7 +2408,7 @@ export class Actors {
     this.babyFigure.group.rotation.y = Math.PI / 2;
     this.babyFigure.group.scale.setScalar(0.9);
     this.crib.add(this.babyFigure.group);
-    this.babyTag = nameplate("小小团", "tuan");
+    this.babyTag = nameplate("小小團", "tuan");
     this.babyTag.position.set(0, 1.42, 0);
     this.babyTag.scale.set(0.6, 0.25, 1); // big and clear over the crib; hidden while held, so it never covers the buttons
     this.baby.add(this.babyTag);
@@ -1534,64 +2425,55 @@ export class Actors {
     this.child = new THREE.Group();
     this.childBody = new THREE.Group();
     this.child.add(this.childBody);
+    // 小小團's generated figure (Hunyuan, cream jacket + pink top): worn from toddler
+    // every child stage from 3 months up, scaled to the stage height;
+    // only the newborn in the crib (under 3 months) stays the drawn baby.
+    this.childFigure = buildPerson("tuan", { figure: figureOf("xiaoxiaotuan"), noTag: true, pick: "xiaoxiaotuan" });
+    this.childFigure.root.visible = false;
+    this.child.add(this.childFigure.root);
     const skinMat = new THREE.MeshStandardMaterial({ color: "#ffd9b8", roughness: 0.8 });
     this.childTopMat = new THREE.MeshStandardMaterial({ color: "#e8a0a8", roughness: 0.9 });
     this.childLegMat = new THREE.MeshStandardMaterial({ color: "#f6ead6", roughness: 0.9 });
+    this.childShoeMat = new THREE.MeshStandardMaterial({ color: "#c94f72", roughness: 0.7 });
     const torso = new THREE.Mesh(new THREE.SphereGeometry(0.16, 18, 14), this.childTopMat);
-    torso.position.y = 0.52; torso.scale.set(1, 1.25, 0.82);
+    torso.position.y = 0.52; torso.scale.set(1, 1.25, 0.82); torso.castShadow = true;
+    this.childTorso = torso;
     const hips = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 12), this.childLegMat);
-    hips.position.y = 0.34; hips.scale.set(1.05, 0.8, 0.85);
-    this.childBody.add(torso, hips);
+    hips.position.y = 0.34; hips.scale.set(1.05, 0.8, 0.85); hips.castShadow = true;
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.1, 10), skinMat);
+    neck.position.y = 0.72;
+    this.childBody.add(torso, hips, neck);
     this.childHead = new THREE.Group();
     this.childHead.position.y = 0.86;
-    const childFace = new THREE.Mesh(new THREE.SphereGeometry(0.155, 20, 16), skinMat);
-    this.childHair = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 12),
-      new THREE.MeshStandardMaterial({ color: "#4a3220", roughness: 0.95 }));
-    this.childHair.position.set(0, 0.035, -0.018); this.childHair.scale.set(1, 0.82, 1);
-    this.childHat = new THREE.Mesh(new THREE.SphereGeometry(0.163, 20, 12), this.childTopMat);
-    this.childHat.position.set(0, 0.045, -0.01); this.childHat.scale.set(1, 0.72, 1);
-    const eyeMat = new THREE.MeshStandardMaterial({ color: "#2e2c34", roughness: 0.6 });
-    const cheekMat = new THREE.MeshStandardMaterial({ color: "#f2a7a7", roughness: 0.9 });
-    for (const sd of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), eyeMat);
-      eye.position.set(sd * 0.055, 0.01, 0.145);
-      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), cheekMat);
-      cheek.position.set(sd * 0.095, -0.045, 0.12); cheek.scale.set(1, 0.7, 0.5);
-      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.006, 6, 6),
-        new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.3 }));
-      glint.position.set(sd * 0.05, 0.02, 0.158);
-      const brow = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.0035, 6, 12, Math.PI * 0.8),
-        new THREE.MeshStandardMaterial({ color: "#4a3220", roughness: 0.9 }));
-      brow.position.set(sd * 0.055, 0.045, 0.145); brow.rotation.z = Math.PI * 0.1;
-      this.childHead.add(eye, cheek, glint, brow);
-      for (let l = 0; l < 3; l++) {
-        const lash = new THREE.Mesh(new THREE.CylinderGeometry(0.0025, 0.0014, 0.02, 5), eyeMat);
-        lash.position.set(sd * (0.068 + l * 0.005), 0.022 - l * 0.006, 0.148);
-        lash.rotation.z = sd * (0.9 - l * 0.35);
-        this.childHead.add(lash);
-      }
-    }
-    const childMouth = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0045, 6, 14, Math.PI),
-      new THREE.MeshStandardMaterial({ color: "#c96a72", roughness: 0.7 }));
-    childMouth.position.set(0, -0.045, 0.148); childMouth.rotation.z = Math.PI;
-    const childNose = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 8), skinMat);
-    childNose.position.set(0, -0.015, 0.155);
-    this.childHead.add(childFace, this.childHair, this.childHat, childMouth, childNose);
+    const childFace = new THREE.Mesh(new THREE.SphereGeometry(0.155, 22, 18), skinMat);
+    childFace.castShadow = true;
+    const hair = kidHair("#4a3220");
+    this.childHair = hair.g;
+    this.childHairLocks = hair.locks;
+    // soft baby hat over the hair (never a bare scalp): crown cap + brim
+    const hatCap = new THREE.Mesh(new THREE.SphereGeometry(0.172, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), this.childTopMat);
+    hatCap.position.set(0, 0.028, -0.004); hatCap.scale.set(1.02, 0.92, 1.02);
+    hatCap.rotation.x = -0.22; hatCap.castShadow = true;
+    const hatBrim = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.024, 8, 24), this.childTopMat);
+    hatBrim.position.set(0, 0.055, 0.012); hatBrim.rotation.x = Math.PI / 2 - 0.22; hatBrim.scale.set(1, 1, 0.8);
+    const hatPom = kidBall(0.038, kidMat("#fdf6ec", 0.95), [0, 0.185, -0.03]);
+    const hatGroup = new THREE.Group();
+    hatGroup.add(hatCap, hatBrim, hatPom);
+    this.childHat = hatGroup;
+    hatGroup.name = "child-hat";
+    this.childHead.add(childFace, this.childHair, hatGroup);
+    kidFace(this.childHead, skinMat, "#4a3220");
     this.childBody.add(this.childHead);
-    const limb = (mat: THREE.MeshStandardMaterial, r: number, len: number) => {
-      const g = new THREE.Group();
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.85, len, 10), mat);
-      m.position.y = -len / 2;
-      const end = new THREE.Mesh(new THREE.SphereGeometry(r * 1.05, 10, 8), skinMat);
-      end.position.y = -len;
-      g.add(m, end);
-      return g;
-    };
-    this.childArmL = limb(this.childTopMat, 0.042, 0.3); this.childArmL.position.set(0.16, 0.66, 0);
-    this.childArmR = limb(this.childTopMat, 0.042, 0.3); this.childArmR.position.set(-0.16, 0.66, 0);
-    this.childLegL = limb(this.childLegMat, 0.052, 0.34); this.childLegL.position.set(0.075, 0.34, 0);
-    this.childLegR = limb(this.childLegMat, 0.052, 0.34); this.childLegR.position.set(-0.075, 0.34, 0);
-    this.childBody.add(this.childArmL, this.childArmR, this.childLegL, this.childLegR);
+    const armL = kidArm(this.childTopMat, skinMat); armL.g.position.set(0.155, 0.66, 0);
+    const armR = kidArm(this.childTopMat, skinMat); armR.g.position.set(-0.155, 0.66, 0);
+    const legL = kidLeg(this.childLegMat, this.childShoeMat); legL.g.position.set(0.072, 0.34, 0);
+    const legR = kidLeg(this.childLegMat, this.childShoeMat); legR.g.position.set(-0.072, 0.34, 0);
+    this.childArmL = armL.g; this.childArmR = armR.g;
+    this.childLegL = legL.g; this.childLegR = legR.g;
+    this.childElbowL = armL.joint; this.childElbowR = armR.joint;
+    this.childKneeL = legL.joint; this.childKneeR = legR.joint;
+    this.childFootL = legL.end; this.childFootR = legR.end;
+    this.childBody.add(armL.g, armR.g, legL.g, legR.g);
     this.child.visible = false;
     this.baby.add(this.child);
     /* School backpack (kindergarten to university), graduation cap at
@@ -1624,35 +2506,37 @@ export class Actors {
       this.partnerTopMat = pTop;
       const pLeg = new THREE.MeshStandardMaterial({ color: "#5b4a3a", roughness: 0.9 });
       const torso = new THREE.Mesh(new THREE.SphereGeometry(0.16, 18, 14), pTop);
-      torso.position.y = 0.52; torso.scale.set(1, 1.25, 0.82);
+      torso.position.y = 0.52; torso.scale.set(0.94, 1.25, 0.8); torso.castShadow = true;
       const hips = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 12), pLeg);
-      hips.position.y = 0.34; hips.scale.set(1.05, 0.8, 0.85);
-      const head = new THREE.Group(); head.position.y = 0.86;
-      const face = new THREE.Mesh(new THREE.SphereGeometry(0.155, 20, 16), pSkin);
-      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 12),
-        new THREE.MeshStandardMaterial({ color: "#2e2c34", roughness: 0.95 }));
-      hair.position.set(0, 0.04, -0.02); hair.scale.set(1, 0.75, 1);
-      head.add(face, hair);
-      const limb2 = (mat: THREE.MeshStandardMaterial, r: number, len: number) => {
-        const g = new THREE.Group();
-        const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.85, len, 10), mat);
-        m.position.y = -len / 2;
-        const end = new THREE.Mesh(new THREE.SphereGeometry(r * 1.05, 10, 8), pSkin);
-        end.position.y = -len;
-        g.add(m, end); return g;
-      };
-      const aL = limb2(pTop, 0.042, 0.3); aL.position.set(0.16, 0.66, 0);
-      const aR = limb2(pTop, 0.042, 0.3); aR.position.set(-0.16, 0.66, 0);
-      const lL = limb2(pLeg, 0.052, 0.34); lL.position.set(0.075, 0.34, 0);
-      const lR = limb2(pLeg, 0.052, 0.34); lR.position.set(-0.075, 0.34, 0);
+      hips.position.y = 0.34; hips.scale.set(1.02, 0.8, 0.84); hips.castShadow = true;
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.052, 0.1, 10), pSkin);
+      neck.position.y = 0.72;
+      const head = new THREE.Group(); head.position.y = 0.86; head.scale.setScalar(0.82);
+      const face = new THREE.Mesh(new THREE.SphereGeometry(0.155, 22, 18), pSkin);
+      face.castShadow = true;
+      const hair = kidHair("#2e2c34");
+      for (const lock of hair.locks) lock.scale.y = 2.1; // long hair past the shoulders
+      head.add(face, hair.g);
+      kidFace(head, pSkin, "#2e2c34");
+      const pShoe = new THREE.MeshStandardMaterial({ color: "#8a5a3c", roughness: 0.7 });
+      const aL = kidArm(pTop, pSkin); aL.g.position.set(0.15, 0.66, 0);
+      const aR = kidArm(pTop, pSkin); aR.g.position.set(-0.15, 0.66, 0);
+      const lL = kidLeg(pLeg, pShoe); lL.g.position.set(0.07, 0.34, 0);
+      const lR = kidLeg(pLeg, pShoe); lR.g.position.set(-0.07, 0.34, 0);
+      // adult proportions: longer legs, body lifted so shoes stay on the floor
+      const body = new THREE.Group(); body.position.y = 0.34 * 0.32;
+      lL.g.scale.y = 1.32; lR.g.scale.y = 1.32;
+      aL.g.scale.y = 1.18; aR.g.scale.y = 1.18;
+      this.partnerLimbs = { armL: aL, armR: aR, legL: lL, legR: lR };
       const belly = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12), pTop);
       belly.position.set(0, 0.46, 0.13); belly.scale.set(1, 1.1, 0.9);
       this.partnerBelly = belly;
-      const tag = nameplate("小小团的伴侶", "tuan");
+      const tag = nameplate("小小團的伴侶", "tuan");
       this.partnerTag = tag;
-      tag.position.set(0, 1.18, 0); tag.scale.set(0.56, 0.2, 1);
-      this.partner.add(torso, hips, head, aL, aR, lL, lR, tag, belly);
-      this.partner.scale.setScalar(1.28 / 1.02);
+      tag.position.set(0, 1.34, 0); tag.scale.set(0.56, 0.2, 1);
+      body.add(torso, hips, neck, head, aL.g, aR.g, lL.g, lR.g, belly);
+      this.partner.add(body, tag);
+      this.partner.scale.setScalar(1.28 / 1.18);
       this.partner.visible = false;
     }
     this.baby.add(this.partner);
@@ -1676,6 +2560,10 @@ export class Actors {
       const gHead = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12),
         new THREE.MeshStandardMaterial({ color: "#ffd9b8", roughness: 0.8 }));
       gHead.position.set(-0.2, 0.46, 0);
+      const gHair = kidHair("#4a3220");
+      gHair.g.position.copy(gHead.position); gHair.g.scale.setScalar(0.65);
+      for (const lock of gHair.locks) lock.scale.y = 0.7;
+      this.grandchild.add(gHair.g);
       const tag = nameplate("孫輩", "shu");
       tag.position.set(0, 0.85, 0); tag.scale.set(0.44, 0.17, 1);
       this.grandchild.add(blanket, gHead, tag);
@@ -1773,19 +2661,21 @@ export class Actors {
       window.addEventListener("photo-pose", () => { this.photoPoseUntil = performance.now() + 2600; });
       window.addEventListener("drive-arrive", (e) => {
         const d = (e as CustomEvent).detail as { shape: CarShape; color: string; baby: boolean; at: [number, number] };
-        this.vehicleCtrl.startDrive(d.shape, d.color, d.baby, d.at);
+        this.startDrive(d.shape, d.color, d.baby, d.at);
       });
       window.addEventListener("drive-depart", (e) => {
         const d = (e as CustomEvent).detail as { shape: CarShape; color: string; baby: boolean; at: [number, number] };
-        this.vehicleCtrl.startDepart(d.shape, d.color, d.baby, d.at);
+        this.startDepart(d.shape, d.color, d.baby, d.at);
       });
       window.addEventListener("baby-mood", (e) => {
-        const mood = (e as CustomEvent<string>).detail as "sleep" | "awake" | "cry";
-        this.babyFigure.setMood(mood); this.heldBaby.setMood(mood);
-        this.babyMoodUntil = performance.now() + 9000;
-      });
-      window.addEventListener("trunk-open", (e) => {
-        this.vehicleCtrl.setTrunkOpen((e as CustomEvent).detail as boolean);
+      const mood = (e as CustomEvent<string>).detail as "sleep" | "awake" | "cry";
+      this.babyFigure.setMood(mood); this.heldBaby.setMood(mood);
+      this.babyMoodUntil = performance.now() + 9000;
+    });
+    window.addEventListener("trunk-open", (e) => {
+        const open = (e as CustomEvent).detail as boolean;
+        const trunk = this.vehicleMesh?.getObjectByName("mv-trunk");
+        if (trunk) trunk.rotation.x = open ? -0.95 : 0;
       });
     } catch { /* no window in tests */ }
   }
@@ -1816,7 +2706,7 @@ export class Actors {
     this.apply();
   }
   private apply(): void {
-    this.world.onWheels = this.vehicleCtrl.active;
+    this.world.onWheels = this.driveSeq !== null;
     const s = this.scene;
     if (!s) return;
     for (const p of this.people) {
@@ -2105,15 +2995,10 @@ export class Actors {
       this.shu.char.setExpression("happy");
     }
     this.updatePregnancy(dt);
-    this.vehicleCtrl.update(dt, this.tuan.area);
-    this.yuesaoCtrl.update(dt, this.clock, this.people.some((p) => p.area === "home" || p.bound === "home"));
-    this.tenantsCtrl.update(dt, this.clock, this.tuan.area);
+    this.updateVehicle(dt);
+    this.updateYuesao(dt);
+    this.updateTenants(dt);
   }
-
-  /** Cabin view: fade the vehicle shell so the dashboard, wheel, couple and road ahead are visible from inside. */
-  setDriveInside(inside: boolean): void { this.vehicleCtrl.setDriveInside(inside); }
-  /** Where the camera looks while a drive sequence runs: the car itself. */
-  vehicleFocus(): THREE.Vector3 | null { return this.vehicleCtrl.vehicleFocus(); }
 
   /** libie sees them off, and is at the door again when they come back. She herself never goes out. */
   private doorT = 0;
@@ -2134,6 +3019,598 @@ export class Actors {
       who = back ?? null;
     }
     this.cat.door(kind, who, kind === "watch" && who !== null);
+  }
+
+  /** The 月嫂 at home: a candidate standing in the living room for
+      her interview, or the hired 月嫂 moving between the kitchen
+      (月子餐）, the crib (holding / soothing / nappies) and 小鼠.
+      State comes from localStorage, written by the interview panel. */
+  private updateYuesao(dt: number): void {
+    this.yuesaoCheckT -= dt;
+    if (this.yuesaoCheckT <= 0) {
+      this.yuesaoCheckT = 0.6;
+      let want = "";
+      try {
+        const st = JSON.parse(localStorage.getItem("home-yuesao") ?? "{}") as { hiredId?: string; interviewId?: string };
+        want = st.interviewId || st.hiredId || "";
+      } catch { want = ""; }
+      const atHome = this.people.some((p) => p.area === "home" || p.bound === "home");
+      if (!atHome) want = "";
+      if (want !== this.yuesaoId) {
+        this.yuesaoId = want;
+        if (this.yuesaoChar) { this.yuesao.remove(this.yuesaoChar.root); this.yuesaoChar = null; }
+        const cand = yuesaoById(want);
+        if (cand) {
+          this.yuesaoChar = buildExtra("nurse", { seed: cand.seed, build: "shu" });
+          this.yuesaoTag = "";
+          this.yuesaoChar.setExpression("smile");
+          this.yuesaoChar.root.position.set(0.8, 0, -1.2); // living room
+          this.yuesaoChar.root.rotation.y = Math.PI;
+          this.yuesao.add(this.yuesaoChar.root);
+          this.yuesaoMover = new Mover(this.yuesaoChar.root.position, this.world.area("home").nav);
+          this.yuesaoTask = 0; this.yuesaoTaskT = 0;
+        }
+      }
+    }
+    const char = this.yuesaoChar;
+    if (!char || !this.yuesaoMover) return;
+    {
+      const cand = yuesaoById(this.yuesaoId);
+      let hiredNow = false;
+      try {
+        const st = JSON.parse(localStorage.getItem("home-yuesao") ?? "{}") as { hiredId?: string; interviewId?: string };
+        hiredNow = !st.interviewId && st.hiredId === this.yuesaoId;
+      } catch { hiredNow = false; }
+      const label = cand ? (hiredNow ? `月嫂${cand.name}` : `面試·${cand.name}`) : "";
+      if (label && label !== this.yuesaoTag) {
+        this.yuesaoTag = label;
+        char.root.remove(char.nameTag);
+        char.nameTag = nameplate(label, "shu");
+        char.nameTag.scale.set(0.56, 0.175, 1);
+        char.nameTag.visible = true;
+        char.root.add(char.nameTag);
+      }
+    }
+    let hired = false;
+    try {
+      const st = JSON.parse(localStorage.getItem("home-yuesao") ?? "{}") as { hiredId?: string; interviewId?: string };
+      hired = !st.interviewId && st.hiredId === this.yuesaoId;
+    } catch { hired = false; }
+    if (!hired) { // interview: stand facing the couple, answer questions
+      char.setPose("stand");
+      char.setAction("talk");
+      char.root.rotation.y = Math.PI + Math.sin(this.clock * 0.6) * 0.15;
+      char.update(dt, 0, char.root.rotation.y);
+      return;
+    }
+    /* Hired: a round of care — cook 月子餐 in the kitchen, hold and
+       soothe the baby by the crib, change nappies, bring food to 小鼠. */
+    const tasks: { at: Point; facing: number; action: PersonAction; secs: number }[] = [
+      { at: [0.2, 5.2], facing: 0, action: "stir", secs: 14 },        // kitchen: 月子餐
+      { at: [-13.2, -1.6], facing: -Math.PI / 2, action: "holdBaby", secs: 14 }, // by the crib
+      { at: [-13.2, -2.7], facing: -Math.PI / 2, action: "press", secs: 10 },    // nappy change
+      { at: [1.6, -1.4], facing: Math.PI, action: "serve", secs: 10 },           // bring food out
+    ];
+    const task = tasks[this.yuesaoTask % tasks.length]!;
+    this.yuesaoTaskT += dt;
+    if (!this.yuesaoMover.moving && Math.hypot(char.root.position.x - task.at[0], char.root.position.z - task.at[1]) > 0.35) {
+      const nav = this.world.area("home").nav;
+      const from: Point = [char.root.position.x, char.root.position.z];
+      const path = this.world.route(nav, from, nav.nearestOpen(task.at) ?? task.at) ?? [task.at];
+      this.yuesaoMover.start(path, 1.25);
+    }
+    if (this.yuesaoMover.moving) {
+      char.setPose("stand");
+      char.setAction(null);
+      this.yuesaoMover.step(dt, []);
+      char.root.rotation.y = this.yuesaoMover.heading;
+    } else {
+      char.setPose("stand");
+      char.setAction(task.action);
+      char.root.rotation.y = task.facing;
+      if (this.yuesaoTaskT > task.secs) { this.yuesaoTask += 1; this.yuesaoTaskT = 0; }
+    }
+    char.update(dt, this.yuesaoMover.moving ? this.yuesaoMover.speed : 0, char.root.rotation.y);
+  }
+
+  /** Where the vehicle parks: home front door, or the place entrance. */
+  private vehicleSpot(): { x: number; y: number; z: number } | null {
+    const { area } = this.tuan;
+    const away = area !== "town" && localStorage.getItem("home-arrival") === "vehicle";
+    const [x, z] = parkingOf(away ? area : "home");
+    // upstairs is a floor above the street
+    return { x, y: away && area === "upstairs" ? -2.82 : 0, z };
+  }
+  private readGarage(): { shape: CarShape; color: string; baby: boolean } | null {
+    try {
+      const garage = JSON.parse(localStorage.getItem("home-vehicles") ?? "{}") as Partial<Garage>;
+      const active = garage.owned?.find((v) => v.uid === garage.activeUid) ?? garage.owned?.[0];
+      if (!active) return null;
+      const model = vehicleModel(active.modelId);
+      if (!model) return null;
+      return { shape: model.shape, color: active.color, baby: getPregnancyVisual().stage === "born" };
+    } catch { return null; }
+  }
+  private buildVehicleMesh(shape: CarShape, color: string, baby: boolean, babyFigure = true): THREE.Group {
+    const mesh = buildVehicle(shape, color);
+    if (baby && shape !== "scooter" && shape !== "bike" && shape !== "bus") {
+      childSeat(mesh, (mesh.userData.seatX as number) || 0.4, mesh.userData.backZ as number);
+      if (babyFigure) {
+        const seatBaby = buildBaby({ blanket: "#f6c9d4", seed: 7 });
+        seatBaby.group.scale.setScalar(0.72);
+        seatBaby.group.position.set((mesh.userData.seatX as number) || 0.4, 0.78, (mesh.userData.backZ as number) + 0.05);
+        seatBaby.group.rotation.x = -0.55; // reclined in the safety seat, face up, harness on
+        mesh.add(seatBaby.group);
+      }
+    }
+    return mesh;
+  }
+  private fadedShell: { mesh: THREE.Mesh; material: THREE.Material }[] = [];
+  /** Cabin view: fade the vehicle shell so the dashboard, wheel, the
+      couple and the road ahead are actually visible from inside;
+      follow view restores the solid body. People stay solid. */
+  setDriveInside(inside: boolean): void {
+    for (const f of this.fadedShell) f.mesh.material = f.material;
+    this.fadedShell = [];
+    if (!inside || !this.vehicleMesh) return;
+    const people = new Set<THREE.Object3D>();
+    if (this.driveClones) {
+      this.driveClones.tuan.root.traverse((o) => people.add(o));
+      this.driveClones.shu.root.traverse((o) => people.add(o));
+    }
+    /* Dashboard, wheel, gauges and seats stay solid: only the shell fades. */
+    this.vehicleMesh.getObjectByName("mv-interior")?.traverse((o) => people.add(o));
+    this.vehicleMesh.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || people.has(o)) return;
+      const mat = o.material as THREE.MeshStandardMaterial;
+      if (!mat || mat.transparent) return; // glass stays as it is
+      this.fadedShell.push({ mesh: o, material: mat });
+      const faded = mat.clone();
+      faded.transparent = true;
+      faded.opacity = 0.14;
+      faded.depthWrite = false;
+      o.material = faded;
+    });
+  }
+  /** Where the camera looks while a drive sequence runs: the car itself. */
+  vehicleFocus(): THREE.Vector3 | null {
+    if (!this.driveSeq) return null;
+    return new THREE.Vector3(this.vehicle.position.x, 0.85, this.vehicle.position.z);
+  }
+  private buildRoad(): void {
+    if (this.roadBuilt) return;
+    this.roadBuilt = true;
+    const mat = (hex: string, rough = 0.9) => new THREE.MeshStandardMaterial({ color: hex, roughness: rough });
+    const box = (w: number, h: number, d: number, hex: string, x: number, y: number, z: number, ry = 0) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(hex));
+      m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true;
+      this.road.add(m); return m;
+    };
+    box(76, 0.06, 3.6, "#4a4a52", 8, -0.03, 0);                    // road
+    box(76, 0.09, 0.9, "#cfc4ae", 8, -0.015, -2.25);              // pavements
+    box(76, 0.09, 0.9, "#cfc4ae", 8, -0.015, 2.25);
+    box(76, 0.04, 2.6, "#8fbf7f", 8, -0.04, -4.1);                // grass verges
+    box(76, 0.04, 2.6, "#8fbf7f", 8, -0.04, 4.1);
+    for (let x = -28; x < 46; x += 2.2) box(1.1, 0.02, 0.14, "#fdf6ec", x, 0.012, 0);
+    const treeCols = ["#6d9a62", "#7fae72", "#e8a8bc", "#5c8a54"];
+    for (let i = 0; i < 16; i++) {
+      const x = -26 + i * 4.6 + (i % 3) * 0.7;
+      for (const sd of [-1, 1]) {
+        if ((i + (sd > 0 ? 1 : 0)) % 3 === 2) continue;
+        const z = sd * (4.6 + (i % 2) * 0.8);
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 1.1, 8), mat("#7a5230"));
+        trunk.position.set(x, 0.55, z); trunk.castShadow = true; this.road.add(trunk);
+        const crown = new THREE.Mesh(new THREE.SphereGeometry(0.85 + (i % 3) * 0.16, 14, 11), mat(treeCols[i % 4]!, 0.95));
+        crown.position.set(x, 1.75, z); crown.castShadow = true; this.road.add(crown);
+      }
+    }
+    for (let i = 0; i < 9; i++) {
+      const x = -24 + i * 8.5;
+      for (const sd of [-1, 1]) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.5, 8), mat("#3a3f44", 0.6));
+        pole.position.set(x, 1.25, sd * 2.7); this.road.add(pole);
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 9),
+          new THREE.MeshStandardMaterial({ color: "#fff6e0", emissive: new THREE.Color("#ffe9b8"), emissiveIntensity: 1.1 }));
+        lamp.position.set(x, 2.58, sd * 2.7); this.road.add(lamp);
+      }
+    }
+    const houseCols = ["#f3e2c8", "#e8d5e0", "#d5e4d8", "#f6e8d3", "#dde6f0"];
+    for (let i = 0; i < 7; i++) {
+      const x = -22 + i * 10.5;
+      for (const sd of [-1, 1]) {
+        if ((i + (sd > 0 ? 2 : 0)) % 3 === 1) continue;
+        const z = sd * 8.6;
+        box(3.6, 2.2, 3.0, houseCols[i % 5]!, x, 1.1, z);
+        const roof = box(4.0, 0.16, 2.1, "#a85a44", x, 2.55, z - sd * 0.72);
+        roof.rotation.x = sd * 0.62;
+        const roof2 = box(4.0, 0.16, 2.1, "#a85a44", x, 2.55, z + sd * 0.72);
+        roof2.rotation.x = -sd * 0.62;
+        for (const ox of [-0.9, 0.9]) {
+          const win = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.8, 0.06),
+            new THREE.MeshStandardMaterial({ color: "#ffe9b8", emissive: new THREE.Color("#ffdf9e"), emissiveIntensity: 0.7 }));
+          win.position.set(x + ox, 1.25, z - sd * 1.53); this.road.add(win);
+        }
+        box(0.75, 1.5, 0.08, "#7a4a30", x, 0.75, z - sd * 1.53);
+      }
+    }
+    this.road.visible = false;
+  }
+  private driveClonesReady(): { tuan: PersonCharacter; shu: PersonCharacter } {
+    if (!this.driveClones) {
+      this.driveClones = { tuan: buildTuan(), shu: buildShu() };
+      this.driveClones.tuan.root.scale.setScalar(1.18);
+      this.driveClones.tuan.nameTag.visible = false;
+      this.driveClones.shu.nameTag.visible = false;
+    }
+    return this.driveClones;
+  }
+  /** Seat both clones with seatbelts across their chests; the baby is
+      already in the child seat (car) or in 小鼠's arms (bus). */
+  private seatClones(shape: CarShape, baby: boolean): void {
+    const clones = this.driveClonesReady();
+    const mesh = this.vehicleMesh!;
+    const { seatX, frontZ, backZ, seatY } = mesh.userData as
+      { seatX: number; frontZ: number; backZ: number; seatY: number };
+    const bike = shape === "scooter" || shape === "bike";
+    const seat = (clone: PersonCharacter, x: number, z: number) => {
+      clone.setPose("sit");
+      clone.setOutfit("outing");
+      clone.root.position.set(x, seatY - 0.08, z);
+      clone.root.rotation.set(0, 0, 0);
+      clone.root.visible = true;
+      mesh.add(clone.root);
+      if (!bike) {
+        const belt = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.62, 0.02),
+          new THREE.MeshStandardMaterial({ color: "#2e2c34", roughness: 0.9 }));
+        belt.position.set(x > 0 ? -0.06 : 0.06, 0.78, 0.17);
+        belt.rotation.z = x > 0 ? 0.62 : -0.62;
+        clone.root.add(belt);
+        this.driveBelts.push(belt);
+      }
+    };
+    seat(clones.tuan, bike ? 0 : -seatX, frontZ);
+    seat(clones.shu, bike ? 0 : seatX, bike ? backZ : frontZ);
+    clones.tuan.setAction("push"); // hands on the wheel
+    clones.shu.setAction(baby && shape === "bus" ? "holdBaby" : "talk");
+    if (baby && shape === "bus") {
+      const held = buildBaby({ blanket: "#f6c9d4", seed: 7 });
+      held.group.scale.setScalar(0.72);
+      held.group.position.set(0, 0.62, 0.3);
+      held.group.rotation.set(-0.5, Math.PI / 2, 0.25);
+      clones.shu.root.add(held.group);
+      this.driveBelts.push(held.group as unknown as THREE.Mesh);
+    }
+  }
+  private clearBelts(): void {
+    for (const b of this.driveBelts) b.removeFromParent();
+    this.driveBelts = [];
+  }
+  private setDoors(open: number): void {
+    for (const name of ["mv-door-l", "mv-door-r"]) {
+      const door = this.vehicleMesh?.getObjectByName(name);
+      if (door) door.rotation.y = (name === "mv-door-l" ? -1 : 1) * open * 0.85;
+    }
+  }
+  /** Leave: walk to the car, open the doors, sit, belts on, baby in
+      the child seat, then drive off past trees, lamps and houses. */
+  private startDepart(shape: CarShape, color: string, baby: boolean, at: [number, number]): void {
+    this.buildRoad();
+    this.clearBelts();
+    this.vehicle.clear();
+    this.vehicleMesh = this.buildVehicleMesh(shape, color, baby);
+    this.vehicle.add(this.vehicleMesh);
+    this.vehicle.position.set(shape === "bus" ? at[0] - 17 : at[0], 0, at[1]);
+    this.vehicle.rotation.y = Math.PI / 2;
+    this.vehicle.visible = true;
+    this.road.position.set(at[0], 0, at[1]);
+    this.road.visible = true;
+    const clones = this.driveClonesReady();
+    for (const [clone, dz] of [[clones.tuan, 2.6], [clones.shu, -2.6]] as const) {
+      clone.setPose("stand");
+      clone.setOutfit("outing");
+      clone.setAction(null);
+      clone.root.position.set(at[0] - 3.4, 0, at[1] + dz * 0.55);
+      clone.root.rotation.set(0, Math.PI / 2, 0);
+      clone.root.visible = true;
+      this.road.add(clone.root);
+      clone.root.position.set(-3.4, 0, dz * 0.55);
+    }
+    this.tuan.char.root.visible = false;
+    this.shu.char.root.visible = false;
+    this.driveSeq = { mode: "depart", t: 0, shape, baby, carX: at[0], carZ: at[1], seated: false, done: false };
+  }
+  /** Arrive: drive in past the scenery, park, doors open, both get
+      out and walk to the entrance; then the real people take over. */
+  private startDrive(shape: CarShape, color: string, baby: boolean, at: [number, number]): void {
+    this.buildRoad();
+    this.clearBelts();
+    this.vehicle.clear();
+    this.vehicleMesh = this.buildVehicleMesh(shape, color, baby);
+    this.vehicle.add(this.vehicleMesh);
+    this.vehicle.position.set(at[0] - 17, 0, at[1]);
+    this.vehicle.rotation.y = Math.PI / 2;
+    this.vehicle.visible = true;
+    this.road.position.set(at[0], 0, at[1]);
+    this.road.visible = true;
+    this.seatClones(shape, baby);
+    this.tuan.char.root.visible = false;
+    this.shu.char.root.visible = false;
+    this.driveSeq = { mode: "arrive", t: 0, shape, baby, carX: at[0], carZ: at[1], seated: true, done: false };
+  }
+  private updateVehicle(dt: number): void {
+    const seq = this.driveSeq;
+    if (seq) {
+      seq.t += dt;
+      const t = seq.t;
+      const clones = this.driveClonesReady();
+      const mesh = this.vehicleMesh!;
+      const { frontZ, w } = mesh.userData as { frontZ: number; w: number };
+      const doorSide = (sd: number): [number, number] =>
+        [this.vehicle.position.x + frontZ, seq.carZ + sd * ((w || 1.6) / 2 + 0.62)];
+      const walkClone = (clone: PersonCharacter, from: [number, number], to: [number, number], k: number) => {
+        const x = from[0] + (to[0] - from[0]) * k;
+        const z = from[1] + (to[1] - from[1]) * k;
+        clone.root.position.set(x - seq.carX, 0, z - seq.carZ);
+        clone.root.rotation.y = Math.atan2(to[0] - from[0], to[1] - from[1]);
+        clone.setPose("stand");
+        clone.setAction(null);
+        clone.update(dt, k > 0 && k < 1 ? 1.25 : 0, clone.root.rotation.y);
+      };
+      const wheel = mesh.getObjectByName("mv-wheel");
+      if (seq.mode === "depart") {
+        const busIn = seq.shape === "bus" ? 2.2 : 0;
+        if (seq.shape === "bus" && t < busIn) {
+          const k = 1 - Math.pow(1 - t / busIn, 3);
+          this.vehicle.position.x = seq.carX - 17 + 17 * k;
+        }
+        const boardT = t - busIn;
+        if (boardT >= 0 && boardT < 2.6 && !seq.seated) {
+          const k = Math.min(1, boardT / 2.6);
+          const ease = k * k * (3 - 2 * k);
+          walkClone(clones.tuan, [seq.carX - 3.4, seq.carZ + 1.43], doorSide(1), ease);
+          walkClone(clones.shu, [seq.carX - 3.4, seq.carZ - 1.43], doorSide(-1), ease);
+          this.setDoors(Math.max(0, Math.min(1, (boardT - 1.7) / 0.7)));
+        } else if (boardT >= 2.6 && !seq.seated) {
+          seq.seated = true;
+          this.seatClones(seq.shape, seq.baby);
+        }
+        if (seq.seated) {
+          clones.tuan.update(dt, 0, 0);
+          clones.shu.update(dt, 0, 0);
+          const driveT = boardT - 3.6;
+          this.setDoors(driveT < 0 ? Math.max(0, 1 - (boardT - 2.9) / 0.6) : 0);
+          if (driveT >= 0) {
+            const k = Math.min(1, driveT / 4.6);
+            this.vehicle.position.x = seq.carX + 30 * k * k * (0.35 + 0.65 * k);
+            this.vehicle.position.y = Math.abs(Math.sin(t * 9)) * 0.012;
+            if (wheel) wheel.rotation.z = Math.sin(t * 1.7) * 0.55;
+          }
+          if (boardT > 8.8 && !seq.done) {
+            seq.done = true;
+            this.driveSeq = null;
+            this.road.visible = false;
+            // the arrive half replaces the vehicle; keep clones seated till then
+          }
+        }
+      } else {
+        // arrive
+        if (t < 3.8) {
+          const k = 1 - Math.pow(1 - t / 3.8, 3);
+          this.vehicle.position.x = seq.carX - 17 + 17 * k;
+          this.vehicle.position.y = Math.abs(Math.sin(t * 9)) * 0.012 * (1 - k);
+          if (wheel) wheel.rotation.z = Math.sin(t * 1.7) * 0.55 * (1 - k);
+          clones.tuan.update(dt, 0, 0);
+          clones.shu.update(dt, 0, 0);
+        } else if (t < 4.6) {
+          this.vehicle.position.x = seq.carX;
+          this.vehicle.position.y = 0;
+          this.setDoors(Math.min(1, (t - 3.8) / 0.6));
+          clones.tuan.update(dt, 0, 0);
+          clones.shu.update(dt, 0, 0);
+        } else if (t < 7.0) {
+          if (seq.seated) {
+            seq.seated = false;
+            this.clearBelts();
+            for (const clone of [clones.tuan, clones.shu]) {
+              clone.setPose("stand");
+              clone.setAction(null);
+              this.road.add(clone.root);
+            }
+          }
+          const k = Math.min(1, (t - 4.6) / 2.4);
+          const ease = k * k * (3 - 2 * k);
+          walkClone(clones.tuan, doorSide(1), [seq.carX - 3.4, seq.carZ + 1.43], ease);
+          walkClone(clones.shu, doorSide(-1), [seq.carX - 3.4, seq.carZ - 1.43], ease);
+          this.setDoors(Math.max(0, 1 - (t - 5.4) / 0.7));
+        } else if (!seq.done) {
+          seq.done = true;
+          this.driveSeq = null;
+          this.road.visible = false;
+          clones.tuan.root.visible = false;
+          clones.shu.root.visible = false;
+          this.tuan.char.root.visible = true;
+          this.shu.char.root.visible = true;
+          this.vehicleKey = ""; // parked vehicle takes over (empty child seat)
+        }
+      }
+      return;
+    }
+    this.vehicleCheckT -= dt;
+    if (this.vehicleCheckT > 0) return;
+    this.vehicleCheckT = 0.5;
+    const want = this.readGarage();
+    const spot = this.vehicleSpot();
+    const key = want && spot ? `${want.shape}|${want.color}|${want.baby}|${spot.x}|${spot.z}` : "";
+    if (key === this.vehicleKey) return;
+    this.vehicleKey = key;
+    this.vehicle.clear();
+    this.vehicleMesh = null;
+    if (!want || !spot) { this.vehicle.visible = false; return; }
+    const bayMat = new THREE.MeshStandardMaterial({ color: "#fdf6ec", roughness: 0.9 });
+    for (const sd of [-1, 1]) {
+      const line = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.02, 0.09), bayMat);
+      line.position.set(0, 0.012, sd * 1.05);
+      this.vehicle.add(line);
+    }
+    // parked: child seat fitted, but the baby is with the family, not left in the car
+    this.vehicleMesh = this.buildVehicleMesh(want.shape, want.color, want.baby, false);
+    this.vehicle.add(this.vehicleMesh);
+    this.vehicle.position.set(spot.x, spot.y, spot.z);
+    this.vehicle.rotation.y = Math.PI / 2;
+    this.vehicle.visible = true;
+  }
+
+  /** Tenants upstairs living their day, and the applicant interviewing
+      in the living room at home. State comes from localStorage, written
+      by the rental panel. Tenants cook, do laundry, sit in the living
+      room, eat, wash, rest in their own room, and go down and up the
+      outside staircase. */
+  private updateTenants(dt: number): void {
+    this.tenantCheckT -= dt;
+    let rental: RentalState | null = null;
+    try { rental = JSON.parse(localStorage.getItem("home-rental") ?? "null") as RentalState | null; } catch { rental = null; }
+    const area = this.tuan.area;
+    if (this.tenantCheckT <= 0) {
+      this.tenantCheckT = 0.6;
+      const want = new Map<string, number>();
+      if (rental && area === "upstairs")
+        rental.rooms.forEach((r, i) => { if (r.status === "occupied" && r.tenantId) want.set(r.tenantId, i); });
+      for (const [id, t] of [...this.tenantChars]) {
+        if (!want.has(id)) {
+          this.tenants.remove(t.char.root);
+          this.tenantChars.delete(id);
+          tenantAt.delete(id);
+        }
+      }
+      const [ox, oz] = PLACE_ORIGIN.upstairs;
+      for (const [id, room] of want) {
+        if (this.tenantChars.has(id)) continue;
+        const cand = tenantById(id);
+        if (!cand) continue;
+        const char = buildExtra("shopper", { seed: cand.seed, build: cand.build });
+        char.setExpression("smile");
+        char.root.remove(char.nameTag);
+        char.nameTag = nameplate(`租客·${cand.name}`, cand.build);
+        char.nameTag.scale.set(0.56, 0.175, 1);
+        char.nameTag.visible = true;
+        char.root.add(char.nameTag);
+        const spot = RENTAL_ROOMS[room]!.spot;
+        char.root.position.set(ox + spot[0], 0, oz + spot[1]);
+        char.root.rotation.y = RENTAL_ROOMS[room]!.facing;
+        this.tenants.add(char.root);
+        this.tenantChars.set(id, {
+          char, room, task: room % 3, taskT: 0, phase: "inside", stairT: 0,
+          mover: new Mover(char.root.position, this.world.area("upstairs").nav),
+        });
+      }
+      // interviewee at home
+      const wantInterview = rental && area === "home" ? rental.interviewId : "";
+      if (wantInterview !== this.interviewId) {
+        this.interviewId = wantInterview;
+        if (this.interviewChar) { this.tenants.remove(this.interviewChar.root); this.interviewChar = null; }
+        const cand = tenantById(wantInterview);
+        if (cand) {
+          const char = buildExtra("shopper", { seed: cand.seed, build: cand.build });
+          char.setExpression("smile");
+          char.root.remove(char.nameTag);
+          char.nameTag = nameplate(`面試·${cand.name}`, cand.build);
+          char.nameTag.scale.set(0.56, 0.175, 1);
+          char.nameTag.visible = true;
+          char.root.add(char.nameTag);
+          char.root.position.set(2.3, 0, -1.1);
+          char.root.rotation.y = Math.PI;
+          this.tenants.add(char.root);
+          this.interviewChar = char;
+        }
+      }
+    }
+    if (this.interviewChar) {
+      const char = this.interviewChar;
+      char.setPose("stand");
+      char.setAction("talk");
+      char.root.rotation.y = Math.PI + Math.sin(this.clock * 0.6) * 0.15;
+      char.update(dt, 0, char.root.rotation.y);
+    }
+    if (area !== "upstairs") return;
+    const [ox, oz] = PLACE_ORIGIN.upstairs;
+    const nav = this.world.area("upstairs").nav;
+    for (const t of this.tenantChars.values()) {
+      const room = RENTAL_ROOMS[t.room]!;
+      const tasks: { at: Point; facing: number; action: PersonAction; secs: number; stairs?: boolean }[] = [
+        { at: [room.spot[0], room.spot[1]], facing: room.facing, action: "read", secs: 16 },
+        { at: [TENANT_SPOTS.kitchen.at[0], TENANT_SPOTS.kitchen.at[1]], facing: TENANT_SPOTS.kitchen.facing, action: "stir", secs: 16 },
+        { at: [TENANT_SPOTS.living.at[0] + (t.room - 2) * 0.55, TENANT_SPOTS.living.at[1]], facing: TENANT_SPOTS.living.facing, action: "talk", secs: 14 },
+        { at: [TENANT_SPOTS.laundry.at[0] + (t.room % 2) * 0.8 - 0.4, TENANT_SPOTS.laundry.at[1]], facing: TENANT_SPOTS.laundry.facing, action: "press", secs: 12 },
+        { at: [TENANT_SPOTS.dining.at[0] + (t.room - 2) * 0.4, TENANT_SPOTS.dining.at[1]], facing: TENANT_SPOTS.dining.facing, action: "eat", secs: 14 },
+        { at: [TENANT_SPOTS.bath.at[0], TENANT_SPOTS.bath.at[1]], facing: TENANT_SPOTS.bath.facing, action: "washHands", secs: 10 },
+        { at: [TENANT_SPOTS.door.at[0], TENANT_SPOTS.door.at[1]], facing: TENANT_SPOTS.door.facing, action: "wave", secs: 4, stairs: true },
+      ];
+      const char = t.char;
+      if (t.phase !== "inside") {
+        // down the outside stairs, a pause at the street, back up
+        t.stairT += dt;
+        const down = 3.2, pause = 2.4, up = 3.2;
+        const total = down + pause + up;
+        const k = t.phase === "down" ? Math.min(1, t.stairT / down)
+          : t.phase === "street" ? 1 : 1 - Math.min(1, t.stairT / up);
+        const x = STAIR.landing[0] + (STAIR.bottom[0] - STAIR.landing[0]) * k;
+        const y = STAIR.groundY * k;
+        char.root.position.set(ox + x, y, oz + STAIR.landing[1]);
+        char.root.rotation.y = t.phase === "up" ? -Math.PI / 2 : Math.PI / 2;
+        char.setPose("stand");
+        char.setAction(null);
+        char.update(dt, t.phase === "street" ? 0 : 1.1, char.root.rotation.y);
+        if (t.phase === "down" && t.stairT >= down) { t.phase = "street"; t.stairT = 0; char.setAction("phone"); }
+        else if (t.phase === "street" && t.stairT >= pause) { t.phase = "up"; t.stairT = 0; }
+        else if (t.phase === "up" && t.stairT >= up) {
+          t.phase = "inside"; t.stairT = 0; t.task += 1; t.taskT = 0;
+          char.root.position.set(ox + TENANT_SPOTS.door.at[0], 0, oz + TENANT_SPOTS.door.at[1]);
+        }
+        void total;
+        continue;
+      }
+      /* Interacting with the couple: cook, sit at the table, chat in
+         the living room, answer the door, or talk rent at the door. */
+      const ev = getTenantEvent();
+      const cand = tenantById([...this.tenantChars.entries()].find(([, x]) => x === t)?.[0]);
+      let task = tasks[t.task % tasks.length]!;
+      if (ev && cand && ev.tenantId === cand.id && t.phase === "inside") {
+        const doorAt: [number, number] = t.room === 4 ? [-7.8, 3.35] : [RENTAL_ROOMS[t.room]!.spot[0], -3.15];
+        if (ev.kind === "cook") task = { at: [8.55, 0.2], facing: Math.PI / 2, action: "stir", secs: 999 };
+        else if (ev.kind === "meal") task = { at: [4.25, -1.85], facing: 0.785, action: "eat", secs: 999 };
+        else if (ev.kind === "chat") task = { at: [-4.65, -0.15], facing: 0, action: "talk", secs: 999 };
+        else if (ev.kind === "visit") task = { at: doorAt, facing: t.room === 4 ? Math.PI : 0, action: "wave", secs: 999 };
+        else if (ev.kind === "rent") task = { at: [-4.4, -0.15], facing: 0, action: "talk", secs: 999 };
+      }
+      t.taskT += dt;
+      const target: Point = [ox + task.at[0], oz + task.at[1]];
+      if (!t.mover.moving && Math.hypot(char.root.position.x - target[0], char.root.position.z - target[1]) > 0.35) {
+        const from: Point = [char.root.position.x, char.root.position.z];
+        const path = this.world.route(nav, from, nav.nearestOpen(target) ?? target) ?? [target];
+        t.mover.start(path, 1.2);
+      }
+      if (t.mover.moving) {
+        char.setPose("stand");
+        char.setAction(null);
+        t.mover.step(dt, []);
+        char.root.rotation.y = t.mover.heading;
+        char.root.position.y = 0;
+      } else {
+        const mealSit = ev?.kind === "meal" && cand && ev.tenantId === cand.id;
+        char.setPose(mealSit ? "sit" : "stand");
+        char.root.position.y = mealSit ? 0.46 : 0;
+        char.setAction(task.action);
+        char.root.rotation.y = task.facing;
+        if (t.taskT > task.secs) {
+          if (task.stairs) {
+            t.phase = "down"; t.stairT = 0;
+            char.root.position.set(ox + STAIR.landing[0], 0, oz + STAIR.landing[1]);
+          } else { t.task += 1; t.taskT = 0; }
+        }
+      }
+      char.update(dt, t.mover.moving ? t.mover.speed : 0, char.root.rotation.y);
+      if (cand) tenantAt.set(cand.id, [char.root.position.x - ox, char.root.position.z - oz]);
+    }
   }
 
   /** Belly grows with the weeks (barely there early, a bump in the
@@ -2184,37 +3661,70 @@ export class Actors {
     const born = v.stage === "born";
     const atHospital = this.people.some((p) => p.area === "hospital");
     const months = v.babyMonths;
+    const boughtCrib = v.babyItems.includes("baby-crib");
+    // The bought solid-wood crib is real furniture: oak, signed, and in
+    // the home even before the birth / after she outgrows it, so it can
+    // always be found beside the master bed.
+    this.cribMat.color.set(boughtCrib ? "#b98a5a" : "#fdfcfa");
+    this.cribSign.visible = boughtCrib;
     // In her bed whenever that house stands open; in arms, the stroller or the child seat she is drawn for herself.
     // Grown up she is where they are.
-    this.baby.visible = born && (this.shown === (atHospital ? "hospital" : "home") || (months >= 216 && this.shu.area !== "home"));
-    if (!born) return;
+    this.baby.visible = (born && (this.shown === (atHospital ? "hospital" : "home") || (months >= 216 && this.shu.area !== "home")))
+      || (boughtCrib && this.shown === "home" && !atHospital);
+    if (!born) {
+      this.baby.position.set(-14.2, 0, -2.1); this.baby.rotation.y = 0;
+      this.crib.visible = boughtCrib;
+      this.crib.position.set(0, 0, 0); this.crib.rotation.y = 0;
+      this.babyFigure.group.visible = false;
+      this.child.visible = false;
+      this.childBlanket.visible = false;
+      this.babyTag.visible = false;
+      return;
+    }
     const stage = babyStage(months);
     /* Nameplate shows name + current age + stage, refreshed as she
        grows (1 real hour = 1 month), same on both phones. */
-    const tagText = "小小团"; // name only overhead; age shows when tapped
+    const tagText = babyIdentity(months); // same months-derived line as the banner and tap title
     if (tagText !== this.babyTagText) {
       this.babyTagText = tagText;
       const fresh = nameplate(tagText, "tuan");
       (this.babyTag.material as THREE.SpriteMaterial).map = (fresh.material as THREE.SpriteMaterial).map;
       (this.babyTag.material as THREE.SpriteMaterial).needsUpdate = true;
-      this.babyTag.scale.set(0.6, 0.25, 1);
+      this.babyTag.scale.set(Math.min(1.15, 0.45 + tagText.length * 0.042), 0.25, 1); // minimum readable at follow distance, anchored over the head
     }
     const girl = v.gender === "girl";
     this.babyFigure.setBlanket(girl ? "#e8a0a8" : "#a9cbd9");
     this.heldBaby.setBlanket(girl ? "#e8a0a8" : "#a9cbd9");
-    const hourNow = new Date().getHours();
+    const hourNow = adelaideHour();
     const dayHome = hourNow >= 7 && hourNow < 22;
     // at home the baby is where the family is: living room by day, crib at night — never vanished
     if (months >= 216 && this.shu.area !== "home") {
-      // Grown up: 小小团 and his partner are where the family is —
+      // Grown up: 小小團 and his partner are where the family is —
       // dates, the wedding at the park, visiting upstairs.
       const p = this.shu.pos;
       this.baby.position.set(p.x + 1.1, 0, p.z + 0.6);
       this.baby.rotation.y = 0;
     }
     else if (atHospital) { const [hx, hz] = PLACE_ORIGIN.hospital; this.baby.position.set(hx + 8.7, 0.18, hz - 4.25); this.baby.rotation.y = 0; }
-    else if (dayHome) { this.baby.position.set(1.6, 0, -2.0); this.baby.rotation.y = 0.35; } // west of the sofa, out of the middle of the rug but in frame
-    else { this.baby.position.set(-14.2, 0, -2.1); this.baby.rotation.y = 0; }
+    else if (dayHome) {
+      let schoolUntil = 0;
+      try { schoolUntil = Number(JSON.parse(localStorage.getItem("home-school") ?? "{}").until ?? 0) || 0; } catch { schoolUntil = 0; }
+      if (schoolUntil > Date.now()) { this.baby.position.set(4.35, 0, -0.55); this.baby.rotation.y = -0.6; } // at the front door, backpack on, off to school
+      else if (hourNow >= 17 && hourNow < 20 && months >= 12) { this.baby.position.set(1.0, 0.45, 8.53); this.baby.rotation.y = 0; } // dinner: child local +0.85 lands on the south seat (1.0, 9.38) of the same dining table
+      else { this.baby.position.set(0.1, 0, 0.9); this.baby.rotation.y = 0.35; } // living-room centre by the rug: model + nameplate in the initial follow frame, clear of the right rail
+    }
+    // Night (22:00-07:00): under 2 in the crib beside the master bed,
+    // from 2 years old in the guest-room bed. See CRIB_MAX_MONTHS.
+    else if (months < CRIB_MAX_MONTHS) { this.baby.position.set(-14.2, 0, -2.1); this.baby.rotation.y = 0; }
+    else { this.baby.position.set(12.0, 0, -0.1); this.baby.rotation.y = 0; }
+    /* The crib itself: with the baby while she still sleeps in it
+       (living room by day, master by night); once she is 2+ (or at
+       hospital) a bought crib stays put beside the master bed. */
+    if (!atHospital && (months >= CRIB_MAX_MONTHS || !dayHome || months >= 6)) {
+      this.baby.updateMatrixWorld(true);
+      this.crib.position.copy(this.baby.worldToLocal(new THREE.Vector3(-14.2, 0, -2.1)));
+      this.crib.rotation.y = -this.baby.rotation.y;
+    } else { this.crib.position.set(0, 0, 0); this.crib.rotation.y = 0; }
     this.babyT += dt;
     const pers = personalityById(v.personality);
     const t = this.babyT;
@@ -2306,7 +3816,7 @@ export class Actors {
     this.heldBaby.group.visible = !["crib", "stroller"].includes(this.heldPhase);
     this.strollerBaby.group.visible = this.heldPhase === "stroller";
     this.babyTag.visible = this.heldPhase === "crib" || months >= 3;
-    if (months >= 3) this.babyTag.position.set(this.child.position.x, stage.height + 0.42, this.child.position.z);
+    if (months >= 3) this.babyTag.position.set(this.child.position.x, stage.height + 0.42 + (adelaideHour() >= 17 && adelaideHour() < 20 ? 0.38 : 0), this.child.position.z); // dinner: plate clears the parents' plates
     else this.babyTag.position.set(0, 1.42, 0);
     try {
       if (localStorage.getItem("home-baby-phase") !== this.heldPhase) localStorage.setItem("home-baby-phase", this.heldPhase);
@@ -2314,6 +3824,7 @@ export class Actors {
     if (this.heldBaby.group.visible) this.heldBaby.tick(t);
     if (months < 3) {
       // Newborn in the crib, kicking / crying / laughing by personality.
+      this.childBlanket.visible = false;
       this.crib.visible = true;
       this.child.visible = false;
       this.babyFigure.group.visible = !this.heldBaby.group.visible && !this.strollerBaby.group.visible;
@@ -2324,7 +3835,7 @@ export class Actors {
     /* Sitting and older: the child figure, sized by age, in clothes
        that change with the stage (romper, then overalls, then a little
        dress / shirt and trousers), hat giving way to hair. */
-    this.crib.visible = months < 6;
+    this.crib.visible = months < CRIB_MAX_MONTHS || boughtCrib;
     this.child.visible = true;
     this.babyFigure.group.visible = false; // the child figure is the baby now, never both, never neither
     const clothes: Record<string, [string, string]> = girl
@@ -2343,7 +3854,7 @@ export class Actors {
       this.partnerBelly.visible = (r.grandchildDueAt ?? 0) > 0 && grandchildAt === 0;
       this.partnerTopMat.color.set(romanceStage === "married" ? "#fdf6ec" : "#e58aa5"); // wedding dress white
       const girlNames: Record<string, string> = { xiaoyu: "林小雨", aqing: "陳阿晴", meiling: "王美玲", xinyi: "劉欣怡", qiqi: "周琪琪", jingjing: "何靜靜" };
-      const tagText = girlNames[r.girlId ?? ""] ?? "小小团的伴侶";
+      const tagText = girlNames[r.girlId ?? ""] ?? "小小團的伴侶";
       if (tagText !== this.partnerTagText && this.partnerTag) {
         this.partnerTagText = tagText;
         const fresh = nameplate(tagText, "shu");
@@ -2369,66 +3880,211 @@ export class Actors {
         this.grandchild.position.lerp(new THREE.Vector3(-0.85, Math.abs(Math.sin(t * 3)) * 0.01, 0.85), Math.min(1, dt * 3));
       }
     }
-    this.childHair.visible = months >= 6;
-    this.childHair.scale.set(1, months < 18 ? 0.55 : 0.82, 1);
-    const s = stage.height / 1.02;
+    /* Hair always covers the crown; the hat sits over it as a baby.
+       Proportions grow up too: big head and short limbs as a baby,
+       longer legs and a smaller head as an adult. */
+    this.childHair.visible = true;
+    const grow = Math.max(0, Math.min(1, (months - 30) / 190));
+    const headScale = 1.04 - 0.26 * grow;
+    const legScale = 0.94 + 0.38 * grow;
+    const armScale = 0.95 + 0.23 * grow;
+    const lift = 0.34 * (legScale - 1);
+    this.childHead.scale.setScalar(headScale);
+    this.childLegL.scale.y = legScale; this.childLegR.scale.y = legScale;
+    this.childArmL.scale.y = armScale; this.childArmR.scale.y = armScale;
+    this.childTorso.scale.set(1 - 0.08 * grow, 1.25, 0.82);
+    const lockK = (girl ? 0.75 + 1.15 * grow : 0.55 + 0.3 * grow) * (months < 18 ? 0.7 : 1);
+    for (const lock of this.childHairLocks) lock.scale.y = 1.45 * lockK;
+    this.childShoeMat.color.set(girl ? "#c94f72" : "#3fa7c9");
+    const s = stage.height / (0.89 + 0.155 * headScale + lift);
     this.child.scale.setScalar(s);
-    const floorY = atHospital ? 0 : 0;
-    const bob = Math.abs(Math.sin(t * 6)) * 0.02;
-    const swing = Math.sin(t * 6);
+    const floorY = 0;
     // reset limbs, then pose by stage
     this.childBody.rotation.set(0, 0, 0);
-    this.childBody.position.set(0, 0, 0);
-    this.childArmL.rotation.set(0, 0, 0.35);
-    this.childArmR.rotation.set(0, 0, -0.35);
-    this.childLegL.rotation.set(0, 0, 0.06);
-    this.childLegR.rotation.set(0, 0, -0.06);
-    this.childHead.rotation.set(0, Math.sin(t * 0.7) * 0.25, 0);
+    this.childBody.position.set(0, lift, 0);
+    this.childArmL.rotation.set(0, 0, 0.13);
+    this.childArmR.rotation.set(0, 0, -0.13);
+    this.childLegL.rotation.set(0, 0, 0.045);
+    this.childLegR.rotation.set(0, 0, -0.045);
+    this.childElbowL.rotation.set(-0.22, 0, 0);
+    this.childElbowR.rotation.set(-0.22, 0, 0);
+    this.childKneeL.rotation.set(0.04, 0, 0);
+    this.childKneeR.rotation.set(0.04, 0, 0);
+    this.childFootL.rotation.set(0, 0, 0);
+    this.childFootR.rotation.set(0, 0, 0);
+    this.childHead.rotation.set(0, Math.sin(t * 0.7) * 0.22, 0);
     if (stage.id === "sit") {
-      // Sitting up (in the crib at first), waving arms, babbling.
-      this.child.position.set(0, (months < 6 ? 0.62 : floorY) + Math.sin(t * 3) * 0.012, months < 6 ? -0.05 : 0.75);
-      this.child.rotation.y = Math.sin(t * 0.5) * 0.4;
-      this.childLegL.rotation.x = -1.35; this.childLegR.rotation.x = -1.35;
-      this.childArmL.rotation.x = -0.7 + Math.sin(t * 4) * 0.35;
-      this.childArmR.rotation.x = -0.7 + Math.cos(t * 4) * 0.35;
+      // Sitting up with hips on the floor (or the crib mattress), legs
+      // out in front with soft knees, waving and babbling.
+      this.child.position.set(0, (months < 6 ? 0.62 : floorY) + Math.sin(t * 3) * 0.008, months < 6 ? -0.05 : 0.75);
+      this.child.rotation.y = Math.sin(t * 0.5) * 0.35;
+      this.childBody.position.y = lift - (months < 6 ? 0.1 : 0.23);
+      this.childLegL.rotation.x = -1.42; this.childLegR.rotation.x = -1.42;
+      this.childLegL.rotation.z = 0.16; this.childLegR.rotation.z = -0.16;
+      this.childKneeL.rotation.x = 0.28; this.childKneeR.rotation.x = 0.28;
+      this.childFootL.rotation.x = 1.1; this.childFootR.rotation.x = 1.1;
+      this.childArmL.rotation.x = -0.75 + Math.sin(t * 4) * 0.4;
+      this.childArmR.rotation.x = -0.75 + Math.cos(t * 4) * 0.4;
+      this.childElbowL.rotation.x = -0.45 + Math.sin(t * 4 + 1) * 0.25;
+      this.childElbowR.rotation.x = -0.45 + Math.cos(t * 4 + 1) * 0.25;
     } else if (stage.id === "crawl") {
-      // On all fours, crawling a small circle and back.
+      // On all fours, crawling a small circle: arms and knees alternate.
       const a = t * 0.45;
+      const sw = Math.sin(t * 3.4);
       this.child.position.set(Math.sin(a) * 0.42, floorY, 0.8 + Math.cos(a) * 0.3);
       this.child.rotation.y = a + Math.PI / 2;
-      this.childBody.rotation.x = 1.15;
-      this.childBody.position.y = 0.08;
-      this.childArmL.rotation.x = -1.2 + swing * 0.55;
-      this.childArmR.rotation.x = -1.2 - swing * 0.55;
-      this.childLegL.rotation.x = -0.5 - swing * 0.5;
-      this.childLegR.rotation.x = -0.5 + swing * 0.5;
-      this.childHead.rotation.x = -0.9;
+      this.childBody.rotation.x = 1.02;
+      this.childBody.position.y = lift + 0.1;
+      this.childArmL.rotation.x = -1.18 + sw * 0.34;
+      this.childArmR.rotation.x = -1.18 - sw * 0.34;
+      this.childElbowL.rotation.x = -0.18 - Math.max(0, -sw) * 0.3;
+      this.childElbowR.rotation.x = -0.18 - Math.max(0, sw) * 0.3;
+      this.childLegL.rotation.x = -0.82 - sw * 0.3;
+      this.childLegR.rotation.x = -0.82 + sw * 0.3;
+      this.childKneeL.rotation.x = 1.22 + Math.max(0, sw) * 0.25;
+      this.childKneeR.rotation.x = 1.22 + Math.max(0, -sw) * 0.25;
+      this.childHead.rotation.x = -0.82;
     } else if (stage.id === "stand") {
-      // Holding on and standing, wobbling, proud of it.
-      this.child.position.set(0.45, floorY + Math.abs(Math.sin(t * 2.4)) * 0.015, 0.55);
-      this.child.rotation.y = Math.sin(t * 0.6) * 0.5;
-      this.childBody.rotation.z = Math.sin(t * 2.4) * 0.06;
-      this.childArmL.rotation.x = -1.5; this.childArmR.rotation.x = -1.5;
+      // Standing proud, arms out for balance, soft knees, little wobble.
+      this.child.position.set(0.45, floorY + Math.abs(Math.sin(t * 2.4)) * 0.012, 0.55);
+      this.child.rotation.y = Math.sin(t * 0.6) * 0.45;
+      this.childBody.rotation.z = Math.sin(t * 2.4) * 0.055;
+      this.childBody.position.y = lift - 0.012;
+      this.childArmL.rotation.set(-0.3 + Math.sin(t * 2.4) * 0.12, 0, 0.62);
+      this.childArmR.rotation.set(-0.3 - Math.sin(t * 2.4) * 0.12, 0, -0.62);
+      this.childElbowL.rotation.x = -0.35; this.childElbowR.rotation.x = -0.35;
+      this.childLegL.rotation.z = 0.1; this.childLegR.rotation.z = -0.1;
+      this.childKneeL.rotation.x = 0.08; this.childKneeR.rotation.x = 0.08;
     } else {
-      // Toddling, then walking and talking: a small round of the room,
-      // arms swinging, stopping to wave and babble.
-      const speed = stage.id === "toddle" ? 0.32 : stage.id === "toddler" ? 0.5 : months >= 48 ? 0.42 : 0.65;
-      const a = t * speed;
-      const radius = stage.id === "toddle" ? 0.4 : 0.62;
-      this.child.position.set(Math.sin(a) * radius, floorY + bob * (stage.id === "toddle" ? 1.4 : 1), 0.85 + Math.cos(a) * radius * 0.7);
-      if (this.partner.visible) {
-        this.partner.position.set(Math.sin(a) * radius + 0.42, floorY + bob, 0.85 + Math.cos(a) * radius * 0.7);
-        this.partner.rotation.y = a + Math.PI / 2;
+      /* Toddling, then walking and talking: a small round of the room.
+         The gait phase is tied to the distance actually travelled, so
+         feet plant and lift instead of splitting in a scissor; arms
+         swing opposite the same-side leg, elbows and knees bend.
+         Every round has a standing wave and a sit-down to play. */
+      /* Natural walking: a straight line to a target and back, arms
+         swinging opposite the legs, a wave at one end and a sit-down
+         at the other — never circling on the spot. */
+      const amp = stage.id === "toddle" ? 0.3 : 0.34 - 0.03 * grow;
+      const cycle = months >= 18 ? t % 26 : (t % 18) * (26 / 18);
+      const smooth = (x: number) => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k); };
+      const dinnerSeat = adelaideHour() >= 17 && adelaideHour() < 20 && months >= 12; // seated at the family table, no wandering
+      const kSit = dinnerSeat ? 1 : smooth(cycle - 20) * (1 - smooth(cycle - 25));
+      const kWave = smooth(cycle - 9) * (1 - smooth(cycle - 11));
+      const kWalk = 1 - Math.max(kSit, kWave);
+      const legLen = 0.34 * legScale * s;
+      const walkSpeed = 0.34; // world units/s, matched to the stride below
+      this.childGait += dt * kWalk * walkSpeed / Math.max(0.05, legLen * Math.sin(amp));
+      const ph = this.childGait;
+      const sw = Math.sin(ph);
+      const bob = Math.abs(Math.cos(ph)) * 0.012 * kWalk;
+      const span = 0.62;
+      const px = dinnerSeat ? 0 : cycle < 9 ? -span + (cycle / 9) * span * 2
+        : cycle < 11 ? span
+        : cycle < 20 ? span - ((cycle - 11) / 9) * span * 2
+        : -span;
+      this.child.position.set(px, floorY + bob, 0.85);
+      const heading = dinnerSeat ? Math.PI : cycle < 9 ? Math.PI / 2 : cycle < 20 ? -Math.PI / 2 : Math.PI / 2;
+      const turnK = cycle >= 9 && cycle < 11 ? smooth(cycle - 9) : cycle >= 25 ? smooth(cycle - 25) : cycle < 9 ? 1 : 0;
+      this.child.rotation.y = heading + (cycle >= 9 && cycle < 11 ? (1 - turnK) * Math.PI : cycle >= 25 ? -(1 - turnK) * Math.PI : 0);
+      this.childBody.rotation.z = sw * (stage.id === "toddle" ? 0.075 : 0.04) * kWalk;
+      this.childBody.position.y = lift - 0.24 * kSit;
+      const legSwing = amp * kWalk;
+      this.childLegL.rotation.x = -sw * legSwing - 1.42 * kSit;
+      this.childLegR.rotation.x = sw * legSwing - 1.42 * kSit;
+      this.childLegL.rotation.z = 0.045 + 0.13 * kSit;
+      this.childLegR.rotation.z = -0.045 - 0.13 * kSit;
+      // knees bend as each leg swings through, feet stay near flat
+      const kneeL = 0.05 + 0.62 * Math.pow(Math.max(0, Math.cos(ph - 0.5)), 1.4) * kWalk + 0.26 * kSit;
+      const kneeR = 0.05 + 0.62 * Math.pow(Math.max(0, Math.cos(ph + Math.PI - 0.5)), 1.4) * kWalk + 0.26 * kSit;
+      this.childKneeL.rotation.x = kneeL;
+      this.childKneeR.rotation.x = kneeR;
+      this.childFootL.rotation.x = -(this.childLegL.rotation.x + kneeL) * 0.72 + 0.35 * kSit;
+      this.childFootR.rotation.x = -(this.childLegR.rotation.x + kneeR) * 0.72 + 0.35 * kSit;
+      const armSwing = amp * 0.78 * kWalk;
+      this.childArmL.rotation.x = sw * armSwing + 0.3 * kSit;
+      this.childArmR.rotation.x = -sw * armSwing + 0.3 * kSit;
+      this.childArmL.rotation.z = 0.13 + 0.24 * kSit;
+      this.childArmR.rotation.z = -0.13 - 0.24 * kSit;
+      this.childElbowL.rotation.x = -0.24 - 0.3 * Math.max(0, -sw) * kWalk - 0.1 * kSit;
+      this.childElbowR.rotation.x = -0.24 - 0.3 * Math.max(0, sw) * kWalk - 0.1 * kSit;
+      if (kWave > 0.02) { // stop, wave and say something
+        this.childArmR.rotation.x += (-2.55 - this.childArmR.rotation.x) * kWave;
+        this.childArmR.rotation.z += (-0.45 + Math.sin(t * 9) * 0.35 + 0.13) * kWave;
+        this.childElbowR.rotation.x += (-0.25 - this.childElbowR.rotation.x) * kWave;
+        this.childHead.rotation.y = 0.3 * kWave;
       }
-      this.child.rotation.y = a + Math.PI / 2;
-      this.childBody.rotation.z = Math.sin(t * 6) * (stage.id === "toddle" ? 0.09 : 0.045);
-      this.childArmL.rotation.x = swing * 0.7;
-      this.childArmR.rotation.x = -swing * 0.7;
-      this.childLegL.rotation.x = -swing * 0.75;
-      this.childLegR.rotation.x = swing * 0.75;
-      if (Math.sin(t * 0.45) > 0.86) { // wave and say something
-        this.childArmR.rotation.set(-2.6, 0, -0.5 + Math.sin(t * 9) * 0.4);
-        this.childHead.rotation.y = 0.3;
+      if (this.partner.visible) {
+        const P = this.partnerLimbs;
+        const psw = Math.sin(ph + 0.7);
+        this.partner.position.set(px, floorY + Math.abs(Math.cos(ph + 0.7)) * 0.01 * kWalk - 0.26 * kSit, 1.25);
+        this.partner.rotation.y = this.child.rotation.y;
+        P.legL.g.rotation.set(-psw * legSwing - 1.42 * kSit, 0, 0.045 + 0.13 * kSit);
+        P.legR.g.rotation.set(psw * legSwing - 1.42 * kSit, 0, -0.045 - 0.13 * kSit);
+        P.legL.joint.rotation.x = 0.05 + 0.6 * Math.pow(Math.max(0, Math.cos(ph + 0.2)), 1.4) * kWalk + 0.26 * kSit;
+        P.legR.joint.rotation.x = 0.05 + 0.6 * Math.pow(Math.max(0, Math.cos(ph + Math.PI + 0.2)), 1.4) * kWalk + 0.26 * kSit;
+        P.legL.end.rotation.x = -(P.legL.g.rotation.x + P.legL.joint.rotation.x) * 0.72 + 0.35 * kSit;
+        P.legR.end.rotation.x = -(P.legR.g.rotation.x + P.legR.joint.rotation.x) * 0.72 + 0.35 * kSit;
+        P.armL.g.rotation.set(psw * armSwing + 0.3 * kSit, 0, 0.13 + 0.24 * kSit);
+        P.armR.g.rotation.set(-psw * armSwing + 0.3 * kSit, 0, -0.13 - 0.24 * kSit);
+        P.armL.joint.rotation.x = -0.26 - 0.28 * Math.max(0, -psw) * kWalk;
+        P.armR.joint.rotation.x = -0.26 - 0.28 * Math.max(0, psw) * kWalk;
+      }
+    }
+    /* The generated 小小團 figure — the whole boy, fluffy black-brown hair,
+       round eyes, sweet smile, chubby cheeks, cream jacket over the pink
+       top — replaces the drawn one at every child stage from 3 months up
+       (only the newborn in the crib, under 3 months, stays the drawn
+       baby). Scaled to the stage height so he keeps growing with age:
+       sitting on the floor as a baby, crouching while he learns to stand,
+       then walking the same round, sitting to play, waving in the wave
+       slot. The drawn body (blue top, yellow trousers) never shows. */
+    let schoolUntil = 0;
+    try { schoolUntil = Number(JSON.parse(localStorage.getItem("home-school") ?? "{}").until ?? 0) || 0; } catch { schoolUntil = 0; }
+    const atSchool = schoolUntil > Date.now() && dayHome;
+    if (atSchool) { this.childPack.visible = true; }
+    try {
+      const bought = localStorage.getItem("home-baby-outfit");
+      if (bought && bought !== this.babyOutfitWorn) {
+        this.babyOutfitWorn = bought;
+        this.childFigure.setOutfit(bought as never);
+      }
+    } catch { /* ignore */ }
+    const generated = months >= 3;
+    this.childBody.visible = !generated;
+    this.childFigure.root.visible = generated;
+    const nightSleep = !dayHome && !atHospital && this.shu.area === "home";
+    if (generated) {
+      const gs = stage.height / 1.287 / Math.max(0.01, s);
+      this.childFigure.root.scale.setScalar(gs);
+      const cyc = t % 26;
+      const sitting = months < 9 || (months >= 18 && cyc >= 20.5 && cyc < 25);
+      const waving = months >= 12 && cyc >= 9 && cyc < 11;
+      const crouching = months >= 9 && months < 12;
+      if (nightSleep) {
+        /* Lying in her own bed under the blanket, inside the rails:
+           crib mattress (0.66) until 2, guest bed (0.42) from 2. */
+        if (months < CRIB_MAX_MONTHS) {
+          this.child.position.set(0, 0.68, 0);
+          this.child.rotation.y = Math.PI / 2; // along the crib, head at one end
+          this.childBlanket.position.set(0.08, 0.8, 0);
+          this.childBlanket.scale.set(0.72, 0.13, 0.5);
+        } else {
+          this.child.position.set(0, 0.44, 0.18);
+          this.child.rotation.y = 0;
+          this.childBlanket.position.set(0, 0.58, 0.42);
+          this.childBlanket.scale.set(0.85, 0.14, 1.5);
+        }
+        this.childBlanket.visible = true;
+        this.childFigure.setPose("sleep", { surface: 0 });
+        this.childFigure.setAction(null);
+        this.childFigure.update(dt, 0, 0);
+        if (months < 300) this.partner.visible = false; // dating partner does not sleep over
+        this.grandchild.visible = false;
+      } else {
+        this.childBlanket.visible = false;
+        this.childFigure.setPose(sitting ? "floor" : crouching ? "crouch" : "stand");
+        this.childFigure.setAction(waving ? "wave" : null);
+        this.childFigure.update(dt, sitting || waving || crouching ? 0 : 0.34, 0); // the child group already carries the heading
       }
     }
     if (this.babyToy.visible && months >= 6) {
@@ -2535,7 +4191,7 @@ export class Actors {
   /** Other clothes, with a twinkle when they change in front of us. */
   dress(who: Who, outfit: OutfitId, look?: Look | null): void {
     const p = this[who];
-    p.dress(outfit, look, () => { if (p.area === "home" && p.phase !== "new") this.moments.twinkle(p.char.root); });
+    p.dress(outfit, look, () => { if (p.area === "home" && p.phase !== "new") this.moments.twinkle(p); });
     if (who === "shu") {
       /* The pregnancy belly wears her clothes: same colour as the top
          or dress she has on, so it reads as cloth over the bump and

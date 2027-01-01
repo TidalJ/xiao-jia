@@ -53,9 +53,22 @@ export const seededChickens = (now = Date.now()): Chickens =>
 /* What the 3D garden should show right now, handed over directly by
    the interface (localStorage alone misses capture mode, where state
    is deliberately not persisted). */
-let visual: { plots: Plot[]; chickens: Chickens } | null = null;
-export const setGardenVisual = (plots: Plot[], chickens: Chickens): void => { visual = { plots, chickens }; };
-export const getGardenVisual = (): { plots: Plot[]; chickens: Chickens } | null => visual;
+/** Something happening in the garden right now, so the 3D beds, hens
+    and basket can act it out: picking a bed, collecting eggs, or a
+    hen being fed / petted / herded home. */
+export interface GardenEvent {
+  kind: "harvest" | "eggs" | "henFeed" | "henPet" | "henHome";
+  /** Bed index for harvest, hen index for the hen kinds. */
+  index: number;
+  at: number;
+  /** Fruit colour for the basket while picking. */
+  color?: string;
+}
+let visual: { plots: Plot[]; chickens: Chickens; event: GardenEvent | null } | null = null;
+export const setGardenVisual = (plots: Plot[], chickens: Chickens, event: GardenEvent | null = null): void => {
+  visual = { plots, chickens, event };
+};
+export const getGardenVisual = (): { plots: Plot[]; chickens: Chickens; event: GardenEvent | null } | null => visual;
 
 /** Growth stage 0 empty, 1 sown, 2 sprout, 3 growing, 4 flowering, 5 ready.
     Real time, sped up by watering and fertiliser. */
@@ -71,12 +84,26 @@ export function plotStage(plot: Plot, now = Date.now()): number {
   return 5;
 }
 export const STAGE_LABEL = ["空地", "剛播種", "發芽啦", "長大中", "開花結果", "可以收穫"];
+/** Real milliseconds until this bed is ready to pick (0 = ready now). */
+export function readyInMs(plot: Plot, now = Date.now()): number {
+  if (!plot.crop) return 0;
+  const mult = (plot.wateredAt > plot.plantedAt ? 1.35 : 1) * (plot.fertilized ? 1.3 : 1);
+  return Math.max(0, (58 / mult) * 3600000 - (now - plot.plantedAt));
+}
+export function readyLabel(plot: Plot, now = Date.now()): string {
+  const ms = readyInMs(plot, now);
+  if (ms <= 0) return "成熟啦，點植物就能摘";
+  const hours = ms / 3600000;
+  if (hours >= 48) return `還差約 ${Math.ceil(hours / 24)} 天成熟`;
+  if (hours >= 1) return `還差約 ${Math.ceil(hours)} 小時成熟`;
+  return `還差約 ${Math.max(1, Math.ceil(ms / 60000))} 分鐘成熟`;
+}
 export function stageHint(plot: Plot, now = Date.now()): string {
   const s = plotStage(plot, now);
   if (s === 0) return "鬆土播種，選喜歡的種子";
   if (s === 5) return "成熟啦，親手摘下來放進籃子";
   const needsWater = now - Math.max(plot.wateredAt, plot.plantedAt) > 20 * 3600000;
-  return needsWater ? "土有點乾，澆澆水長得快" : "慢慢長，澆水施肥能快一點";
+  return `${readyLabel(plot, now)}${needsWater ? "，土有點乾，澆澆水長得快" : "，澆水施肥能快一點"}`;
 }
 
 /** What they picked, in the basket: freshness falls with time. */
@@ -106,6 +133,20 @@ export function eggsReady(c: Chickens, now = Date.now()): number {
   const fed = now - c.fedAt < 36 * 3600000;
   const laid = Math.floor((now - c.eggAt) / (fed ? 7 * 3600000 : 16 * 3600000)) * c.count;
   return Math.min(12, c.eggs + Math.max(0, laid));
+}
+
+/** When the hens will lay the next batch (ms from now; -1 = no hens). */
+export function nextEggsInMs(c: Chickens, now = Date.now()): number {
+  if (c.count === 0) return -1;
+  const interval = (now - c.fedAt < 36 * 3600000 ? 7 : 16) * 3600000;
+  const laid = Math.floor(Math.max(0, now - c.eggAt) / interval);
+  return Math.max(0, c.eggAt + (laid + 1) * interval - now);
+}
+export function nextEggsLabel(c: Chickens, now = Date.now()): string {
+  const ms = nextEggsInMs(c, now);
+  if (ms < 0) return "還沒有雞，先買母雞回來養";
+  const hours = ms / 3600000;
+  return hours >= 1 ? `母雞約 ${Math.ceil(hours)} 小時後再下蛋` : `母雞約 ${Math.max(1, Math.ceil(ms / 60000))} 分鐘後再下蛋`;
 }
 
 export const CUSTOMERS = [

@@ -1,4 +1,4 @@
-/* 小小团長大後的戀愛：認識不同女生，小鼠 參與互動選擇。
+/* 小小團長大後的戀愛：認識不同女生，Pinky 參與互動選擇。
    女生有自己的意願——好感不夠會禮貌拒絕，表白和求婚都一樣，
    不強迫；被拒絕後父母安慰，可以再認識別人。 */
 
@@ -67,7 +67,7 @@ export interface RomanceState {
 }
 export const freshRomance = (): RomanceState => ({
   girlId: "", affection: 0, stage: "none", dates: 0, rejectedIds: [],
-  grandchildBornAt: 0, grandchildName: "小小小团", grandchildDueAt: 0, updatedAt: 0,
+  grandchildBornAt: 0, grandchildName: "小小小團", grandchildDueAt: 0, updatedAt: 0,
 });
 /** Grandchild grows at the same family pace: 1 real hour = 1 month. */
 export const grandchildMonths = (r: RomanceState, now = Date.now()): number =>

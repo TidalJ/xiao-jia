@@ -102,8 +102,8 @@ function makeHomeAndWage(a: UseOutingArgs, carSpotHere: () => [number, number]) 
     if (a.driving) { a.say("正在開車路上呢，到了再回家"); return; }
     const babyLine = a.pregnancy.stage === "born"
       ? (a.yuesaoHiredId
-        ? `小小团在家裡，月嫂${yuesaoById(a.yuesaoHiredId)?.name ?? ""}照看著，在嬰兒床睡得香香的`
-        : "小小团在客廳嬰兒床裡睡得香香的，一直都在家等你們")
+        ? `小小團在家裡，月嫂${yuesaoById(a.yuesaoHiredId)?.name ?? ""}照看著，在嬰兒床睡得香香的`
+        : "小小團在客廳嬰兒床裡睡得香香的，一直都在家等你們")
       : "";
     const arriveHome = () => {
       if (a.workday) a.goActivity("sofa", "今天先回家，窩在沙發休息"); else a.begin(null);

@@ -421,6 +421,8 @@ function* construct(id: PlaceId): Generator<unknown, PlaceBuild> {
     ...moving.map((m) => m.tap),
   ];
   const v = VIEW[id];
+  const movingTaps: { at: () => [number, number, number] | null; size: THREE.Vector3;
+    tap: { label: string; step?: string; box: THREE.Box3 } }[] = [];
   let wait = 0;
   let complete = !extra.people;
   const more = () => (complete ||= extra.people!((root) => lamps.light(root)));
@@ -441,9 +443,14 @@ function* construct(id: PlaceId): Generator<unknown, PlaceBuild> {
     doing: (who) => rounds.doing(who),
     done: (who) => isOver(id, who),
     taps: [
-      ...(extra.taps ?? []).map(({ label, step, box: [x, y, z, a, b, c] }) => ({
-        label, step, box: new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(ox + x, y, oz + z), new THREE.Vector3(a, b, c)),
-      })),
+      ...(extra.taps ?? []).map(({ label, step, box: [x, y, z, a, b, c], at }) => {
+        const tap = {
+          label, step,
+          box: new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(ox + x, y, oz + z), new THREE.Vector3(a, b, c)),
+        };
+        if (at) movingTaps.push({ at, size: new THREE.Vector3(a, b, c), tap });
+        return tap;
+      }),
       ...peopleTaps,
     ],
     tap: (label) => extra.tap?.(label) ?? extra.taps?.find((q) => q.label === label)?.line ?? "",
@@ -458,6 +465,11 @@ function* construct(id: PlaceId): Generator<unknown, PlaceBuild> {
       }
       animate?.(t, night);
       for (const m of moving) m.tap.box.copy(personBox(m.q.at()));
+      for (const m of movingTaps) {
+        const at = m.at();
+        if (at) m.tap.box.setFromCenterAndSize(new THREE.Vector3(ox + at[0], at[1], oz + at[2]), m.size);
+        else m.tap.box.set(new THREE.Vector3(0, -99, 0), new THREE.Vector3(0, -98, 0));
+      }
       extra.tick?.(t);
       lamps.update(t, SKY.night.value);
       crowd.update(dt, t);

@@ -23,6 +23,8 @@ export interface WearItem {
   outfit: OutfitId;
   price?: number;
   shop?: "clothing" | "jewelry" | "babyshop";
+  /** Age shelf in the clothing shop. */
+  ageGroup?: "baby" | "child" | "teen" | "adult";
 }
 
 const w = (x: WearItem): WearItem => x;
@@ -84,6 +86,21 @@ export const CLOTHING_SHOP: readonly WearItem[] = [
   w({ id: "shop-pajamas-silk", name: "絲質睡衣套裝", person: "both", slot: "dress", category: "睡衣", color: "#c9b8e0", outfit: "pajamas", price: 119, shop: "clothing" }),
   w({ id: "shop-heels-silver", name: "銀色晚裝高跟鞋", person: "shu", slot: "shoes", category: "高跟鞋", color: "#d8dce2", outfit: "formal", price: 159, shop: "clothing" }),
   w({ id: "shop-sneakers-color", name: "彩虹波鞋", person: "both", slot: "shoes", category: "波鞋", color: "#e08a4c", outfit: "sport", price: 139, shop: "clothing" }),
+];
+
+
+/** Age shelves: baby, child, teen and adult clothes, all wearable. */
+export const AGE_CLOTHING: readonly WearItem[] = [
+  w({ id: "age-baby-romper", name: "嬰兒連體衣", person: "both", slot: "dress", category: "嬰幼兒", color: "#f6c9d4", outfit: "home", price: 39, shop: "clothing", ageGroup: "baby" }),
+  w({ id: "age-baby-hat", name: "嬰兒小帽子套裝", person: "both", slot: "dress", category: "嬰幼兒", color: "#bcd2e4", outfit: "outing", price: 45, shop: "clothing", ageGroup: "baby" }),
+  w({ id: "age-child-tee", name: "兒童卡通T恤", person: "both", slot: "top", category: "兒童", color: "#f5d67b", outfit: "outing", price: 49, shop: "clothing", ageGroup: "child" }),
+  w({ id: "age-child-overall", name: "兒童背帶褲套裝", person: "both", slot: "dress", category: "兒童", color: "#5b7fa6", outfit: "outing", price: 79, shop: "clothing", ageGroup: "child" }),
+  w({ id: "age-child-dress", name: "兒童小裙子", person: "both", slot: "dress", category: "兒童", color: "#e58aa5", outfit: "formal", price: 89, shop: "clothing", ageGroup: "child" }),
+  w({ id: "age-teen-hoodie", name: "青少年連帽衛衣", person: "both", slot: "top", category: "青少年", color: "#a8c3a0", outfit: "home", price: 99, shop: "clothing", ageGroup: "teen" }),
+  w({ id: "age-teen-uniform", name: "中學校服套裝", person: "both", slot: "dress", category: "青少年", color: "#2c4a8a", outfit: "formal", price: 129, shop: "clothing", ageGroup: "teen" }),
+  w({ id: "age-teen-sport", name: "青少年運動套裝", person: "both", slot: "dress", category: "青少年", color: "#3fa7c9", outfit: "sport", price: 119, shop: "clothing", ageGroup: "teen" }),
+  w({ id: "age-adult-shirt", name: "成人襯衫套裝", person: "both", slot: "dress", category: "成人", color: "#e8ddc8", outfit: "formal", price: 199, shop: "clothing", ageGroup: "adult" }),
+  w({ id: "age-adult-casual", name: "成人休閒套裝", person: "both", slot: "dress", category: "成人", color: "#8fb2cc", outfit: "outing", price: 169, shop: "clothing", ageGroup: "adult" }),
 ];
 
 /** Jewellery shop stock: styles for both, worn with outfits. */

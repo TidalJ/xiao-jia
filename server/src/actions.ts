@@ -2,11 +2,11 @@ import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk"
 import { and, asc, desc, eq, gte } from "drizzle-orm";
 import * as schema from "./schema";
 
-/* 小團 （小團） is the one collaborator this home is shared with. */
-const CHARLIE_MUSE_ID = "REPLACE_WITH_COLLABORATOR_MUSE_ID";
+/* Charlie Jiang （小團） is the one collaborator this home is shared with. */
+const CHARLIE_MUSE_ID = "muse18gckaazrx33huwkkcpeyrh94dwegv3msw0qtwhrc57ky2hyxx23qe6mphx";
 
 /**
- * Whose real calendar a caller may write: the owner is 小鼠， 小團 is 小團.
+ * Whose real calendar a caller may write: the owner is 小鼠， Charlie is 小團.
  * A task this Space spawned calls back with no viewer; it proves itself
  * with the one-time sync token from its brief (see issueSyncToken).
  */
@@ -21,10 +21,14 @@ function viewerPerson(ctx: Ctx): "tuan" | "shu" | null {
 }
 
 function canWritePerson(ctx: Ctx, person: "tuan" | "shu"): boolean {
-  return viewerPerson(ctx) === person;
+  // Strict identity match: Charlie (verified Muse ID) is only "tuan" and
+  // can never write person="shu"; the owner is only "shu". No viewer
+  // (background task) writes nothing without a valid sync token.
+  const who = viewerPerson(ctx);
+  return who !== null && who === person;
 }
 
-/** Shared-home writes are for 小鼠 (owner) and 小團 (小團) only. */
+/** Shared-home writes are for 小鼠 (owner) and 小團 (Charlie) only. */
 function requireHousehold(ctx: Ctx): void {
   const who = viewerPerson(ctx);
   if (who !== "tuan" && who !== "shu") throw new Error("只有小團和小鼠可以修改小家");
@@ -183,14 +187,14 @@ async function recomputeCalendarOverall(
       .from(schema.calendarEvents)
       .where(eq(schema.calendarEvents.person, person));
     /* Count exactly what the fridge calendar shows: the same recent
-       window getSyncData reads, minus 小鼠's hidden copy of 小團的
-       XX0000 flight. Counting every stored row said 已同步 4 件 while
+       window getSyncData reads, minus 小鼠's hidden copy of Charlie's
+       EXAMPLEFLIGHT flight. Counting every stored row said 已同步 4 件 while
        the panel listed 3. */
     const since = Date.now() - 36 * 60 * 60 * 1000;
     const visibleCount = eventRows.filter(
       (row) =>
         row.startAt >= since &&
-        !is小團OnlyFlight(row.person, row.title, row.startAt),
+        !isCharlieOnlyFlight(row.person, row.title, row.startAt),
     ).length;
     const pending = sources.filter((row) => row.status === "not_connected").length;
     await setSyncMeta(
@@ -291,20 +295,21 @@ function parseEventTime(value: string, allDay: boolean): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
-/* Partner-only flight filter: one specific flight belongs to 小團
-   alone but also sits on her calendar, so her copy is dropped on
-   save and hidden on read. Flight number and dates are redacted in
-   this source package (placeholder XX0000 / year-2000 window);
-   restore the real values locally before deploying, never commit
-   them. */
-const PARTNER_FLIGHT_DAY_START = Date.parse("2000-01-01T00:00:00Z");
-const PARTNER_FLIGHT_DAY_END = Date.parse("2000-01-02T00:00:00Z");
-function is小團OnlyFlight(person: string, title: string, startAt: number): boolean {
+/* EXAMPLE-DATE EXAMPLEFLIGHT Example Origin -> Example City is 小團 travelling
+   alone (example exception). The flight also sits on 小鼠's
+   calendar, so without this guard every sync re-labels it as hers too.
+   The fridge calendar shows it under 小團 only: 小鼠's copy is dropped
+   on save and hidden on read (the row already stored included). The
+   window is that one Adelaide day (00:00 ACDT = 13:30Z the day
+   before), so a future EXAMPLEFLIGHT either of them really takes is kept. */
+const EXAMPLEFLIGHT_DAY_START = Date.parse("2000-01-01T00:00:00Z");
+const EXAMPLEFLIGHT_DAY_END = Date.parse("2000-01-02T00:00:00Z");
+function isCharlieOnlyFlight(person: string, title: string, startAt: number): boolean {
   return (
     person === "shu" &&
-    title.toUpperCase().replace(/[\s-]/g, "").includes("XX0000") &&
-    startAt >= PARTNER_FLIGHT_DAY_START &&
-    startAt < PARTNER_FLIGHT_DAY_END
+    title.toUpperCase().replace(/[\s-]/g, "").includes("EXAMPLEFLIGHT") &&
+    startAt >= EXAMPLEFLIGHT_DAY_START &&
+    startAt < EXAMPLEFLIGHT_DAY_END
   );
 }
 
@@ -340,25 +345,25 @@ function calendarSyncMessage(person: "tuan" | "shu", token: string): string {
       "Refresh this Space's fridge-calendar feed for 小鼠 (the Space owner).",
       "Read the owner's next 14 days (Australia/Adelaide) from two sources: (1) the connected Google Calendar; (2) the phone/device calendar. If the same event appears in both, save it once (with the Google batch).",
       "For each event keep only title, start, end, all-day flag and location.",
-      "Exception: one specific partner-only flight (details redacted in this source package; restore locally if needed) must not be saved for 小鼠.",
+      "Exception: the EXAMPLE-DATE EXAMPLEFLIGHT flight to Example City is 小團 travelling alone, even though it appears on the owner's calendar. Do not save it for 小鼠； the fridge calendar labels that flight 小團 only.",
       "Save each source separately with saveCalendarEvents: person=shu, source=google_calendar or device_calendar, status=ok (call it even when there are no events). Times as ISO with timezone; all-day as YYYY-MM-DD with allDay=true.",
       "If a source is not connected or cannot be read, still call saveCalendarEvents for that source with status=not_connected and events=[], and a short message saying authorization is needed. Do not stop at the first failed source.",
       `Include syncToken="${token}" in every saveCalendarEvents call.`,
     ].join("\n");
   }
   return [
-    "Refresh this Space's fridge-calendar feed for 小團 (小團, the collaborator). His calendars live on his side, so ask 小團的 Muse to do the reading and saving.",
-    "小團 has three calendar sources to sync: (1) Google Calendar; (2) his phone's built-in calendar; (3) Samsung Calendar. Next 14 days, Australia/Adelaide. For each event keep only title, start, end, all-day flag and location; if the same event appears in several sources, save it once.",
-    "Ask 小團的 Muse to call this Space's saveCalendarEvents once per source: person=tuan, source=google_calendar / device_calendar / samsung_calendar, status=ok. Times as ISO with timezone; all-day as YYYY-MM-DD with allDay=true.",
-    "For any source that cannot be read (not authorized / not connected), it should call saveCalendarEvents for that source with status=not_connected and events=[], with a short message saying authorization is needed. If 小團的 Muse cannot be reached, report all three sources that way yourself.",
+    "Refresh this Space's fridge-calendar feed for 小團 (Charlie Jiang, the collaborator). His calendars live on his side, so ask Charlie's Muse to do the reading and saving.",
+    "Charlie has three calendar sources to sync: (1) Google Calendar; (2) his phone's built-in calendar; (3) Samsung Calendar. Next 14 days, Australia/Adelaide. For each event keep only title, start, end, all-day flag and location; if the same event appears in several sources, save it once.",
+    "Ask Charlie's Muse to call this Space's saveCalendarEvents once per source: person=tuan, source=google_calendar / device_calendar / samsung_calendar, status=ok. Times as ISO with timezone; all-day as YYYY-MM-DD with allDay=true.",
+    "For any source that cannot be read (not authorized / not connected), it should call saveCalendarEvents for that source with status=not_connected and events=[], with a short message saying authorization is needed. If Charlie's Muse cannot be reached, report all three sources that way yourself.",
     `Include syncToken="${token}" in every saveCalendarEvents call.`,
   ].join("\n");
 }
 
 function recipesSyncMessage(token: string): string {
   return [
-    "Refresh this Space's kitchen weekly-recipe board from 小團的 shared recipe Space \u300c一周菜譜空間\u300d (slug REPLACE_WITH_RECIPE_SPACE_SLUG).",
-    "First try reading that Space's weekly meal plan directly; if that is not possible, ask 小團的 Muse to send the week through this Space's saveWeeklyRecipes action.",
+    "Refresh this Space's kitchen weekly-recipe board from Charlie's shared recipe Space \u300c雙人遊戲與一周餐食\u300d (slug shuang-ren-you-xi-yu-yi-zhou-can-shi).",
+    "First try reading that Space's weekly meal plan directly; if that is not possible, ask Charlie's Muse to send the week through this Space's saveWeeklyRecipes action.",
     "Format: recipes array, dayIndex 0=Monday .. 6=Sunday, dish = dish name, detail = ingredients / method / notes as available. Leave dish empty for days with nothing planned. status=ok, message naming the source. Do not invent dishes.",
     "If the recipe content cannot be obtained at all, call saveWeeklyRecipes with status=not_connected, recipes=[], and a short message explaining why.",
     `Include syncToken="${token}" in every saveWeeklyRecipes call.`,
@@ -403,7 +408,7 @@ export const Actions = {
          (including legacy pajamas migrated to auto) or was picked in an
          earlier slot (last night's pajamas) resolves to the effective
          day outfit, with outfitSetAt stamped now. Only the owner's own
-         getState persists that resolution; a peer (小團的 page or
+         getState persists that resolution; a peer (Charlie's page or
          his Muse) is strictly read-only here and just receives the
          computed outfits, so a read-only peer call can never fail on
          a blocked write (409). A fresh hand-pick from this same day
@@ -413,6 +418,22 @@ export const Actions = {
          until someone explicitly picks pajamas. */
       const now = Date.now();
       const clock = adelaideParts(now);
+      /* Manual sleep expires by itself in the morning: outside the
+         23:00-07:00 sleep window a stored "sleep" is already "auto"
+         here on the server, so activity, the awake breakfast scene,
+         clothes and copy all read the same source on both phones —
+         nobody has to tap anything to rescue it. */
+      let activity = row?.activity ?? "auto";
+      const sleepExpired = activity === "sleep" && clock.hour >= 7 && clock.hour < 23;
+      if (sleepExpired) activity = "auto";
+      /* Working hours own the day the same way: Mon-Fri 09:00-17:00 a
+         stored non-work activity (last hour's breakfast "eat") is
+         already "auto" here, so activity, office/clinic location,
+         work clothes and the 上班中 copy share one source. */
+      const weekday = (clock.dayIndex + 4) % 7; // 0 = Sunday
+      const workExpired = activity !== "auto" && activity !== "work"
+        && weekday >= 1 && weekday <= 5 && clock.hour >= 9 && clock.hour < 17;
+      if (workExpired) activity = "auto";
       let updatedAt = row?.updatedAt ?? null;
       if (clock.hour >= 7 && clock.hour < 22) {
         const currentSlot = outfitSlotKey(clock.dateKey, clock.hour);
@@ -427,11 +448,11 @@ export const Actions = {
           outfitSetAt[person] = now;
           changed = true;
         }
-        if (changed && ctx.viewer?.isOwner === true) {
+        if ((changed || sleepExpired || workExpired) && ctx.viewer?.isOwner === true) {
           updatedAt = new Date(now);
           const values = {
             id: 1,
-            activity: row?.activity ?? "auto",
+            activity,
             vacuumMode: row?.vacuumMode ?? "docked",
             vacuumRoom: row?.vacuumRoom ?? "hall",
             vacuumX: row?.vacuumX ?? 858,
@@ -450,6 +471,7 @@ export const Actions = {
             .onConflictDoUpdate({
               target: schema.homeState.id,
               set: {
+                activity: values.activity,
                 tuanOutfit: values.tuanOutfit,
                 shuOutfit: values.shuOutfit,
                 tuanOutfitAt: values.tuanOutfitAt,
@@ -460,8 +482,21 @@ export const Actions = {
           ctx.invalidateQueries();
         }
       }
+      /* Single source for 小小團's age: the backend derives current
+         months from the stored baby_age_months + baby_age_at
+         (1 real hour = 1 month) and writes the derived value back
+         into the same fields, so every client reads one number. */
+      const babyAgeAtNow = Date.now();
+      const babyMonthsNow = row?.pregStage === "born"
+        ? Math.min(360, (row.babyAgeMonths ?? 0) + Math.max(0, babyAgeAtNow - (row.babyAgeAt || babyAgeAtNow)) / 3600000)
+        : (row?.babyAgeMonths ?? 0);
+      if (row?.pregStage === "born" && ctx.viewer?.isOwner === true) {
+        await db.insert(schema.homeState)
+          .values({ id: 1, babyAgeMonths: babyMonthsNow, babyAgeAt: babyAgeAtNow, updatedAt: new Date(babyAgeAtNow) })
+          .onConflictDoUpdate({ target: schema.homeState.id, set: { babyAgeMonths: babyMonthsNow, babyAgeAt: babyAgeAtNow } });
+      }
       return {
-        activity: row?.activity ?? "auto",
+        activity,
         vacuum: {
           mode: row?.vacuumMode ?? "docked",
           room: row?.vacuumRoom ?? "hall",
@@ -485,8 +520,8 @@ export const Actions = {
           testAttempts: row?.pregTestAttempts ?? 0,
           lastTest: (["positive", "negative"].includes(row?.pregLastTest ?? "") ? row!.pregLastTest : "") as "" | "positive" | "negative",
           lastTestAt: row?.pregLastTestAt ?? 0,
-          babyAgeMonths: row?.babyAgeMonths ?? 0,
-          babyAgeAt: row?.babyAgeAt ?? 0,
+          babyAgeMonths: babyMonthsNow,
+          babyAgeAt: babyAgeAtNow,
           updatedAt: row?.pregUpdatedAt ?? 0,
         },
         romance: { json: row?.romanceJson ?? "", updatedAt: row?.romanceUpdatedAt ?? 0 },
@@ -672,8 +707,15 @@ export const Actions = {
       /* The missed call belongs to the callee's phone (args.owner):
          whoever dialled, the record lands on the phone that rang. */
       requireHousehold(ctx);
+      /* Only the phone's owner records its missed calls; when the other
+         person dialled, the contact is derived from the verified viewer
+         so nobody can plant calls impersonating someone else. */
+      const me = viewerPerson(ctx);
+      if (!me) return { ok: false };
+      const owner = args.owner === me ? me : args.owner;
+      const contact = owner === me ? args.contact : me === "tuan" ? "小團" : "小鼠";
       const db = ctx.db<typeof schema>();
-      await db.insert(schema.missedCalls).values({ contact: args.contact, kind: args.kind, at: Date.now(), owner: args.owner });
+      await db.insert(schema.missedCalls).values({ contact, kind: args.kind, at: Date.now(), owner });
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -823,7 +865,7 @@ export const Actions = {
 
   getSyncData: defineAction({
     description:
-      "Reads the fridge calendar （小團+小鼠 synced real events), 小團的 weekly recipes, this week's discounted games and each feed's sync status.",
+      "Reads the fridge calendar （小團+小鼠 synced real events), Charlie's weekly recipes, this week's discounted games and each feed's sync status.",
     request: z.object({}),
     response: z.object({
       events: z.array(z.object({
@@ -913,11 +955,11 @@ export const Actions = {
       const who = viewerPerson(ctx);
       const trusted = who === "tuan" || who === "shu";
       const visibleRows = trusted
-        ? eventRows.filter((row) => !is小團OnlyFlight(row.person, row.title, row.startAt))
+        ? eventRows.filter((row) => !isCharlieOnlyFlight(row.person, row.title, row.startAt))
         : [];
       /* The stored sync message can carry a stale count (it once said
          已同步 4 件 while the panel listed 小鼠's 3, because the hidden
-         XX0000 copy was counted). Rewrite the count from the rows
+         EXAMPLEFLIGHT copy was counted). Rewrite the count from the rows
          actually returned here, overall and per source, so the meta
          line and the list can never disagree. */
       const correctedMessage = (key: string, status: string, message: string): string => {
@@ -979,7 +1021,7 @@ export const Actions = {
 
   saveCalendarEvents: defineAction({
     description:
-      "Saves one person's real calendar events into the fridge calendar, replacing that person's previous events from the same source. 小鼠 is the owner (小鼠), 小團 is 小團; each side syncs only its own calendar.",
+      "Saves one person's real calendar events into the fridge calendar, replacing that person's previous events from the same source. 小鼠 is the owner (Pinky), 小團 is Charlie; each side syncs only its own calendar.",
     request: z.object({
       person: personSchema,
       source: z.string().trim().min(1).max(60),
@@ -1013,7 +1055,7 @@ export const Actions = {
         const rows = args.events.flatMap((event, index) => {
           const startAt = parseEventTime(event.start, event.allDay);
           if (startAt === null) return [];
-          if (is小團OnlyFlight(args.person, event.title, startAt)) return [];
+          if (isCharlieOnlyFlight(args.person, event.title, startAt)) return [];
           return [{
             id: `${args.person}:${source}:${event.externalId ?? `${startAt}-${index}`}`,
             person: args.person,
@@ -1062,7 +1104,7 @@ export const Actions = {
 
   refreshCalendar: defineAction({
     description:
-      "Starts a background sync of one person's real calendar (Google Calendar / phone calendar, next 14 days) into the fridge calendar. 小團 (小團) can only start his own sync; 小鼠 (the owner) can start either person's, which is also how the daily scheduled syncs run.",
+      "Starts a background sync of one person's real calendar (Google Calendar / phone calendar, next 14 days) into the fridge calendar. 小團 (Charlie) can only start his own sync; 小鼠 (the owner) can start either person's, which is also how the daily scheduled syncs run.",
     request: z.object({ person: personSchema }),
     response: z.object({ started: z.boolean(), message: z.string() }),
     async handler(ctx, args) {
@@ -1159,7 +1201,7 @@ export const Actions = {
 
   saveWeeklyRecipes: defineAction({
     description:
-      "Saves 小團的 one-week recipe board into the kitchen (7 days, Monday first), replacing the previous week. Used to sync from 小團的 一周菜譜 space.",
+      "Saves Charlie's one-week recipe board into the kitchen (7 days, Monday first), replacing the previous week. Used to sync from Charlie's 一周菜譜 space.",
     request: z.object({
       status: z.enum(["ok", "not_connected", "error"]).default("ok"),
       message: z.string().trim().max(300).default(""),
@@ -1252,7 +1294,7 @@ export const Actions = {
 
   refreshRecipes: defineAction({
     description:
-      "Starts a background sync of 小團的 one-week recipe space （一周菜譜空間） into the kitchen recipe board.",
+      "Starts a background sync of Charlie's one-week recipe space （雙人遊戲與一周餐食） into the kitchen recipe board.",
     request: z.object({}),
     response: z.object({ started: z.boolean(), message: z.string() }),
     async handler(ctx) {
@@ -1264,9 +1306,9 @@ export const Actions = {
         { expectsAction: "saveWeeklyRecipes", dedupeKey: "recipes-sync" },
       );
       if (!result.ok) return { started: false, message: "同步尚未開始，無需刷新，稍後再按一次。" };
-      await setSyncMeta(ctx, "recipes", "syncing", "正在同步 小團 一周菜譜…");
+      await setSyncMeta(ctx, "recipes", "syncing", "正在同步 Charlie 一周菜譜…");
       ctx.invalidateQueries();
-      return { started: true, message: "正在同步 小團 的一周菜譜，稍後廚房會更新" };
+      return { started: true, message: "正在同步 Charlie 的一周菜譜，稍後廚房會更新" };
     },
   }),
 
@@ -1562,7 +1604,7 @@ export const Actions = {
 
   refreshAllSync: defineAction({
     description:
-      "Starts a full background sync of the shared boards: 小團的 weekly recipes and the caller's own real calendar, plus 小鼠's calendar when 小鼠 (the owner) is the caller. 小團 (小團) calling this never starts a read of 小鼠's calendars.",
+      "Starts a full background sync of the shared boards: Charlie's weekly recipes and the caller's own real calendar, plus 小鼠's calendar when 小鼠 (the owner) is the caller. 小團 (Charlie) calling this never starts a read of 小鼠's calendars.",
     request: z.object({}),
     response: z.object({ started: z.boolean(), message: z.string() }),
     async handler(ctx) {
@@ -1599,7 +1641,7 @@ export const Actions = {
         await setSyncMeta(ctx, "calendar:shu", "syncing", "正在同步小鼠日曆…");
       }
       await setSyncMeta(ctx, "calendar:tuan", "syncing", "等待小團那邊同步日曆…");
-      await setSyncMeta(ctx, "recipes", "syncing", "正在同步 小團 一周菜譜…");
+      await setSyncMeta(ctx, "recipes", "syncing", "正在同步 Charlie 一周菜譜…");
       ctx.invalidateQueries();
       const started = [shu, tuan, recipes].filter((r) => r?.ok).length;
       return {

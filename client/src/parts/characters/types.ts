@@ -134,6 +134,7 @@ export interface PersonCharacter {
   readonly touching?: boolean;
   /** Walks on or off furniture: call when the character stands at `approach`. Moves root itself; `busy` is true meanwhile. */
   enter(a: WorldAnchor, blend?: number): void;
+  retargetApproach(x: number, z: number): void;
   leave(blend?: number): void;
   readonly busy: boolean;
   /** world point to look at with head and eyes, null = look around by itself */

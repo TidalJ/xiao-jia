@@ -20,6 +20,7 @@ import { buildSnackCabinet } from "./snacks";
 import type { ColleagueLook } from "./colleagues";
 import { buildTeaBox } from "./tea";
 import { setBatch } from "./util";
+import { registerChair } from "../../chairs";
 import { buildWaterDispenser } from "./water";
 import { buildProjectorScreen, buildWhiteboard, presenterSpotAt } from "./whiteboard";
 
@@ -152,7 +153,7 @@ function* build(): Generator<number, OfficePlace> {
   yield* pod(ox - 0.77, oz - 0.37, 2, true, "apricot", { look: { build: "shu", shirt: "rose", hair: "#2a2a22", pants: "charcoal" } }); yield* pod(ox + 0.77, oz - 0.37, 3, true, "sage", { look: { build: "tuan", shirt: "sky", hair: "#2a211d", pants: "walnut", skin: "#b57d56" } });
   // 小團's own desk
   const tx = 5.4, tz = 2.55; add(buildRug(3.4, 2.9, "sage"), tx, tz + 0.45);
-  yield 0; const mine = add(buildTuanDesk(), tx, tz, 0, 0, { spot: "work" }), ma = spots["小團工位"]!; add(buildOfficeChair("denim", true), ma.at[0], ma.at[2] + 0.03, Math.PI); ticks.push((t) => mine.userData.animate?.(1, t)); yield 0;
+  yield 0; const mine = add(buildTuanDesk(), tx, tz, 0, 0, { spot: "work" }), ma = spots["小團工位"]!; registerChair(add(buildOfficeChair("denim", true), ma.at[0], ma.at[2] + 0.03, Math.PI), [0, 0.03], 0, 0.92); ticks.push((t) => mine.userData.animate?.(1, t)); yield 0;
   const mon = add(buildMonstera(), tx + 1.65, tz - 0.1); ticks.push((t) => mon.userData.animate?.(0, t));
   add(buildSnakePlant(), X0 + 0.42, Z1 - 0.45); yield 0;
 

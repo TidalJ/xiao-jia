@@ -17,6 +17,17 @@ const bgm = new BgmPlayer();
 const cozyMusic = new CozyMusicEngine();
 
 let ctx: AudioContext | null = null;
+/** Voice + cat sounds are off unless turned on (visible toggle in the
+    home); subtitles and bubbles always show. */
+export const soundOn = (): boolean => {
+  try { return localStorage.getItem("home-sound") === "on"; } catch { return false; }
+};
+export const setSoundOn = (on: boolean): void => {
+  try { localStorage.setItem("home-sound", on ? "on" : "off"); } catch { /* ignore */ }
+  if (!on) stopSpeech();
+};
+let lastMeowAt = 0;
+let lastSpokeAt = 0;
 let master: GainNode | null = null;
 
 export function unlockAudio(): AudioContext | null {
@@ -97,6 +108,7 @@ function noiseBurst(dur: number, opts: { gain?: number; at?: number; freq?: numb
     moderate volume, never shrill or frightening. `softer` fades it
     down as the baby is comforted back to sleep. */
 export function playBabyCry(volume = 0.5, softer = false): void {
+  if (!soundOn()) return;
   const v = Math.max(0, Math.min(1, volume)) * (softer ? 0.55 : 1);
   if (v <= 0.01) return;
   unlockAudio();
@@ -112,6 +124,7 @@ export function playBabyCry(volume = 0.5, softer = false): void {
 
 /** Settling sounds: a sleepy coo and a tiny sigh as the baby drops off. */
 export function playBabyCoo(volume = 0.45): void {
+  if (!soundOn()) return;
   const v = Math.max(0, Math.min(1, volume));
   if (v <= 0.01) return;
   unlockAudio();
@@ -219,6 +232,9 @@ export function speak(
   text: string,
   opts: { pitch?: number; rate?: number; volume?: number; emotion?: Emotion } = {},
 ): void {
+  if (!soundOn()) return;
+  if (Date.now() - lastSpokeAt < 2500) return; // never chatter back-to-back
+  lastSpokeAt = Date.now();
   const clean = text.replace(/[（(][^）)]*[）)]/g, "").trim();
   if (!clean) return;
   try {
@@ -537,6 +553,9 @@ function realMeow(clip: number, at: number, rate = 1, gain = 0.62): void {
 
 /** libie's voice: her own recorded meows, counted and paced by meaning. */
 export function playMeow(kind: MeowKind): void {
+  if (!soundOn()) return;
+  if (Date.now() - lastMeowAt < 20000) return; // at most one meow burst per 20s
+  lastMeowAt = Date.now();
   unlockAudio();
   if (kind === "greet") {
     realMeow(0, 0, 1, 0.62);

@@ -15,7 +15,9 @@ import type { buildPlace as buildTcm } from "./parts/tcm/place";
 import { PLACE_ACTS } from "./placeActs";
 import { visitors, type Built, type Extra, type RawPlace, type RoundsView, type Script } from "./placesTypes";
 import { destinationById } from "./travel";
-import { emptyPlot, getGardenVisual, plotStage, seededChickens, seededPlots, type Chickens, type Plot } from "./garden";
+import { eggsReady, emptyPlot, getGardenVisual, plotStage, seededChickens, seededPlots, type Chickens, type Plot } from "./garden";
+import { getTenantEvent, tenantAt, type RentalState } from "./rental";
+import type { buildUpstairs } from "./parts/upstairs/place";
 import type { buildGarden } from "./parts/garden/place";
 import type { PlaceId } from "./sceneTypes";
 
@@ -171,17 +173,67 @@ function newPlaceExtras(id: PlaceId, raw: RawPlace, ox: number, oz: number): Ext
       catch { return fallback; }
     };
     let lastKey = "";
+    const BEDS: readonly (readonly [number, number])[] = [[-5.6, -3.2], [-2.5, -3.2], [0.6, -3.2], [-5.6, -0.5], [-2.5, -0.5], [0.6, -0.5]];
+    /* Picking one bed / the nest: crouch, reach to the plant (or into
+       the nest), then to the basket beside them, again and again. */
+    const pickScript = (bx: number, bz: number, helper: boolean): Script => {
+      const basket: [number, number, number] = [bx + 0.62, 0.42, bz + 1.02];
+      const spots: [number, number, number][] = helper
+        ? [[bx + 0.35, 0.55, bz + 0.35], [bx - 0.1, 0.7, bz + 0.3], [bx + 0.55, 0.45, bz + 0.45]]
+        : [[bx - 0.55, 0.55, bz + 0.3], [bx - 0.1, 0.72, bz + 0.25], [bx + 0.3, 0.5, bz + 0.4], [bx - 0.35, 0.85, bz + 0.2]];
+      const deeds = spots.flatMap((hand) => [
+        { action: "pickUp" as const, seconds: 1.7, pose: "crouch" as const, hand, look: hand },
+        { action: "putDown" as const, seconds: 1.4, pose: "crouch" as const, hand: basket, look: basket },
+      ]);
+      return { loop: 1, stops: [{ do: [
+        ...deeds,
+        { action: "cheer" as const, seconds: 2.2, look: "mate" as const },
+      ] }] };
+    };
+    const scripts: Record<string, Script> = {};
+    BEDS.forEach(([bx, bz], i) => {
+      scripts[`harvest${i + 1}.tuan`] = pickScript(bx, bz, false);
+      scripts[`harvest${i + 1}.shu`] = pickScript(bx, bz, true);
+    });
+    scripts["eggs.tuan"] = pickScript(5.1, -2.45, false);
+    scripts["eggs.shu"] = pickScript(5.1, -2.45, true);
+    scripts["henFeed.tuan"] = { loop: 1, stops: [{ do: [
+      { action: "feedCat", seconds: 3.2, pose: "crouch", hand: [6.15, 0.15, -0.15], look: [6.15, 0.1, -0.15] },
+      { action: "feedCat", seconds: 3.2, pose: "crouch", hand: [6.3, 0.15, 0.15], look: [6.3, 0.1, 0.15] },
+      { action: "talk", seconds: 3.4, pose: "crouch", look: [6.4, 0.35, -0.2] },
+      { action: "cheer", seconds: 2.2, look: "mate" },
+    ] }] };
+    scripts["henPet.tuan"] = { loop: 1, stops: [{ do: [
+      { action: "petCat", seconds: 4.2, pose: "crouch", hand: [6.32, 0.42, -0.35], look: [6.32, 0.4, -0.35] },
+      { action: "talk", seconds: 3.2, pose: "crouch", look: [6.32, 0.4, -0.35] },
+      { action: "cheer", seconds: 2.2, look: "mate" },
+    ] }] };
+    scripts["henHome.tuan"] = { loop: 1, stops: [{ do: [
+      { action: "wave", seconds: 4.5, look: [6.4, 0.35, -2.5] },
+      { action: "talk", seconds: 3.5, look: [6.4, 0.35, -2.5] },
+      { action: "cheer", seconds: 2.2, look: "mate" },
+    ] }] };
     return {
+      scripts,
       taps: [
-        { label: "菜畦", line: "菜畦：鬆土播種、澆水施肥，隨天數發芽長大開花結果，成熟了親手摘", step: "main", box: [-2.5, 0.5, -1.85, 9.5, 1.0, 4.4] },
+        // each bed on its own, so a tap picks that bed, not the whole garden
+        ...BEDS.map(([bx, bz], i) => ({
+          label: `菜畦${i + 1}`, line: `菜畦${i + 1}：成熟了點它親手摘，沒成熟會告訴你還差多久`,
+          step: `harvest${i + 1}`, box: [bx, 0.55, bz, 2.6, 1.1, 1.3] as [number, number, number, number, number, number],
+        })),
         { label: "雞舍", line: "雞舍：買小雞母雞、餵食餵水，母雞下蛋去雞窩撿，雞蛋做菜或賣錢", step: "chickens", box: [6.6, 1.0, -4.1, 3.2, 2.0, 2.6] },
-        { label: "雞窩", line: "雞窩：母雞下的蛋在這裡，撿起來放籃子", step: "chickens", box: [5.1, 0.5, -2.2, 1.2, 1.0, 1.0] },
+        { label: "雞窩", line: "雞窩：母雞下的蛋在這裡，點它蹲下一個一個撿進籃子", step: "eggs", box: [5.1, 0.5, -2.2, 1.15, 1.0, 0.95] },
+        // each hen, following her around the yard — small boxes, no bed mix-ups
+        ...[0, 1, 2, 3, 4, 5].map((i) => ({
+          label: `雞${i + 1}`, line: i >= 3 ? "小雞跟著母雞：點牠可以餵食、摸摸、撿蛋、趕回雞舍" : "母雞：點牠可以餵食、摸摸、撿蛋、趕回雞舍",
+          box: [6.7, 0.36, -0.4, 0.68, 0.78, 0.68] as [number, number, number, number, number, number],
+          at: () => p.henAt(i),
+        })),
         { label: "工具房", line: "工具房：鏟子、澆水壺、肥料都在這裡", step: "water", box: [-7.9, 1.0, -5.3, 2.7, 2.0, 2.1] },
         { label: "賣菜小攤", line: "賣菜小攤：摘的菜果花和雞蛋擺出來賣，客人討價還價，錢進錢包", step: "sell", box: [6.3, 1.0, 3.4, 2.7, 2.0, 1.6] },
       ],
       pokes: p.pokes,
       tick(t) {
-        p.tick(t);
         const live = getGardenVisual();
         const garden = live ? { plots: live.plots } : read<{ plots: Plot[] }>("home-garden", { plots: seededPlots() });
         const chickens = live ? live.chickens : read<Chickens>("home-chickens", seededChickens());
@@ -195,6 +247,71 @@ function newPlaceExtras(id: PlaceId, raw: RawPlace, ox: number, oz: number): Ext
           p.setPlots(plots);
           p.setChickens(chickens.count);
         }
+        p.setEggs(eggsReady(chickens));
+        p.setEvent(live?.event ?? null);
+        p.tick(t, visitors.map((v) => [v.x - ox, v.z - oz] as const));
+      },
+    };
+  }
+  if (id === "upstairs") {
+    const p = raw as Built<typeof buildUpstairs>;
+    /* Up the outside stairs, one flight at a time, then in the door. */
+    let stairStart = -1;
+    let lastT = 0;
+    const driveOut: Record<string, { x: number; y: number; z: number; heading: number; speed: number; pose: "stand"; there: boolean; action: null }> = {};
+    return {
+      taps: [
+        // each tenant, following them around the flat
+        ...[0, 1, 2, 3, 4].map((i) => ({
+          label: `租客${i + 1}`, line: "租客：點他可以聊天、串門、一起吃飯、收租提醒",
+          box: [0, 0.85, 0, 0.72, 1.75, 0.72] as [number, number, number, number, number, number],
+          at: (): [number, number, number] | null => {
+            try {
+              const rental = JSON.parse(localStorage.getItem("home-rental") ?? "null") as RentalState | null;
+              const room = rental?.rooms[i];
+              if (!room || room.status !== "occupied" || !room.tenantId) return null;
+              const at = tenantAt.get(room.tenantId);
+              return at ? [at[0], 0.85, at[1]] : null;
+            } catch { return null; }
+          },
+        })),
+        { label: "二樓餐桌", line: "二樓餐桌：租客做了飯會邀請小團小鼠上來一起吃", step: "tenantMeal", box: [5.2, 0.6, -0.9, 2.1, 1.2, 2.1] },
+        { label: "二樓廚房", line: "二樓廚房：租客自己做飯，爐灶水槽冰箱島台齊全", step: "kitchen", box: [8.9, 1.0, 0.2, 1.8, 2.0, 4.6] },
+        { label: "二樓客廳", line: "二樓客廳：租客共用，沙發電視書架，收拾得乾乾淨淨", step: "living", box: [-4.6, 0.7, -0.6, 4.4, 1.4, 2.6] },
+      ],
+      begin(step) { if (step === "stairsUp") stairStart = -1; },
+      drive(who, step) {
+        if (step !== "stairsUp") return null;
+        if (stairStart < 0) stairStart = lastT;
+        const lane = who === "tuan" ? -0.32 : 0.32;
+        const delay = who === "tuan" ? 0 : 0.9;
+        const k = Math.max(0, Math.min(1, (lastT - stairStart - delay) / 6.4));
+        const out = driveOut[who] ??= { x: 0, y: 0, z: 0, heading: 0, speed: 0, pose: "stand", there: false, action: null };
+        if (k < 0.82) { // the flight: street level up to the landing
+          const u = k / 0.82;
+          out.x = ox + 7.9 + (1.55 - 7.9) * u;
+          out.y = -2.82 * (1 - u);
+          out.z = oz + 7.35 + lane;
+          out.heading = -Math.PI / 2;
+          out.speed = 1.05;
+          out.there = false;
+        } else { // landing to the front door
+          const u = (k - 0.82) / 0.18;
+          out.x = ox + 1.55 + ((who === "tuan" ? 0.35 : 1.25) - 1.55) * u;
+          out.y = 0;
+          out.z = oz + 7.35 + (5.3 - 7.35) * u + lane * (1 - u);
+          out.heading = Math.PI;
+          out.speed = 1.1;
+          out.there = k >= 1;
+        }
+        if (k >= 1) out.speed = 0;
+        return out;
+      },
+      tick(t) {
+        lastT = t;
+        const ev = getTenantEvent();
+        p.setMeal(ev?.kind === "meal");
+        p.setCooking(ev?.kind === "cook");
       },
     };
   }

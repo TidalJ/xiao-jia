@@ -245,3 +245,50 @@ export const STAIR = {
   bottom: [7.9, 7.35] as const,
   groundY: -2.82,
 };
+
+/* ---- interacting with a tenant: chat, knock, eat together, rent ---- */
+export interface TenantEvent {
+  kind: "chat" | "visit" | "cook" | "meal" | "rent";
+  tenantId: string;
+  at: number;
+}
+let tenantEvent: TenantEvent | null = null;
+export const setTenantEvent = (event: TenantEvent | null): void => { tenantEvent = event; };
+export const getTenantEvent = (): TenantEvent | null =>
+  tenantEvent && Date.now() - tenantEvent.at < 180000 ? tenantEvent : null;
+/** Where each tenant is now (upstairs axes), written by the actors. */
+export const tenantAt = new Map<string, [number, number]>();
+/** What this tenant cooks when they invite 小團小鼠 up. */
+const TENANT_DISHES: Record<string, string[]> = {
+  "lin-xiaoyu": ["蜂蜜小蛋糕配熱牛奶", "番茄雞蛋麵", "桂花酒釀小湯圓"],
+  "chen-zihao": ["芝士披薩配可樂", "牛肉漢堡配薯條", "麻辣香鍋"],
+  "wang-meiling": ["老火靚湯配白飯", "清蒸鱸魚", "紅棗烏雞湯"],
+  "zhang-wei": ["紅燒肉配青菜", "糖醋排骨", "清蒸大閘蟹配薑茶"],
+  "liu-xinyi": ["奶油蘑菇意粉", "牛油果三文魚飯", "抹茶巴斯克蛋糕"],
+  "huang-jian": ["雞胸肉沙拉配藜麥飯", "清蒸雞配西蘭花", "蛋白燕麥碗"],
+  "zhou-qi": ["法式燉牛肉", "牛油果吐司配溏心蛋", "南瓜濃湯配酸麵包"],
+  "wu-dong": ["家常豆腐配白飯", "韭菜炒蛋", "紫菜蛋花湯配饅頭"],
+  "zheng-na": ["手作餅乾配紅茶", "日式咖喱飯", "檸檬磅蛋糕"],
+  "sun-lei": ["蔥油拌麵配荷包蛋", "蒜蓉粉絲蝦", "皮蛋瘦肉粥"],
+  "he-jing": ["銀耳蓮子湯配小籠包", "清炒時蔬配雜糧飯", "山藥排骨湯"],
+  "luo-feng": ["泰式冬陰功湯", "烤羊排配迷迭香", "海鮮炒飯"],
+};
+export const tenantDish = (c: TenantCandidate, salt: number): string => {
+  const list = TENANT_DISHES[c.id] ?? ["家常小菜配白飯"];
+  return list[Math.abs(salt) % list.length]!;
+};
+/** Chat lines in this tenant's own voice; rotates so it differs. */
+export const tenantChatLines = (c: TenantCandidate): string[] => [
+  ...c.lines,
+  `我是做${c.job}的，${c.personality}，住二樓這段時間很舒服。`,
+  `${c.habits}，共用廚房衛浴我都收拾乾淨，你們放心。`,
+  "二樓採光真好，早上陽光照進房間，心情都變好了。",
+  "外樓梯獨立出入口太方便了，晚回來也不吵你們。",
+  "libie 有時候在花園看我，我都不敢嚇牠，遠遠打招呼。",
+  "小小團長得好快，剛才在樓梯口還跟我揮手呢。",
+];
+export const tenantInviteLines = (c: TenantCandidate, dish: string): string[] => [
+  `小團小鼠，我今天做了${dish}，做多了，你們走外樓梯上二樓一起吃吧！`,
+  `剛出鍋的${dish}，熱乎的，快上二樓餐廳一起吃，別客氣！`,
+  `我是${c.name}，照著老家的做法做了${dish}，想請你們嚐嚐，上樓來吧！`,
+];

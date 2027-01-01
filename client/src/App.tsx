@@ -70,7 +70,7 @@ import { CARE, DEEDS, faceOf, isStep, isVisit, itemOf, usesAfter, usesOf, type D
 import { CallButtons, NpcPanel, type OpenChat, type PhoneEvent } from "./WeChat";
 import { TV_EPISODE_SECONDS, tvEpisode } from "./tv";
 import {
-  MEOW_MEANING, audioReady, playBabyCoo, playMeow, playPurr, playReaction, playShutter, speak, startTvAudio, stopSpeech, unlockAudio,
+  MEOW_MEANING, audioReady, setSoundOn, soundOn, playBabyCoo, playCluck, playMeow, playPurr, playReaction, playShutter, speak, startTvAudio, stopSpeech, unlockAudio,
   type MeowKind, type ReactionSound, type TvAudioHandle,
 } from "./sound";
 import { NPC_CONTACTS, contactById, onPartnerMessage } from "./social";
@@ -83,16 +83,16 @@ import {
 } from "./wardrobe";
 import { listingById, type ListingType } from "./estate";
 import {
-  BABY_MAX_MONTHS, BABY_MILESTONES, babyAgeLabel, babyAgeNow, babyStage,
+  BABY_MAX_MONTHS, BABY_MILESTONES, babyAgeNow, babyIdentity,
   freshPregnancy, setBabyItemsVisual, setPregnancyVisual, type PregnancyState,
 } from "./pregnancy";
 import type { BabyItem } from "./babyshop";
 import { moneyText, signedMoneyText, type LedgerEntry } from "./wallet";
 import { destinationById, isDestination, type Souvenir, type TravelVisit } from "./travel";
 import type { Garage, OwnedVehicle } from "./vehicles";
-import { seededChickens, seededPlots, setGardenVisual, type BasketItem, type Chickens, type Plot } from "./garden";
+import { plotStage, seededChickens, seededPlots, setGardenVisual, type BasketItem, type Chickens, type GardenEvent, type Plot } from "./garden";
 import { yuesaoById } from "./yuesao";
-import { freshRental, type RentalState } from "./rental";
+import { freshRental, tenantById, type RentalState } from "./rental";
 import { freshRomance, type RomanceState } from "./romance";
 
 /* Calendar / recipes / game-deals panels are not first screen: their
@@ -432,8 +432,12 @@ export function App() {
   const [focus, setFocus] = useState<Focus3D>(
     typeof KEPT_VIEW?.focus === "string" && KEPT_VIEW.focus ? (KEPT_VIEW.focus as Focus3D) : "follow");
   const [followNonce, setFollowNonce] = useState(0);
+  const [followBaby, setFollowBaby] = useState(false);
+  const [sound, setSound] = useState(() => soundOn());
+  const [school, setSchool] = useKept<{ stage: string; until: number }>("home-school", { stage: "", until: 0 });
   const viewRef = useRef<HomeViewControls | null>(null);
   const requestFollow = (who?: Who) => {
+    setFollowBaby(false);
     if (who) setControlWho(who);
     setFocus("follow");
     setFollowNonce((n) => n + 1);
@@ -536,7 +540,8 @@ export function App() {
     setChickens((c) => (c.count > 0 ? c : seededChickens()));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => { setGardenVisual(gardenState.plots, chickens); }, [gardenState, chickens]);
+  const [gardenEvent, setGardenEvent] = useState<GardenEvent | null>(null);
+  useEffect(() => { setGardenVisual(gardenState.plots, chickens, gardenEvent); }, [gardenState, chickens, gardenEvent]);
   /* 招月嫂: who is interviewing in the living room, who is hired and
      looking after 小鼠 and the baby, and when her wage was last paid. */
   const [yuesao, setYuesao] = useKept<{ hiredId: string; interviewId: string; hiredAt: number; lastPaidDay: string }>(
@@ -547,7 +552,7 @@ export function App() {
   const [romance, setRomance] = useKept<RomanceState>("home-romance", freshRomance());
   const rentalRef = useRef(rental);
   rentalRef.current = rental;
-  const [babyName] = useKept<{ name: string }>("home-baby-name", { name: "小小团" });
+  const [babyName] = useKept<{ name: string }>("home-baby-name", { name: "小小團" });
   const [babyBond, setBabyBond] = useKept<{ bond: number; plays: number }>("home-baby-bond", { bond: 10, plays: 0 });
   const [babySupplies, setBabySupplies] = useKept<{ nappy: number; formula: number; wipes: number; clothes: number }>(
     "home-baby-supplies", { nappy: 12, formula: 8, wipes: 10, clothes: 6 });
@@ -642,7 +647,7 @@ export function App() {
     updatePregnancy((p) => ({ ...p, babyAgeMonths: oldAge, babyAgeAt: Date.now() }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pregnancy.stage]);
-  /* Life milestones: when 小小团 reaches kindergarten / school /
+  /* Life milestones: when 小小團 reaches kindergarten / school /
      university / graduation / marriage, she says so herself and the
      family celebrates — checked on open and while the page stays open. */
   useEffect(() => {
@@ -653,10 +658,12 @@ export function App() {
       try { seen = Number(localStorage.getItem("home-baby-milestone") ?? 0) || 0; } catch { /* ignore */ }
       const hit = BABY_MILESTONES.filter((m) => months >= m.months && m.months > seen).pop();
       if (!hit) return;
+      const schoolDay = !["Sat", "Sun"].includes(clock.weekday) && !["01-01", "01-26", "04-25", "12-25", "12-26"].includes(clock.dateKey.slice(5));
+      if (hit.months <= 216 && !schoolDay) return; // no first-day-of-school banner on a holiday/weekend
       try { localStorage.setItem("home-baby-milestone", String(hit.months)); } catch { /* ignore */ }
-      say(`人生大事：小小团${hit.title}啦！${hit.reply}。`);
-      window.setTimeout(() => showSpeech("小小团", hit.line, 1.5, "#a83a5a", "happy"), 1200);
-      window.setTimeout(() => showSpeech("小鼠", "小小团長大了，媽媽好驕傲！", 1.35, "#b04468", "affection"), 5200);
+      say(`人生大事：${hit.reply}。`); // age lives only in the locator/nameplate, one source, never frozen in a banner
+      window.setTimeout(() => showSpeech("小小團", hit.line, 1.5, "#a83a5a", "happy"), 1200);
+      window.setTimeout(() => showSpeech("小鼠", "小小團長大了，媽媽好驕傲！", 1.35, "#b04468", "affection"), 5200);
       window.setTimeout(() => showSpeech("小團", "爸爸一直在你身邊，加油！", 0.95, "#41603b", "happy"), 9200);
     };
     check();
@@ -778,7 +785,7 @@ export function App() {
   const [lastChoice] = useState(readChoice);
   const saved: ActivityId =
     state.data?.activity ?? (lastChoice && lastChoice.until > Date.now() ? lastChoice.id : "auto");
-  const routine = routineFor(clock.hour, clock.weekday);
+  const routine = routineFor(clock.hour, clock.weekday, clock.dateKey);
   /* A manual activity only holds while it is fresh (see choiceEnds).
      Freshness is judged synchronously here, so a stale phone activity
      saved hours ago — or on the other phone — never blocks late-night
@@ -794,14 +801,21 @@ export function App() {
      bar, the pose and the day clothes all switch together instead of
      lingering in bed in pajamas for up to an hour. */
   const manualFresh = saved === "auto"
-    || (saved === "sleep" && routine.activity !== "sleep" ? false
+    || (routine.activity === "work" && saved !== "work" ? false
+      : saved === "sleep" && routine.activity !== "sleep" ? false
       : keptChoice?.id === saved
         ? Date.now() < keptChoice.until
         : serverTouched > 0 && !touchedByClothes
           && Date.now() - serverTouched < (routine.activity === "sleep" ? SLEEP_GRACE_MS : 60 * 60000));
   const resolved: Resolved = saved === "auto" || !manualFresh ? routine.activity : saved;
+  /* The one live activity every surface reads — pose, Zzz, outfit,
+     copy and the activity bar. A saved activity that has expired
+     (last night's sleep at breakfast) is already "auto" here, even
+     before the backend write lands, so nobody sits on the sofa in
+     day clothes while the bar still says they are asleep. */
+  const liveActivity: ActivityId = manualFresh ? saved : "auto";
   /** An ordinary working day by the timetable. */
-  const workday = saved === "auto" && resolved === "work";
+  const workday = liveActivity === "auto" && resolved === "work";
   workHours.current = workday;
   const night = clock.hour >= 19 || clock.hour < 7;
   const weather = useWeather(clock.hour, clock.time);
@@ -814,7 +828,7 @@ export function App() {
   useAmbientSync(doing?.kind === "outing" ? doing.place : null, night, false, weather.rain);
   /* Every act is done once and is over then (once.ts). */
   const once = useOnce({
-    resolved, saved, part: routine.label, doing, out, moment: moment !== null, chosenAt: touchedByClothes ? 0 : serverTouched,
+    resolved, saved: liveActivity, part: routine.label, doing, out, moment: moment !== null, chosenAt: touchedByClothes ? 0 : serverTouched,
     apart: { tuan: Boolean(solo.tuan || own.tuan), shu: Boolean(solo.shu || own.shu) },
   });
   const { acting } = once;
@@ -1048,7 +1062,9 @@ export function App() {
      outfit (stamped this slot), so a stored outfit equal to the auto
      outfit is the auto outfit, not a hand-pick — label it as auto. */
   const autoOutfit = (person: Who): OutfitId =>
-    autoOutfitFor(clock.hour, dailyOutfit(person === "tuan" ? 0 : 2));
+    // Working hours wear work clothes: activity, office/clinic
+    // location, outfit and the 上班中 copy share one source.
+    workday ? "formal" : autoOutfitFor(clock.hour, dailyOutfit(person === "tuan" ? 0 : 2));
   const handPickedDistinct = (person: Who): boolean =>
     handPickedThisSlot(person) && savedOutfits[person] !== autoOutfit(person);
   const effectiveOutfit = (person: Who): OutfitId =>
@@ -1060,7 +1076,7 @@ export function App() {
     if (alone) return alone === "sleep" ? "pajamas" : alone === "dumbbell" || alone === "hoop" ? "sport" : null;
     if (libieAction || walk[who] || own[who]) return null;
     if (doing) return doing.kind === "nap" ? "pajamas" : doing.kind === "outing" && doing.place === "gym" ? "sport" : null;
-    return acting === "sleep" ? "pajamas" : acting === "workout" && fitnessMode !== "scale" ? "sport" : null;
+    return acting === "sleep" ? "pajamas" : workday ? "formal" : acting === "workout" && fitnessMode !== "scale" ? "sport" : null;
   };
   const comboSuitsSlot = (who: Who): boolean => {
     if (!lookActive[who]) return false;
@@ -1119,6 +1135,11 @@ export function App() {
     if (!spend(item.price ?? 0, item.name, item.shop === "jewelry" ? "首飾店" : item.shop === "babyshop" ? "母嬰店" : "衣服店",
       item.person === "both" ? NAME[controlWho] : NAME[item.person])) return;
     setOwnedItems((o) => ({ ids: [...o.ids, item.id] }));
+    if (item.ageGroup && item.ageGroup !== "adult") {
+      try { localStorage.setItem("home-baby-outfit", item.outfit); } catch { /* ignore */ }
+      say(`${item.name}買好了，小小團穿上啦，合身又好看`);
+      return;
+    }
     say(`${item.name}買好了，已存進衣櫃，去衣櫃就能穿`);
   };
   /** Baby things from the 母嬰店: paid from the wallet, brought home,
@@ -1136,10 +1157,14 @@ export function App() {
     });
     const step = PLACE_ACTS.babyshop.findIndex((a) => a.step === "pay");
     if (step >= 0) doThere("babyshop", step, true);
+    if (item.id === "baby-crib") {
+      say("實木嬰兒床買好了，送回家擺在主臥大床旁邊，木色床身有名字牌，0–2 歲晚上小小團睡進去蓋被，2 歲起睡客房床");
+      return;
+    }
     if (item.id === "baby-carseat") {
       say(pickLine("install-carseat", [
-        "兒童安全座椅買好了，抱到車邊裝進後座，安全帶固定好，小小团坐進去系好啦",
-        "粉紅寶寶椅安裝完成，頭枕調好、卡扣扣緊，開車就能看到小小团坐後座",
+        "兒童安全座椅買好了，抱到車邊裝進後座，安全帶固定好，小小團坐進去系好啦",
+        "粉紅寶寶椅安裝完成，頭枕調好、卡扣扣緊，開車就能看到小小團坐後座",
       ]));
       return;
     }
@@ -1159,16 +1184,18 @@ export function App() {
     doThere: (p, s, k) => doThere(p, s, k), goHome: () => goHome(),
     say, bump, setOwn, doctorSays, teacherSays, nurseSays, shuSays, tuanSays,
   });
-  /* ---- 招月嫂, 二樓出租, 小小团戀愛: delegated to domain hooks ---- */
+  /* ---- 招月嫂, 二樓出租, 小小團戀愛: delegated to domain hooks ---- */
   const { yuesaoAsked, yuesaoSays, startInterview, askYuesao, hireYuesao, fireYuesao, endInterview } = useYuesao({
     yuesao, setYuesao, out: Boolean(out), goHome: () => goHome(), spend, say, bump, showSpeech, shuSays, tuanSays,
   });
   const {
     tenantAsked, tenantSays, listRoom, unlistRoom, startTenantInterview, askTenant,
-    endTenantInterview, signLease, collectRent, endLease,
+    endTenantInterview, signLease, collectRent, endLease, tenantInteract,
   } = useRental({
     rental, rentalRef, setRental, moneyRef, setMoney, recordLedger,
     out: Boolean(out), goHome: () => goHome(), say, bump, showSpeech, shuSays, tuanSays,
+    atUpstairs: doing?.kind === "outing" && doing.place === "upstairs",
+    goOut: (p) => goOut(p), doThere: (p, s, k) => doThere(p, s, k), onceRefs: once.refs,
   });
   const {
     meetGirl, romanceDate, romanceGift, romanceTalk, meetParents,
@@ -1640,11 +1667,12 @@ export function App() {
   });
   /* ---- back garden: plant, water, harvest by hand, sell, hens ---- */
   const {
-    sowPlot, sowAllEmpty, tendPlot, harvestPlot, useBasketItem, sellBasketItem,
-    buyChicken, feedChickens, collectEggs,
+    sowPlot, sowAllEmpty, tendPlot, harvestPlot, lookPlot, useBasketItem, sellBasketItem,
+    buyChicken, feedChickens, collectEggs, henInteract,
   } = useGarden({
     seedPick, gardenState, setGardenState, setBasket, chickens, setChickens,
     setFridgeStock, spend, earn, doThere: (p, s, k) => doThere(p, s, k), bump, say, showSpeech,
+    money, setGardenEvent, onceRefs: once.refs, openOuting: () => openPanel("outing"),
   });
   const [photoFlash, setPhotoFlash] = useState(false);
   const {
@@ -2074,6 +2102,11 @@ export function App() {
       const me = next[controlWho];
       if (LIGHT.has(me.action) && !me.effects?.zzz && !["spa", "swim", "prone", "sleep"].includes(me.pose ?? "") && !/^(spa|bed)\./.test(me.spot)) next[controlWho] = { ...me, action: "phone" };
     }
+    /* Zzz follows the same live activity: only sleep (or a nap / one
+       of them asleep alone) may show it — never on the sofa at dawn. */
+    const sleepy = acting === "sleep" || doing?.kind === "nap" || solo.tuan === "sleep" || solo.shu === "sleep";
+    if (!sleepy) for (const who of ["tuan", "shu"] as const)
+      if (next[who].effects?.zzz) next[who] = { ...next[who], effects: { ...next[who].effects, zzz: false } };
     return next;
   })());
   const drink = useStable(making ? { kind: making.kind, phase: making.phase } : null);
@@ -2106,7 +2139,7 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownThere]);
   useOnceFlow(once, {
-    frozen: INSPECT_MODE, resolved, auto: saved === "auto", doing, free: doing === null && !moment && !libieAction, moment: moment !== null, settled, since, solo,
+    frozen: INSPECT_MODE, resolved, auto: liveActivity === "auto", doing, free: doing === null && !moment && !libieAction, moment: moment !== null, settled, since, solo,
     at: { tuan: arrived.tuan === scene.tuan.spot, shu: arrived.shu === scene.shu.spot }, office: workday && doing === null && isOfficeDay(clock.weekday),
     me: controlWho, panel, hasNext: nextStep !== null, label: doingText?.label ?? "", endSolo, say,
     cook: () => startCook(dishToday()), dishes: () => startCook(null, COOK_STEPS.length - 1), goOn: (at, step) => setDoing({ kind: "outing", place: at, step }),
@@ -2196,9 +2229,9 @@ export function App() {
     if (pregnancy.stage !== "born") return null;
     const acts: [string, string][] = [["hug", "抱抱"], ["feed", "餵奶"], ["nappy", "換尿布"], ["sleep", "哄睡"], ["play", "逗笑"], ["bath", "洗澡"], ["song", "唱歌"], ["photo", "拍照"], ["stroll", "推車散步"]];
     return (
-      <section aria-label="和小小团互動" className="mt-4">
+      <section aria-label="和小小團互動" className="mt-4">
         <h3 className="text-base font-semibold">和{babyName.name}互動</h3>
-        <p className="mt-1 text-sm text-dim">小小团在家裡：白天在客廳嬰兒床，晚上在主臥。點寶寶也有圓按鈕。親密度 {babyBond.bond}，陪玩 {babyBond.plays} 次。</p>
+        <p className="mt-1 text-sm text-dim">小小團在家裡：白天在客廳嬰兒床，晚上在主臥。點寶寶也有圓按鈕。親密度 {babyBond.bond}，陪玩 {babyBond.plays} 次。</p>
         <p className="mt-1 text-sm">用品庫存：尿布 {babySupplies.nappy} · 奶粉 {babySupplies.formula} · 濕巾 {babySupplies.wipes} · 寶寶衣服 {babySupplies.clothes}
           {(babySupplies.nappy <= 3 || babySupplies.formula <= 3 || babySupplies.wipes <= 3 || babySupplies.clothes <= 3)
             ? " —— 有用品快用完了！" : ""}</p>
@@ -2223,15 +2256,15 @@ export function App() {
     const heldFlag = (on: boolean) => { try { on ? localStorage.setItem("home-held-baby", "1") : localStorage.removeItem("home-held-baby"); } catch { /* ignore */ } };
     const spots = day ? { tuan: "sofa.tuan" as const, shu: "sofa.shu" as const } : { tuan: "bed.tuan" as const, shu: "bed.shu" as const };
     const lines: Record<string, [string[], string[], string]> = {
-      hug: [["小小团，媽媽抱抱，貼著胸口最安心", "來，抱緊緊，寶寶身上奶香奶香的"], ["爸爸也抱一下，小小团小小一團好軟", "托著頭托著屁股，這樣抱最穩"], "awake"],
-      feed: [["慢慢喝，喝完拍拍嗝", "小小团餓了吧？媽媽餵你"], ["爸爸在旁邊看著，喝得好香", "小小团小嘴巴一動一動的，好可愛"], "awake"],
-      nappy: [["給小小团換乾淨尿布，清清爽爽", "小屁股擦乾淨，舒服了"], ["爸爸遞尿布，媽媽手好巧", "換好了，不哭不鬧真乖"], "awake"],
+      hug: [["小小團，媽媽抱抱，貼著胸口最安心", "來，抱緊緊，寶寶身上奶香奶香的"], ["爸爸也抱一下，小小團小小一團好軟", "托著頭托著屁股，這樣抱最穩"], "awake"],
+      feed: [["慢慢喝，喝完拍拍嗝", "小小團餓了吧？媽媽餵你"], ["爸爸在旁邊看著，喝得好香", "小小團小嘴巴一動一動的，好可愛"], "awake"],
+      nappy: [["給小小團換乾淨尿布，清清爽爽", "小屁股擦乾淨，舒服了"], ["爸爸遞尿布，媽媽手好巧", "換好了，不哭不鬧真乖"], "awake"],
       sleep: [["噓，睡吧，媽媽在旁邊", "搖一搖，眼睛閉上了"], ["爸爸輕輕拍，睡得好香", "放回嬰兒床，蓋好小被子"], "sleep"],
-      play: [["逗逗小小团，笑一個給媽媽看", "小小团小手揮揮，是不是認得媽媽"], ["爸爸做鬼臉，小小团笑了", "咯咯笑出聲了，真好聽"], "awake"],
-      bath: [["小小团，水溫剛剛好，慢慢洗", "小腳丫踢水，好開心"], ["爸爸扶著，媽媽洗頭髮", "洗香香了，擦乾包好"], "awake"],
-      song: [["小星星，一閃一閃亮晶晶", "媽媽唱歌，小小团聽得入神"], ["爸爸也哼兩句，跑調了", "聽著歌，眼睛慢慢眯起來"], "sleep"],
-      photo: [["看鏡頭，小小团第一張全家福", "笑一個，這張要洗出來"], ["爸爸抱著，媽媽拍", "拍好了，存進相冊"], "awake"],
-      stroll: [["小小团坐推車，媽媽推你散步看風景", "推車輪子轉轉，小小团揮揮手"], ["爸爸在旁邊走，推車好穩", "小小团看花看樹，眼睛亮亮的"], "awake"],
+      play: [["逗逗小小團，笑一個給媽媽看", "小小團小手揮揮，是不是認得媽媽"], ["爸爸做鬼臉，小小團笑了", "咯咯笑出聲了，真好聽"], "awake"],
+      bath: [["小小團，水溫剛剛好，慢慢洗", "小腳丫踢水，好開心"], ["爸爸扶著，媽媽洗頭髮", "洗香香了，擦乾包好"], "awake"],
+      song: [["小星星，一閃一閃亮晶晶", "媽媽唱歌，小小團聽得入神"], ["爸爸也哼兩句，跑調了", "聽著歌，眼睛慢慢眯起來"], "sleep"],
+      photo: [["看鏡頭，小小團第一張全家福", "笑一個，這張要洗出來"], ["爸爸抱著，媽媽拍", "拍好了，存進相冊"], "awake"],
+      stroll: [["小小團坐推車，媽媽推你散步看風景", "推車輪子轉轉，小小團揮揮手"], ["爸爸在旁邊走，推車好穩", "小小團看花看樹，眼睛亮亮的"], "awake"],
     };
     const entry = lines[kind] ?? lines.hug!;
     const seq = ++babySeq.current;
@@ -2259,23 +2292,23 @@ export function App() {
     const toCrib = (action: "pickUp" | "holdBaby" | "putDown", label: string, seconds = 30) =>
       setOwn((all) => ({ ...all, shu: { label, scene: { spot: cribShu, pose: "stand" as const, action }, seconds } }));
     const returnToCrib = () => {
-      toCrib("holdBaby", "抱小小团回嬰兒床", 30);
+      toCrib("holdBaby", "抱小小團回嬰兒床", 30);
       // the lower only starts once she is beside the crib again
       window.setTimeout(() => {
         if (babySeq.current !== seq) return;
         heldFlag(false);
-        toCrib("putDown", "放小小团進嬰兒床", 8);
+        toCrib("putDown", "放小小團進嬰兒床", 8);
       }, 2500);
     };
     setOwn((all) => ({ ...all,
-      shu: { label: "去嬰兒床抱小小团", scene: { spot: cribShu, pose: "stand" as const, action: "pickUp" as const }, seconds: 40 },
-      tuan: { label: "陪小小团", scene: { spot: cribTuan, pose: "stand" as const, action: "talk" as const }, seconds: 40 },
+      shu: { label: "去嬰兒床抱小小團", scene: { spot: cribShu, pose: "stand" as const, action: "pickUp" as const }, seconds: 40 },
+      tuan: { label: "陪小小團", scene: { spot: cribTuan, pose: "stand" as const, action: "talk" as const }, seconds: 40 },
     }));
     heldFlag(true); // the lift itself waits until she reaches the crib
     waitPhase("arms", () => {
       if (kind === "stroll") {
         setOwn((all) => ({ ...all,
-          shu: { label: "抱小小团去推車", scene: { spot: "entry.shu" as const, pose: "stand" as const, action: "holdBaby" as const }, seconds: 30 },
+          shu: { label: "抱小小團去推車", scene: { spot: "entry.shu" as const, pose: "stand" as const, action: "holdBaby" as const }, seconds: 30 },
           tuan: { label: "陪散步", scene: { spot: "entry.tuan" as const, pose: "stand" as const, action: "talk" as const }, seconds: 30 },
         }));
         window.setTimeout(() => {
@@ -2283,7 +2316,7 @@ export function App() {
           try { localStorage.setItem("home-stroller", "1"); } catch { /* ignore */ }
           waitPhase("stroller", () => {
             setOwn((all) => ({ ...all,
-              shu: { label: "推小小团散步", scene: { spot: "entry.shu" as const, pose: "stand" as const, action: "push" as const }, seconds: 16 },
+              shu: { label: "推小小團散步", scene: { spot: "entry.shu" as const, pose: "stand" as const, action: "push" as const }, seconds: 16 },
               tuan: { label: "陪散步", scene: { spot: "entry.tuan" as const, pose: "stand" as const, action: "talk" as const }, seconds: 16 },
             }));
             window.setTimeout(() => {
@@ -2303,12 +2336,12 @@ export function App() {
         return;
       }
       setOwn((all) => ({ ...all,
-        shu: { label: "陪小小团", scene: { spot: spots.shu, pose: "stand" as const, action: shuAction }, seconds: 30 },
-        tuan: { label: "陪小小团", scene: { spot: spots.tuan, pose: "stand" as const, action: tuanAction }, seconds: 30 },
+        shu: { label: "陪小小團", scene: { spot: spots.shu, pose: "stand" as const, action: shuAction }, seconds: 30 },
+        tuan: { label: "陪小小團", scene: { spot: spots.tuan, pose: "stand" as const, action: tuanAction }, seconds: 30 },
       }));
       window.setTimeout(() => { if (babySeq.current === seq) returnToCrib(); }, 12000);
     });
-    if (kind === "photo") window.setTimeout(() => { playShutter(); savePhoto("shu", "couple", "小小团全家福", "家裡客廳"); }, 2600);
+    if (kind === "photo") window.setTimeout(() => { playShutter(); savePhoto("shu", "couple", "小小團全家福", "家裡客廳"); }, 2600);
     mood(entry[2]);
     if (kind === "play" || kind === "hug") window.setTimeout(() => playBabyCoo(0.5), 2500);
     if (kind === "song") showSpeech("小鼠", "小星星，一閃一閃亮晶晶，滿天都是小星星", 1.25, "#b34f68", "affection", 0.9);
@@ -2331,7 +2364,7 @@ export function App() {
     }
     setBabyBond((b) => ({ bond: Math.min(100, b.bond + 2), plays: b.plays + 1 }));
     bump({ mood: 3 });
-    say(`陪小小团玩了一會，親密度 ${Math.min(100, babyBond.bond + 2)}`);
+    say(`陪小小團玩了一會，親密度 ${Math.min(100, babyBond.bond + 2)}`);
   };
   const RUN: Record<DeedId, (t?: TapTarget) => void> = {
     sofaOne: () => goAlone(controlWho, "sofa"), sofa: () => choose("sofa"),
@@ -2392,7 +2425,7 @@ export function App() {
     inspect: INSPECT_MODE,
     atHome: !out && !atWork,
     busy: Boolean(doing || moment || solo.tuan || solo.shu || own.tuan || own.shu),
-    sleeping: resolved === "sleep" || Boolean(scene.tuan.effects?.zzz && scene.shu.effects?.zzz),
+    sleeping: acting === "sleep" || Boolean(scene.tuan.effects?.zzz && scene.shu.effects?.zzz),
     rain: weather.rain,
     night,
     needs: stats,
@@ -2418,9 +2451,7 @@ export function App() {
     cooking: doing?.kind === "cook" && doing.dish !== null,
     chair: doing?.kind === "roundSofa" ? { fast: doing.fast, cat: doing.cat, mode: doing.mode } : null,
     vacuum: vacuum.mode, cat: libieStats, patients: PATIENT_IDS,
-    babyLabel: pregnancy.stage === "born"
-      ? `小小团 · ${babyAgeLabel(babyAgeNow(pregnancy))} · ${babyStage(babyAgeNow(pregnancy)).label}階段`
-      : undefined,
+    babyLabel: pregnancy.stage === "born" ? babyIdentity(babyAgeNow(pregnancy)) : undefined,
     next: once.done && doing?.kind === (out ? "outing" : undefined) ? once.done.uses : undefined,
   });
   /** At the hospital these have an outcome of their own. */
@@ -2429,7 +2460,13 @@ export function App() {
   };
   const run = (use: Use, target: TapTarget) => {
     setBubble(null);
-    if (isStep(use)) {
+    const label = "label" in target ? target.label : "";
+    if (isStep(use) && place === "garden" && ["henFeed", "henPet", "henHome", "eggs"].includes(use.step)) {
+      henInteract(use.step as "henFeed" | "henPet" | "henHome" | "eggs", Math.max(0, Number(label.replace("雞", "")) - 1));
+    } else if (isStep(use) && place === "upstairs" && use.step.startsWith("tenant-")) {
+      tenantInteract(Math.max(0, Number(label.replace("租客", "")) - 1),
+        use.step.slice(7) as "chat" | "visit" | "meal" | "rent");
+    } else if (isStep(use)) {
       if (place) ((place === "hospital" && HOSPITAL[use.step]) || (() => doThere(place, PLACE_ACTS[place].findIndex((a) => a.step === use.step))))();
     } else if (isVisit(use)) goTo(use);
     else RUN[use.deed](target);
@@ -2444,6 +2481,45 @@ export function App() {
       return open ? undefined : sendTo([t.x, t.z]);
     }
     if (t.kind === "thing") {
+      // garden beds, the nest, hens and tenants have their own answers
+      if (t.place === "garden" && /^菜畦[1-6]$/.test(t.label)) {
+        const index = Number(t.label.slice(2)) - 1;
+        const plot = gardenState.plots[index];
+        if (plot?.crop && plotStage(plot) >= 5) harvestPlot(index);
+        else lookPlot(index);
+        return;
+      }
+      if (t.place === "garden" && t.label === "雞窩") return collectEggs();
+      if (t.place === "garden" && /^雞[1-6]$/.test(t.label)) {
+        setBubble({
+          target: t, title: Number(t.label.slice(1)) > 3 ? "小雞跟著母雞" : "母雞咯咯叫",
+          uses: [
+            { step: "henFeed", label: "餵食", icon: "feed" },
+            { step: "henPet", label: "摸摸", icon: "petCat" },
+            { step: "eggs", label: "撿蛋", icon: "fruit" },
+            { step: "henHome", label: "趕回雞舍", icon: "home" },
+          ],
+          at, nonce: (bubble?.nonce ?? 0) + 1,
+        });
+        unlockAudio();
+        playCluck();
+        return;
+      }
+      if (t.place === "upstairs" && /^租客[1-5]$/.test(t.label)) {
+        const idx = Number(t.label.slice(2)) - 1;
+        const c = tenantById(rentalRef.current.rooms[idx]?.tenantId);
+        setBubble({
+          target: t, title: c ? `租客${c.name} · ${c.job}` : "租客",
+          uses: [
+            { step: "tenant-chat", label: "聊天", icon: "message" },
+            { step: "tenant-visit", label: "串門", icon: "home" },
+            { step: "tenant-meal", label: "一起吃飯", icon: "eat" },
+            { step: "tenant-rent", label: "收租提醒", icon: "sale" },
+          ],
+          at, nonce: (bubble?.nonce ?? 0) + 1,
+        });
+        return;
+      }
       const step = t.step ? PLACE_ACTS[t.place].findIndex((a) => a.step === t.step) : -1;
       if (step >= 0) return doThere(t.place, step);
       return line ? say(line) : undefined;
@@ -2521,9 +2597,9 @@ export function App() {
         : doing?.kind === "outing" ? () => openPanel("outing") : undefined,
     });
   } else if (atWork) {
-    running.push({ key: "work", label: "上班中", end: { label: "回家", onClick: goHome } });
-  } else if (saved !== "auto" && plain && !once.baseDone) {
-    running.push({ key: "activity", label: saved === "work" && pcMode !== "work" ? DEEDS[pcMode === "browser" ? "web" : pcMode][0] : activityOf(saved).label, end: { label: "結束", onClick: () => goActivity("auto") } });
+    running.push({ key: "work", label: "小團和小鼠上班中", end: { label: "回家", onClick: goHome } });
+  } else if (liveActivity !== "auto" && plain && !once.baseDone) {
+    running.push({ key: "activity", label: liveActivity === "work" && pcMode !== "work" ? DEEDS[pcMode === "browser" ? "web" : pcMode][0] : activityOf(acting).label, end: { label: "結束", onClick: () => goActivity("auto") } });
   }
   mine(other(controlWho));
   if (making) {
@@ -2557,10 +2633,10 @@ export function App() {
   const first = loud.find((r) => r.key !== "laundry" && r.key !== "vacuum") ?? loud.find((r) => r.next) ?? loud[0];
   const nowText =
     doingText ? `${doingText.label}${doingText.detail ? ` · ${doingText.detail}` : ""}`
-    : resolved === "sleep" && routine.activity === "sleep" ? "睡覺時間 · 兩人同床睡覺"
-    : once.resting ? "在家休息" : once.baseDone ? `${activityOf(resolved).label} · 做好了`
-    : saved === "auto" || !manualFresh ? routine.label
-    : activityOf(saved).label;
+    : acting === "sleep" ? "睡覺時間 · 兩人同床睡覺"
+    : once.resting ? "在家休息" : once.baseDone ? `${activityOf(acting).label} · 做好了`
+    : acting === routine.activity ? routine.label
+    : activityOf(acting).label;
   /* The first screen always says what they are doing now, even when
      nothing is running: the current activity in one line. */
   const now: NowDoing | null =
@@ -2570,7 +2646,7 @@ export function App() {
     : { label: "現在活動", detail: nowText, onOpen: () => openPanel("status") };
   const mood: MoodId =
     sick ? "sick"
-    : resolved === "sleep" && plain ? "asleep"
+    : acting === "sleep" && plain ? "asleep"
     : stats.energy < 35 ? "tired"
     : stats.hunger < 35 ? "hungry"
     : "good";
@@ -2668,9 +2744,9 @@ export function App() {
         celebrateMilestone={(months) => {
           const hit = BABY_MILESTONES.filter((m) => months >= m.months).pop();
           if (!hit) return;
-          say(`全家慶祝小小团${hit.title}：${hit.reply}。小鼠小團不變老，一直陪著她長大。`);
-          window.setTimeout(() => showSpeech("小小团", hit.line, 1.5, "#a83a5a", "happy"), 1000);
-          window.setTimeout(() => showSpeech("小鼠", "我們的小小团，慢慢長大，慢慢幸福。", 1.35, "#b04468", "affection"), 5000);
+          say(`全家慶祝小小團${hit.title}：${hit.reply}。小鼠小團不變老，一直陪著她長大。`);
+          window.setTimeout(() => showSpeech("小小團", hit.line, 1.5, "#a83a5a", "happy"), 1000);
+          window.setTimeout(() => showSpeech("小鼠", "我們的小小團，慢慢長大，慢慢幸福。", 1.35, "#b04468", "affection"), 5000);
         }}
         goUpstairs={() => { setPanel(null); goOut("upstairs"); }}
         meetGirl={meetGirl}
@@ -2722,6 +2798,7 @@ export function App() {
       onCollectRent={collectRent}
       onTenantTalk={(t) => tenantSays(t, pickLine(`tenant-life-${t.id}`, t.lines))}
       onEndLease={endLease}
+        onTenantInteract={tenantInteract}
     />
   );
   const babyshopSection = () => (
@@ -2883,9 +2960,9 @@ export function App() {
     : id === "tv" ? doing?.kind === "tv" : id === "book" ? doing?.kind === "roundSofa" : id === "foot" || id === "cupping" || id === "guasha" || id === "acupuncture" ? doing?.kind === id
     : id === "cookToday" ? doing?.kind === "cook" && doing.dish !== null : id === "dishes" ? doing?.kind === "cook" && doing.dish === null
     : id === "toilet" || id === "shower" || id === "nap" ? doing?.kind === id : id === "laundry" ? !laundryFree : id === "sweep" ? vacuum.mode === "cleaning"
-    : id === "game" || id === "work" ? plain && saved === "work" && (pcMode === "game") === (id === "game")
-    : id === "dumbbell" || id === "hoop" || id === "scale" ? plain && saved === "workout" && fitnessMode === id
-    : plain && saved === id;
+    : id === "game" || id === "work" ? plain && liveActivity === "work" && (pcMode === "game") === (id === "game")
+    : id === "dumbbell" || id === "hoop" || id === "scale" ? plain && liveActivity === "workout" && fitnessMode === id
+    : plain && liveActivity === id;
   const take = (item: keyof typeof fridgeStock) => setFridgeStock((st) => ({ ...st, [item]: Math.max(0, st[item] - 1) }));
   const left = (item: keyof typeof fridgeStock) => ({ sub: `剩 ${fridgeStock[item]}`, disabled: fridgeStock[item] <= 0 });
   const canClaim = isWorkday && !wageClaimed;
@@ -3592,6 +3669,61 @@ export function App() {
       ),
     }),
 
+    school: () => {
+      const months = babyAgeNow(pregnancy);
+      const stages = [
+        { label: "幼兒園", from: 48, to: 72, scene: "滑梯、積木、午睡小床，老師帶唱歌畫畫", flow: "背小書包出門 → 晨間活動 → 午餐午睡 → 放學回家" },
+        { label: "小學", from: 72, to: 144, scene: "教室、操場、圖書角，讀書寫字交朋友", flow: "背書包上學 → 上課做功課 → 操場玩耍 → 放學回家" },
+        { label: "中學", from: 144, to: 216, scene: "實驗室、球場、社團教室，有自己的想法", flow: "自己坐車上學 → 課堂實驗 → 社團活動 → 放學回家" },
+        { label: "大學", from: 216, to: 264, scene: "講堂、圖書館、宿舍，課業與社團生活", flow: "去大學上課 → 圖書館溫書 → 社團聚會 → 回家吃飯" },
+      ] as const;
+      const current = stages.find((st) => months >= st.from && months < st.to);
+      const atSchool = school.until > Date.now();
+      return {
+        title: "小小團上學",
+        note: pregnancy.stage === "born" ? babyIdentity(months) : "還沒出生",
+        tall: true,
+        body: (
+          <>
+            <div aria-label={`${current?.label ?? "學校"}場景`} className="relative mb-3 h-36 overflow-hidden rounded-3xl bg-[#dceef2]">
+              <div className="absolute inset-x-0 bottom-0 h-10 bg-[#a8c3a0]" />
+              <div className="absolute bottom-10 left-1/2 flex h-20 w-44 -translate-x-1/2 items-end justify-center rounded-t-2xl bg-[#f9e7cd] pb-2">
+                <span className="rounded-full bg-white/85 px-3 py-1 text-[14px] font-black text-ink">{current?.label ?? "學校"}</span>
+              </div>
+              <div className="absolute bottom-10 left-5 h-14 w-3 rounded bg-[#8a5a3c]" />
+              <div className="absolute bottom-20 left-1 h-11 w-11 rounded-full bg-[#61805a]" />
+              <div className="absolute right-6 bottom-10 h-10 w-16 rounded-t-full bg-[#e58aa5]" />
+              <span className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-white/85 px-2.5 py-0.5 text-[12px] font-bold whitespace-nowrap text-ink">
+                {atSchool ? `小小團在${current?.label}上課中` : current ? `小小團現在讀${current.label}` : "按年齡去對應學校"}
+              </span>
+            </div>
+            {stages.map((st) => (
+              <div key={st.label} className={`mb-2 rounded-2xl px-3.5 py-3 ${current?.label === st.label ? "bg-sage-soft" : "bg-tile"}`}>
+                <p className="text-[15px] font-bold">{st.label}{current?.label === st.label ? " · 現在就讀" : ""}</p>
+                <p className="mt-0.5 text-sm text-dim">{st.scene}</p>
+                <p className="mt-0.5 text-sm text-dim">{st.flow}</p>
+              </div>
+            ))}
+            {pregnancy.stage !== "born" ? <p className="text-sm text-dim">小小團出生長大後，按年齡自動去對應的學校。</p>
+            : !current ? <p className="text-sm text-dim">{months < 48 ? "還沒到上幼兒園的年齡，在家裡玩耍長大。" : "已經畢業啦，工作成家，常常回家吃飯。"}</p>
+            : atSchool ? (
+              <>
+                <p className="mb-2 text-sm font-semibold text-sage-deep">小小團正在{current.label}上學，膠囊標示外出，放學自動回家。</p>
+                <Tile wide label="接小小團放學回家" onClick={() => { setSchool({ stage: "", until: 0 }); say(`接小小團從${current.label}放學回家啦`); }} />
+              </>
+            ) : (
+              <Tile wide tone="main" label={`送小小團去${current.label}上學`} onClick={() => {
+                setSchool({ stage: current.label, until: Date.now() + 90_000 });
+                setFollowBaby(true); lookAt("hall");
+                closePanel();
+                say(`小小團背著書包去${current.label}上學啦，在正門口揮手說拜拜`);
+              }} />
+            )}
+          </>
+        ),
+      };
+    },
+
     npc: () => ({
       title: npcId ? contactById(npcId)?.name ?? "聊天" : "聊天",
       note: npcId ? contactById(npcId)?.role : undefined,
@@ -3622,6 +3754,7 @@ export function App() {
           scene={scene}
           focus={focus}
           controlWho={controlWho}
+          followBaby={followBaby}
           followNonce={followNonce}
           onFocusChange={setFocus}
           bottomInset={sheetHeight}
@@ -3699,37 +3832,72 @@ export function App() {
             who={controlWho}
             following={following}
             onWho={(who) => { setBubble(null); requestFollow(who); }}
+            baby={followBaby && following}
+            onBaby={() => { setBubble(null); setFollowBaby(true); lookAt(school.until > Date.now() ? "hall" : clock.hour >= 7 && clock.hour < 22 ? "livingRoom" : babyAgeNow(pregnancy) < 24 ? "bed" : "guest"); }}
             house={!following}
             onHouse={seeHouse}
           />
-          <VersionBadge />
         </>
       )}
-      {dirtyCount >= 10 && panel !== "laundry" && (
-        <button type="button" aria-label={`髒衣籃 ${dirtyCount} 件，堆滿了，打開洗衣機`}
-          onClick={() => openPanel("laundry")}
-          className="glass home-notice absolute left-3 z-20 flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-[14px] font-bold text-coral">
-          {`髒衣籃 ${dirtyCount} 件 · 堆滿了`}
-        </button>
-      )}
       {photoFlash && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-30 bg-white" />}
-      {doing?.kind === "outing" && (
-        <button type="button" aria-label="拍照打卡" onClick={manualCheckin}
-          className="glass absolute home-libie right-3 z-20 flex min-h-11 items-center gap-1.5 rounded-full px-4 text-[14px] font-bold text-ink">
-          拍照打卡
-        </button>
+      {/* Top queue: version badge, side buttons, speech bubble and the
+          notice banner stack vertically under the top bar, so on a
+          phone they take turns instead of covering each other. */}
+      <div className="home-topstack pointer-events-none absolute inset-x-0 z-20 flex flex-col items-center gap-2 px-3">
+        {!pureView && <VersionBadge />}
+        {((dirtyCount >= 10 && panel !== "laundry") || doing?.kind === "outing") && (
+          <div className="home-toprow flex w-full items-start justify-between gap-2">
+            {dirtyCount >= 10 && panel !== "laundry" ? (
+              <button type="button" aria-label={`髒衣籃 ${dirtyCount} 件，堆滿了，打開洗衣機`}
+                onClick={() => openPanel("laundry")}
+                className="glass pointer-events-auto flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-[14px] font-bold text-coral">
+                {`髒衣籃 ${dirtyCount} 件 · 堆滿了`}
+              </button>
+            ) : <span />}
+            {doing?.kind === "outing" && (
+              <button type="button" aria-label="拍照打卡" onClick={manualCheckin}
+                className="glass pointer-events-auto flex min-h-11 items-center gap-1.5 rounded-full px-4 text-[14px] font-bold text-ink">
+                拍照打卡
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {/* Banner or speech bubble, never both, and the banner sits
+          below the top quarter so the clock row stays clear. */}
+      {!speechLine && (fanLine || (notice && !phoneReaction)) && (
+        <div className="pointer-events-none absolute inset-x-0 top-[26%] z-20 flex flex-col items-center gap-2 pr-[76px] pl-3">
+          {fanLine ? (
+            <p key={fanLine.id} role="status"
+              className="libie-bubble glass pointer-events-auto flex w-max max-w-[86vw] items-center gap-1 rounded-2xl py-1 pr-1 pl-3.5 text-center text-[14px] font-semibold text-ink">
+              <span><span className="text-[#ff2442]">{fanLine.speaker}：</span>{fanLine.text}</span>
+              <button type="button" aria-label="關閉橫幅" onClick={() => setFanLine(null)}
+                className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[18px] font-bold text-dim">×</button>
+            </p>
+          ) : notice && (
+            <NoticeLine
+              key={`notice-${notice.id}`}
+              text={notice.text}
+              action={notice.act ? { label: NOTICE_ACT[notice.act], onClick: () => doNotice(notice) } : undefined}
+              onClose={() => setNotice(null)}
+            />
+          )}
+        </div>
       )}
       {speechLine && (
-        <p key={speechLine.id} role="status"
-          className="libie-bubble glass pointer-events-none absolute home-libie left-1/2 z-20 w-max max-w-[86vw] -translate-x-1/2 rounded-2xl px-3.5 py-2 text-center text-[14px] font-semibold text-ink">
-          <span style={{ color: speechLine.color }}>{speechLine.speaker}：</span>{speechLine.text}
-        </p>
-      )}
-      {fanLine && (
-        <p key={fanLine.id} role="status"
-          className="libie-bubble glass pointer-events-none absolute home-libie left-1/2 z-20 w-max max-w-[86vw] -translate-x-1/2 rounded-2xl px-3.5 py-2 text-center text-[14px] font-semibold text-ink">
-          <span className="text-[#ff2442]">{fanLine.speaker}：</span>{fanLine.text}
-        </p>
+        <Beside key={`speech-${speechLine.id}`}
+          at={pointOf(speechLine.speaker === "小團" ? { kind: "person", who: "tuan" }
+            : speechLine.speaker === "小鼠" ? { kind: "person", who: "shu" }
+            : speechLine.speaker === "小小團" ? { kind: "baby" }
+            : { kind: "person", who: controlWho }, null)}
+          faces={() => facesBut(speechLine.speaker === "小團" ? "tuan" : speechLine.speaker === "小鼠" ? "shu" : null)}
+          gap={30} tail bottom={Math.max(96, sheetHeight + 8)} className="[&_button]:pointer-events-auto">
+          <p role="status" data-speech-bubble title="點一下關閉"
+            onClick={() => { setSpeechLine(null); stopSpeech(); }}
+            className="glass pointer-events-auto relative max-w-[62vw] cursor-pointer rounded-[18px] bg-[#fffdf8] px-3 py-2 text-[13px] font-semibold text-ink">
+            <span style={{ color: speechLine.color }}>{speechLine.speaker}：</span>{speechLine.text}
+          </p>
+        </Beside>
       )}
       {libieBubble && (
         <Beside key={`cat-${libieBubble.id}`} at={pointOf({ kind: "cat" }, null)} faces={() => facesBut(null)} gap={32} tail>
@@ -3775,12 +3943,42 @@ export function App() {
           onDone={() => { setDecorating(false); setDecorLabel(null); }}
         />
       )}
-      {notice && !phoneReaction && (
-        <NoticeLine
-          key={`notice-${notice.id}`}
-          text={notice.text}
-          action={notice.act ? { label: NOTICE_ACT[notice.act], onClick: () => doNotice(notice) } : undefined}
-        />
+      {/* Phone first screen: labelled hotspots down the right edge, so
+          the fridge, kitchen, computer, sale corner and wardrobe are
+          one tap away without hunting through the 3D rooms. Below the
+          top quarter, clear of the clock and the banner queue. */}
+      {!pureView && !panel && (
+        <nav aria-label="快捷入口" data-hotspots
+          className="absolute top-[15%] right-3 z-20 flex flex-col items-end gap-2 opacity-90">
+          <button type="button" aria-pressed={sound} aria-label={sound ? "關閉聲音" : "開啟聲音（預設靜音）"}
+            onClick={() => { const next = !sound; setSound(next); setSoundOn(next); }}
+            className="glass press flex min-h-11 items-center gap-1 rounded-full pr-2.5 pl-3 text-[13px] font-bold text-ink">
+            {sound ? "聲音開" : "靜音"}
+          </button>
+          {!out && ([
+            ["冰箱", "fridge"], ["廚房", "cook"], ["電腦", "pc"], ["待售", "sale"], ["換裝", "clothes"], ["學校", "school"],
+          ] as const).map(([label, id]) => (
+            <button key={id} type="button" aria-label={`快捷入口 ${label}`} data-hotspot={label}
+              onClick={() => openPanel(id)}
+              className="glass press flex min-h-11 items-center gap-0.5 rounded-full pr-2 pl-2.5 text-[12px] font-bold text-ink">
+              {label}<span aria-hidden="true" className="text-dim">›</span>
+            </button>
+          ))}
+          {pregnancy.stage === "born" && (
+            <button type="button" data-hotspot="小小團"
+              aria-label={`定位${babyIdentity(babyAgeNow(pregnancy))}，${out ? "外出中" : "屋內"}`}
+              onClick={() => {
+                const months = babyAgeNow(pregnancy);
+                setFollowBaby(true);
+                lookAt(school.until > Date.now() ? "hall" : clock.hour >= 7 && clock.hour < 22 ? "livingRoom" : months < 24 ? "bed" : "guest");
+                say(babyIdentity(months));
+              }}
+              className="glass press mt-1 flex min-h-11 max-w-[58vw] items-center gap-1 rounded-full py-1 pr-2.5 pl-3 text-left text-[12px] leading-tight font-bold text-[#a83a5a]">
+              <span>小小團 · {school.until > Date.now() ? `外出·${school.stage}` : out ? "外出中" : clock.hour >= 17 && clock.hour < 20 && babyAgeNow(pregnancy) >= 12 ? "晚飯同桌" : clock.hour >= 7 && clock.hour < 22 ? "屋內客廳" : babyAgeNow(pregnancy) < 24 ? "屋內主臥" : "屋內客房"}</span>
+              <span aria-hidden="true">›</span>
+            </button>
+          )}
+        </nav>
       )}
       {panel && page ? (
         <Sheet

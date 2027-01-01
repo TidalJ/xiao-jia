@@ -3,7 +3,7 @@
    tool shed, watering can, fence, a big tree and libie playing. The
    main house and its floor plan are untouched; this is its own place. */
 import * as THREE from "three";
-import { CROPS, cropById, type Plot } from "../../garden";
+import { CROPS, cropById, type GardenEvent, type Plot } from "../../garden";
 import { buildLibie } from "../characters";
 import { cyl, put, rbox, sph, torus, type Anchor } from "../shared/kit";
 import {
@@ -20,7 +20,13 @@ export interface GardenPlace {
   setPlots(plots: readonly (Plot & { stage: number })[]): void;
   /** Hens in the yard (0 hides them). */
   setChickens(count: number): void;
-  tick(t: number): void;
+  /** Eggs waiting in the nest right now (what you see is what you pick). */
+  setEggs(count: number): void;
+  /** Picking / egg-collecting / hen interaction being acted out. */
+  setEvent(event: GardenEvent | null): void;
+  /** Where a hen is now, in place axes (null = not in the yard). */
+  henAt(index: number): [number, number, number] | null;
+  tick(t: number, visitors?: readonly (readonly [number, number])[]): void;
   pokes: (() => void)[];
 }
 const anchor = (name: string, x: number, z: number, facing: number): Anchor =>
@@ -96,7 +102,8 @@ function chickenMesh(i: number): THREE.Group {
   put(g, sph(0.05, 8, 7), paint("#c94f4f", 0.8), { at: [0.28, 0.38, 0], scale: [1, 1.3, 0.7], shadow: false });
   for (const sd of [-1, 1]) {
     put(g, sph(0.028, 8, 6), paint("#2e2c34", 0.6), { at: [0.29, 0.52, sd * 0.09], shadow: false });
-    put(g, sph(0.15, 11, 8), body, { at: [-0.02, 0.34, sd * 0.18], scale: [1.2, 0.75, 0.4] });
+    const wing = put(g, sph(0.15, 11, 8), body, { at: [-0.02, 0.34, sd * 0.18], scale: [1.2, 0.75, 0.4] });
+    (g.userData.wings as THREE.Mesh[] | undefined)?.push(wing) ?? (g.userData.wings = [wing]);
     put(g, cyl(0.014, 0.014, 0.2, 6), paint("#e8a541", 0.8), { at: [0.03, 0.1, sd * 0.08] });
     for (let t = 0; t < 3; t++)
       put(g, cyl(0.008, 0.008, 0.09, 5), paint("#e8a541", 0.8),
@@ -256,38 +263,152 @@ export function* buildGarden(): Generator<void, GardenPlace> {
     plotKey = key;
     bedGroups.forEach((plants, i) => {
       plants.clear();
+      plants.scale.set(1, 1, 1);
       const p = plots[i];
       if (p?.crop && p.stage > 0) plants.add(plantMesh(p.crop, p.stage));
     });
   };
+  /* Eggs in the nest: exactly as many as can be collected. */
+  let eggTotal = 0;
+  let eggsShown = -1;
+  const renderEggs = (n: number) => {
+    if (n === eggsShown) return;
+    eggsShown = n;
+    eggGroup.clear();
+    for (let i = 0; i < Math.min(12, n); i++)
+      put(eggGroup, sph(0.075, 11, 9), paint(i % 2 ? "#f3e2c2" : "#fdf6ec", 0.6),
+        { at: [-0.24 + (i % 4) * 0.16, 0.55 + Math.floor(i / 8) * 0.09, -0.14 + (Math.floor(i / 4) % 2) * 0.2], scale: [0.85, 1.1, 0.85], shadow: false });
+  };
+  const setEggs = (count: number) => { eggTotal = Math.max(0, count); };
   const setChickens = (count: number) => {
     henCount = Math.min(6, count);
     hens.forEach((hen, i) => { hen.visible = i < henCount; });
-    eggGroup.clear();
-    const eggs = Math.min(5, count > 0 ? 3 : 0);
-    for (let i = 0; i < eggs; i++)
-      put(eggGroup, sph(0.075, 11, 9), paint("#f6ead6", 0.6),
-        { at: [-0.16 + (i % 3) * 0.16, 0.55, -0.1 + Math.floor(i / 3) * 0.18], scale: [0.85, 1.1, 0.85], shadow: false });
   };
-  const tick = (t: number) => {
-    hens.forEach((hen) => {
+  /* The picking basket: carried to the bed or the nest, filling up
+     one piece at a time while somebody crouches there picking. */
+  const pickBasket = new THREE.Group();
+  pickBasket.visible = false;
+  g.add(pickBasket);
+  put(pickBasket, cyl(0.3, 0.23, 0.38, 14, true), woodMat("#b98a5a"), { at: [0, 0.19, 0] });
+  put(pickBasket, torus(0.27, 0.026, 7, 20, PI), woodMat("#8a5a3c"), { at: [0, 0.38, 0] });
+  const pickFruit: THREE.Mesh[] = [];
+  for (let i = 0; i < 8; i++) {
+    const f = put(pickBasket, sph(0.095, 11, 8), new THREE.MeshStandardMaterial({ color: "#c94f4f", roughness: 0.65 }),
+      { at: [-0.14 + (i % 3) * 0.14, 0.4 + Math.floor(i / 6) * 0.1, -0.1 + (Math.floor(i / 3) % 2) * 0.16], shadow: false });
+    f.visible = false;
+    pickFruit.push(f);
+  }
+  /* Feed grains scattered for the hens. */
+  const grains = new THREE.Group();
+  grains.position.set(6.15, 0.02, -0.15);
+  grains.visible = false;
+  g.add(grains);
+  for (let i = 0; i < 26; i++) {
+    const a = i * 2.4, r = 0.08 + (i % 7) * 0.07;
+    put(grains, sph(0.028, 7, 6), paint(i % 2 ? "#f2c14e" : "#e8a541", 0.8),
+      { at: [Math.cos(a) * r, 0, Math.sin(a) * r * 0.8], scale: [1, 0.55, 1], shadow: false });
+  }
+  let event: GardenEvent | null = null;
+  let eventKey = "";
+  let pickT = 0;
+  const setEvent = (ev: GardenEvent | null) => {
+    const key = ev ? `${ev.kind}:${ev.index}:${ev.at}` : "";
+    if (key !== eventKey) { eventKey = key; pickT = 0; }
+    event = ev;
+  };
+  const henPos = hens.map((_, i) => new THREE.Vector2(6.7 + Math.sin(i * 1.93) * 1.4, -0.4 + Math.cos(i * 1.7) * 1.2));
+  const henAt = (index: number): [number, number, number] | null =>
+    index < henCount ? [henPos[index]!.x, 0.36, henPos[index]!.y] : null;
+  let lastT = 0;
+  const tick = (t: number, visitors: readonly (readonly [number, number])[] = []) => {
+    const dt = Math.min(0.05, Math.max(0, t - lastT || 0.016));
+    lastT = t;
+    const ev = event && Date.now() - event.at < 45000 ? event : null;
+    grains.visible = ev?.kind === "henFeed";
+    /* basket + picking progress, only while somebody is at the bed/nest */
+    if (ev?.kind === "harvest" || ev?.kind === "eggs") {
+      const at: [number, number] = ev.kind === "harvest" ? PLOT_AT[ev.index]! : [5.1, -2.2];
+      pickBasket.visible = true;
+      pickBasket.position.set(at[0] + 0.62, 0, at[1] + 1.02);
+      const near = visitors.some(([x, z]) => Math.hypot(x - at[0], z - (at[1] + 1)) < 1.9);
+      if (near) pickT += dt;
+      const picked = Math.min(8, Math.floor(pickT / 1.05));
+      pickFruit.forEach((f, i) => {
+        f.visible = i < picked;
+        (f.material as THREE.MeshStandardMaterial).color.set(ev.kind === "eggs" ? "#fdf6ec" : ev.color ?? "#c94f4f");
+        f.scale.setScalar(ev.kind === "eggs" ? 0.8 : 1);
+      });
+      if (ev.kind === "eggs") renderEggs(Math.max(0, eggTotal - picked));
+      if (ev.kind === "harvest") {
+        const plants = bedGroups[ev.index];
+        if (plants) plants.scale.y = 1 - 0.45 * Math.max(0, Math.min(1, (picked - 3) / 4));
+      }
+    } else {
+      pickBasket.visible = false;
+      renderEggs(eggTotal);
+      bedGroups.forEach((plants) => { plants.scale.y = 1; });
+    }
+    /* hens wander and peck; chicks trail their mother; an interaction
+       gathers them, flaps wings and hops — libie keeps her distance */
+    hens.forEach((hen, i) => {
       if (!hen.visible) return;
       const ph = hen.userData.phase as number;
-      const cx = 6.7 + Math.sin(t * 0.14 + ph) * 1.9;
-      const cz = -0.4 + Math.cos(t * 0.11 + ph * 1.7) * 1.7;
-      const px = hen.position.x, pz = hen.position.z;
-      hen.position.set(cx, Math.abs(Math.sin(t * 5 + ph)) * 0.02, cz);
-      if (Math.abs(cx - px) + Math.abs(cz - pz) > 0.0004)
-        hen.rotation.y = Math.atan2(cx - px, cz - pz) - PI / 2;
-      hen.rotation.z = Math.sin(t * 2.2 + ph) > 0.86 ? 0.5 : 0; // pecking
+      const pos = henPos[i]!;
+      let tx = 6.7 + Math.sin(t * 0.14 + ph) * 1.9;
+      let tz = -0.4 + Math.cos(t * 0.11 + ph * 1.7) * 1.7;
+      let peck = Math.sin(t * 2.2 + ph) > 0.86;
+      let flap = 0;
+      if (i >= 3 && i - 3 < henCount) { // chick following its mother
+        const mum = henPos[i - 3]!;
+        tx = mum.x - 0.42 + Math.sin(t * 0.9 + ph) * 0.16;
+        tz = mum.y + 0.3 + Math.cos(t * 0.8 + ph) * 0.14;
+      }
+      if (ev?.kind === "henFeed") {
+        tx = 6.15 + Math.cos(ph * 3) * (0.42 + (i % 3) * 0.16);
+        tz = -0.15 + Math.sin(ph * 3) * (0.36 + (i % 2) * 0.16);
+        peck = Math.sin(t * 6 + ph * 4) > 0.1;
+      } else if (ev?.kind === "henPet" && i === ev.index) {
+        tx = 6.32; tz = -0.35;
+        flap = Math.max(0, Math.sin(t * 7)) * (Math.hypot(pos.x - tx, pos.y - tz) < 0.5 ? 1 : 0.3);
+        peck = false;
+      } else if (ev?.kind === "henPet") {
+        tx = 6.5 + Math.cos(ph * 2.5) * 0.75;
+        tz = 0.25 + Math.sin(ph * 2.5) * 0.55;
+      } else if (ev?.kind === "henHome") {
+        tx = 5.95 + (i % 3) * 0.42;
+        tz = -2.45 - Math.floor(i / 3) * 0.4;
+        flap = Math.max(0, Math.sin(t * 5 + ph * 3)) * 0.5;
+        peck = Math.sin(t * 3 + ph) > 0.7;
+      } else if (ev?.kind === "eggs") {
+        flap = Math.max(0, Math.sin(t * 6 + ph * 2)) * 0.45;
+      }
+      const dx = tx - pos.x, dz = tz - pos.y;
+      const dist = Math.hypot(dx, dz);
+      const step = Math.min(dist, dt * (ev ? 1.5 : 0.55));
+      if (dist > 0.01) { pos.x += (dx / dist) * step; pos.y += (dz / dist) * step; }
+      const moving = dist > 0.08;
+      hen.position.set(pos.x, (moving ? Math.abs(Math.sin(t * 7 + ph)) * 0.025 : 0) + flap * 0.05, pos.y);
+      if (moving) hen.rotation.y = Math.atan2(dx, dz) - PI / 2;
+      else if (ev?.kind === "henFeed") hen.rotation.y = Math.atan2(6.15 - pos.x, -0.15 - pos.y) - PI / 2;
+      else if (ev?.kind === "henPet" && i === ev.index) hen.rotation.y = Math.atan2(5.75 - pos.x, -0.35 - pos.y) - PI / 2;
+      hen.rotation.z = peck && !moving ? 0.42 + Math.sin(t * 9 + ph) * 0.14 : 0;
+      const wings = (hen.userData.wings as THREE.Mesh[] | undefined) ?? [];
+      wings.forEach((w, wi) => { w.rotation.x = (wi === 0 ? -1 : 1) * flap * 0.85; });
     });
-    // libie pounces gently around the flower border, never scaring hens
-    const lx = -1.2 + Math.sin(t * 0.22) * 2.4;
-    const lz = 4.6 + Math.cos(t * 0.17) * 1.1;
-    const dx = lx - libie.root.position.x, dz = lz - libie.root.position.z;
-    libie.root.position.set(lx, Math.abs(Math.sin(t * 3.2)) * 0.05, lz);
-    if (Math.abs(dx) + Math.abs(dz) > 0.0004) libie.root.rotation.y = Math.atan2(dx, dz);
-    libie.update(1 / 60, 0.5, libie.root.rotation.y);
+    // libie pounces around the flower border, well away from the hens;
+    // while they are being fed or petted she sits and watches
+    if (ev?.kind === "henFeed" || ev?.kind === "henPet" || ev?.kind === "henHome") {
+      libie.root.position.lerp(new THREE.Vector3(-0.6, 0, 4.9), Math.min(1, dt * 2));
+      libie.root.rotation.y = Math.atan2(6.4 - libie.root.position.x, -0.3 - libie.root.position.z);
+      libie.update(dt, 0, libie.root.rotation.y);
+    } else {
+      const lx = -1.2 + Math.sin(t * 0.22) * 2.0;
+      const lz = 4.6 + Math.cos(t * 0.17) * 1.1;
+      const dx = lx - libie.root.position.x, dz = lz - libie.root.position.z;
+      libie.root.position.set(lx, Math.abs(Math.sin(t * 3.2)) * 0.05, lz);
+      if (Math.abs(dx) + Math.abs(dz) > 0.0004) libie.root.rotation.y = Math.atan2(dx, dz);
+      libie.update(1 / 60, 0.5, libie.root.rotation.y);
+    }
   };
   const pokes = [
     () => setPlots(PLOT_AT.map((_, i) => ({ crop: CROPS[i % CROPS.length]!.id, plantedAt: 0, wateredAt: 0, fertilized: false, stage: 5 }))),
@@ -298,6 +419,6 @@ export function* buildGarden(): Generator<void, GardenPlace> {
   return {
     group: g, size: [19, 13.5], obstacles, spots: {},
     people: [{ kind: "shopper", at: anchor("customer", 6.3, 5.1, PI), does: "talk" }],
-    setPlots, setChickens, tick, pokes,
+    setPlots, setChickens, setEggs, setEvent, henAt, tick, pokes,
   };
 }

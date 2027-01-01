@@ -18,6 +18,7 @@ export interface RentalPageProps {
   onCollectRent: (idx: number) => void;
   onTenantTalk: (t: TenantCandidate) => void;
   onEndLease: (idx: number) => void;
+  onTenantInteract: (idx: number, kind: "chat" | "visit" | "meal" | "rent") => void;
 }
 
 function ApplicantCard({
@@ -89,11 +90,12 @@ function ApplicantCard({
 }
 
 function OccupiedRoomBlock({
-  idx, roomName, rent, state, tenant, onCollectRent, onTenantTalk, onEndLease,
+  idx, roomName, rent, state, tenant, onCollectRent, onTenantTalk, onEndLease, onTenantInteract,
 }: {
   idx: number; roomName: string; rent: number;
   state: RentalState["rooms"][number]; tenant: TenantCandidate;
   onCollectRent: (idx: number) => void; onTenantTalk: (t: TenantCandidate) => void; onEndLease: (idx: number) => void;
+  onTenantInteract: (idx: number, kind: "chat" | "visit" | "meal" | "rent") => void;
 }) {
   const rentDue = Date.now() >= state.nextRentAt;
   return (
@@ -113,6 +115,18 @@ function OccupiedRoomBlock({
         >
           {rentDue ? `收租 $${rent}` : `下次收租 ${rentDateText(state.nextRentAt)}`}
         </button>
+        <button type="button" aria-label={`和租客${tenant.name}聊天，走外樓梯上二樓`}
+          onClick={() => onTenantInteract(idx, "chat")}
+          className="min-h-11 flex-1 rounded-full bg-sage px-2 text-sm font-bold text-white">聊天</button>
+        <button type="button" aria-label={`去二樓${roomName}串門找租客${tenant.name}`}
+          onClick={() => onTenantInteract(idx, "visit")}
+          className="min-h-11 flex-1 rounded-full bg-sage-soft px-2 text-sm font-semibold text-sage-deep">串門</button>
+        <button type="button" aria-label={`租客${tenant.name}做飯邀請上二樓一起吃飯`}
+          onClick={() => onTenantInteract(idx, "meal")}
+          className="min-h-11 flex-1 rounded-full bg-[#e8a541] px-2 text-sm font-bold text-white">一起吃飯</button>
+        <button type="button" aria-label={`提醒租客${tenant.name}收租`}
+          onClick={() => onTenantInteract(idx, "rent")}
+          className="min-h-11 flex-1 rounded-full bg-white px-2 text-sm font-semibold">收租提醒</button>
         <button
           type="button"
           aria-label={`聽租客${tenant.name}說說二樓生活`}
@@ -183,7 +197,7 @@ function RoomRentalCard({ idx, props }: { idx: number; props: RentalPageProps })
       {state.status === "occupied" && tenant && (
         <OccupiedRoomBlock
           idx={idx} roomName={room.name} rent={room.rent} state={state} tenant={tenant}
-          onCollectRent={props.onCollectRent} onTenantTalk={props.onTenantTalk} onEndLease={props.onEndLease}
+          onCollectRent={props.onCollectRent} onTenantTalk={props.onTenantTalk} onEndLease={props.onEndLease} onTenantInteract={props.onTenantInteract}
         />
       )}
     </div>

@@ -7,6 +7,7 @@
 import * as THREE from "three";
 import { cyl, put, rbox, sph, torus, type Anchor } from "../shared/kit";
 import { bush, ground, lampPost, paint, sign, tree, woodMat } from "../travel/sceneKit";
+import { patternTexture, worldUvBox } from "../../surfaces";
 
 const PI = Math.PI;
 type Rect = [number, number, number, number];
@@ -14,13 +15,17 @@ export interface UpstairsPlace {
   group: THREE.Group; size: [number, number]; obstacles: Rect[];
   spots: Record<string, Anchor>;
   people: { kind: string; at: Anchor; does: string }[];
+  /** Dishes and steam on the dining table while eating with a tenant. */
+  setMeal(on: boolean): void;
+  /** Steam over the cooktop while a tenant is cooking. */
+  setCooking(on: boolean): void;
 }
 const anchor = (name: string, x: number, z: number, facing: number): Anchor =>
   ({ name, at: [x, 0, z], facing, pose: "stand", approach: [x, z] });
 
-const WALL = "#f3ead9";
-const WALL_IN = "#efe3cf";
-const TRIM = "#8a5a3c";
+const WALL = "#f7efe0";
+const WALL_IN = "#f7efe0";
+const TRIM = "#b98d5f";
 const GLASS = new THREE.MeshStandardMaterial({
   color: "#bfe0ea", roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.4,
 });
@@ -44,6 +49,10 @@ export function* buildUpstairs(): Generator<void, UpstairsPlace> {
   const solid = (x: number, z: number, w: number, d: number) => { obstacles.push([x, z, w, d]); };
   const wall = (x: number, z: number, w: number, d: number, h = 1.12, color = WALL_IN) => {
     put(g, rbox(w, h, d, 0.02), paint(color, 0.9), { at: [x, h / 2, z] });
+    // sage wainscot with an oak chair rail, like the home downstairs
+    const wh = Math.min(0.62, h * 0.55);
+    put(g, rbox(w === 0.16 ? 0.2 : w, wh, d === 0.16 ? 0.2 : d, 0.015), paint("#cdd8c2", 0.92), { at: [x, wh / 2, z], shadow: false });
+    put(g, rbox(w === 0.16 ? 0.26 : w, 0.05, d === 0.16 ? 0.26 : d, 0.015), woodMat("#c9a06a"), { at: [x, wh + 0.025, z], shadow: false });
     put(g, rbox(w === 0.16 ? 0.24 : w, 0.07, d === 0.16 ? 0.24 : d, 0.02), woodMat(TRIM), { at: [x, h + 0.035, z] });
     solid(x, z, Math.max(w, 0.3), Math.max(d, 0.3));
   };
@@ -58,6 +67,7 @@ export function* buildUpstairs(): Generator<void, UpstairsPlace> {
       put(g, rbox(1.06, 0.09, 0.22, 0.02), woodMat(TRIM), { at: [d, 1.52, z] });
       const leaf = new THREE.Group(); leaf.position.set(d - 0.48, 0, z); leaf.rotation.y = -0.9; g.add(leaf);
       put(leaf, rbox(0.92, 1.48, 0.05, 0.02), woodMat("#c9a06a"), { at: [0.46, 0.74, 0] });
+      for (const py of [1.08, 0.42]) put(leaf, rbox(0.62, 0.52, 0.02, 0.01), woodMat("#b98d5f"), { at: [0.46, py, 0.035], shadow: false });
       put(leaf, sph(0.045, 10, 8), paint("#d6a757", 0.35), { at: [0.82, 0.78, 0.06] });
       cur = d + 0.48;
     }
@@ -72,12 +82,18 @@ export function* buildUpstairs(): Generator<void, UpstairsPlace> {
     put(win, rbox(0.05, 1.15, 0.08, 0.01), woodMat(TRIM), { at: [0, 0, 0] });
     put(win, rbox(w, 0.05, 0.08, 0.01), woodMat(TRIM), { at: [0, 0, 0] });
     // little curtains
-    for (const sd of [-1, 1])
-      put(win, rbox(0.3, 1.2, 0.04, 0.03), paint("#f6e3d3", 0.95), { at: [sd * (w / 2 - 0.12), 0, 0.07] });
+    for (const sd of [-1, 1]) {
+      put(win, rbox(0.3, 1.2, 0.04, 0.03), paint("#efe6d4", 0.98), { at: [sd * (w / 2 - 0.12), 0, 0.07] });
+      put(win, rbox(0.1, 1.2, 0.03, 0.02), paint("#e2d5bc", 0.98), { at: [sd * (w / 2 - 0.3), 0, 0.075], shadow: false });
+    }
   };
   const rug = (x: number, z: number, w: number, d: number, color: string, round = false) => {
     if (round) put(g, cyl(w / 2, w / 2, 0.03, 26), paint(color, 0.98), { at: [x, 0.015, z], shadow: false });
-    else put(g, rbox(w, 0.03, d, 0.04), paint(color, 0.98), { at: [x, 0.015, z], shadow: false });
+    else {
+      put(g, rbox(w, 0.03, d, 0.04), paint(color, 0.98), { at: [x, 0.015, z], shadow: false });
+      put(g, rbox(w - 0.34, 0.034, d - 0.34, 0.03), paint("#f3eee5", 0.98), { at: [x, 0.017, z], shadow: false });
+      put(g, rbox(w - 0.52, 0.036, d - 0.52, 0.03), paint(color, 0.98), { at: [x, 0.018, z], shadow: false });
+    }
   };
   const plant = (x: number, z: number, s = 1) => {
     put(g, cyl(0.16 * s, 0.12 * s, 0.3 * s, 12), paint("#c47a52", 0.9), { at: [x, 0.15 * s, z] });
@@ -118,7 +134,11 @@ export function* buildUpstairs(): Generator<void, UpstairsPlace> {
   yield;
   // slab + wooden floor of the rental floor
   put(g, rbox(20.7, 0.3, 13.7, 0.04), paint("#d9c8a8", 0.9), { at: [0, -0.16, 0] });
-  ground(g, 20.4, 13.4, "deck", [0, 0.01, 0]);
+  // light oak plank floor, the same boards as downstairs
+  const floorMat = new THREE.MeshStandardMaterial({
+    color: "#d9b98a", roughness: 0.82, map: patternTexture("plank", true),
+  });
+  put(g, worldUvBox(new THREE.BoxGeometry(20.4, 0.04, 13.4), 20.4, 0.04, 13.4), floorMat, { at: [0, 0.0, 0], shadow: false });
 
   yield;
   /* ---- outside staircase: ground -> landing -> own front door ---- */
@@ -190,8 +210,10 @@ export function* buildUpstairs(): Generator<void, UpstairsPlace> {
   yield;
   // ceiling beams + light strips (no roof: dollhouse view stays open)
   for (const z of [-4.4, 0.1, 4.5]) put(g, rbox(20.2, 0.14, 0.2, 0.02), woodMat("#a97f4e"), { at: [0, 2.68, z] });
-  for (const x of [-6, 0, 6]) for (const z of [-4.4, 0.1, 4.5])
-    put(g, rbox(1.7, 0.05, 0.24, 0.02), LAMP, { at: [x, 2.58, z], shadow: false });
+  for (const x of [-6, 0, 6]) for (const z of [-4.4, 0.1, 4.5]) {
+    put(g, cyl(0.014, 0.014, 0.42, 6), paint("#8a6f52", 0.7), { at: [x, 2.48, z], shadow: false });
+    put(g, sph(0.3, 18, 13), LAMP, { at: [x, 2.18, z], scale: [1, 0.86, 1], shadow: false });
+  }
 
   yield;
   /* ---- internal walls ---- */
@@ -213,8 +235,13 @@ export function* buildUpstairs(): Generator<void, UpstairsPlace> {
     put(g, rbox(1.7, 0.32, 1.5, 0.05), woodMat("#a97f4e"), { at: [bx, 0.24, bedZ] });
     put(g, rbox(1.62, 0.18, 1.42, 0.06), paint("#fdf6ec", 0.95), { at: [bx, 0.47, bedZ] });
     put(g, rbox(1.15, 0.13, 1.46, 0.06), paint(blanket, 0.98), { at: [bx + 0.22, 0.55, bedZ] });
+    put(g, rbox(0.5, 0.07, 1.5, 0.04), paint("#efe6d4", 0.98), { at: [bx + 0.58, 0.62, bedZ] }); // folded throw
+    for (let i = 0; i < 6; i++) // oak slats on the headboard
+      put(g, rbox(0.04, 0.85, 0.09, 0.015), woodMat("#c9a06a"), { at: [bx - 0.8, 0.6, bedZ - 0.62 + i * 0.25], shadow: false });
     for (const sd of [-1, 1])
-      put(g, rbox(0.42, 0.13, 0.58, 0.06), paint("#ffffff", 0.95), { at: [bx - 0.55, 0.6, bedZ + sd * 0.37], rot: [0, 0, 0.1] });
+      put(g, rbox(0.42, 0.13, 0.58, 0.06), paint("#fdf8ec", 0.95), { at: [bx - 0.55, 0.6, bedZ + sd * 0.37], rot: [0, 0, 0.1] });
+    put(g, rbox(0.3, 0.3, 0.12, 0.06), paint(blanket, 0.98), { at: [bx - 0.28, 0.66, bedZ - 0.3], rot: [0.2, 0, 0.15] });
+    put(g, rbox(0.3, 0.3, 0.12, 0.06), paint("#c47a52", 0.98), { at: [bx - 0.28, 0.66, bedZ + 0.32], rot: [-0.2, 0, 0.15] });
     solid(bx, bedZ, 1.85, 1.65);
     // bedside table + lamp + book
     const nx = bx - 0.85, nz = bedZ + s * 1.05;
@@ -228,6 +255,8 @@ export function* buildUpstairs(): Generator<void, UpstairsPlace> {
     put(g, rbox(0.55, 1.95, 1.15, 0.03), woodMat("#b98d5f"), { at: [wx, 0.98, wz] });
     for (const sd of [-1, 1]) {
       put(g, rbox(0.04, 1.78, 0.5, 0.015), woodMat("#c9a06a"), { at: [wx - 0.29, 0.98, wz + sd * 0.27] });
+      for (let i = 0; i < 4; i++) // rattan slats on the wardrobe doors
+        put(g, rbox(0.02, 1.6, 0.05, 0.008), woodMat("#a97f4e"), { at: [wx - 0.32, 0.98, wz + sd * 0.27 - 0.16 + i * 0.11], shadow: false });
       put(g, cyl(0.02, 0.02, 0.3, 7), paint("#d6a757", 0.35), { at: [wx - 0.33, 1.0, wz + sd * 0.07] });
     }
     solid(wx, wz, 0.7, 1.3);
@@ -261,14 +290,14 @@ export function* buildUpstairs(): Generator<void, UpstairsPlace> {
     put(ac, sph(0.016, 8, 7), new THREE.MeshStandardMaterial({
       color: "#7fe08a", emissive: new THREE.Color("#4cc95e"), emissiveIntensity: 1.2,
     }), { at: [-0.42, 0.05, 0.125], shadow: false });
-    sign(g, name, 0.95, [cx, 1.72, cz - s * 1.98], flip ? PI : 0, "#fff8ec", "#41603b");
+    sign(g, name, 0.72, [cx, 1.72, cz - s * 1.98], flip ? PI : 0, "#c9a06a", "#fdf6ec");
     art(cx - 1.25, 1.65, cz - s * 1.98, flip ? PI : 0, blanket);
   };
-  bedroom(-8.1, -4.45, "房一", "#a9cbd9");
-  bedroom(-4.3, -4.45, "房二", "#c5dcc6");
-  bedroom(-0.5, -4.45, "房三", "#e8c9d4");
-  bedroom(7.3, -4.45, "房四", "#f2ddae");
-  bedroom(-7.8, 4.55, "房五", "#d9c8ec", true);
+  bedroom(-8.1, -4.45, "房一", "#9db98f");
+  bedroom(-4.3, -4.45, "房二", "#c47a52");
+  bedroom(-0.5, -4.45, "房三", "#d9c8a8");
+  bedroom(7.3, -4.45, "房四", "#8fa3a8");
+  bedroom(-7.8, 4.55, "房五", "#e5d9c3", true);
   yield;
   // 房四 extra: reading armchair + bookshelf
   put(g, rbox(0.78, 0.42, 0.72, 0.09), paint("#b98d5f", 0.98), { at: [9.35, 0.3, -3.3] });
@@ -280,7 +309,9 @@ export function* buildUpstairs(): Generator<void, UpstairsPlace> {
   /* ---- bathrooms ---- */
   const bathroom = (cx: number, cz: number, name: string, flip = false) => {
     const s = flip ? -1 : 1;
-    put(g, rbox(3.0, 0.035, 3.85, 0.02), paint("#dceef2", 0.6), { at: [cx, 0.02, cz], shadow: false });
+    put(g, worldUvBox(new THREE.BoxGeometry(3.0, 0.035, 3.85), 3.0, 0.035, 3.85),
+      new THREE.MeshStandardMaterial({ color: "#b9c8ba", roughness: 0.55, map: patternTexture("tile", true) }),
+      { at: [cx, 0.02, cz], shadow: false });
     // toilet
     const tx = cx - 1.05, tz = cz - s * 1.45;
     put(g, rbox(0.52, 0.62, 0.2, 0.04), ENAMEL, { at: [tx, 0.62, tz - s * 0.28] });
@@ -330,17 +361,19 @@ export function* buildUpstairs(): Generator<void, UpstairsPlace> {
     solid(sx, sz, 1.25, 1.9);
     // towel rail + towels, bath mat
     put(g, cyl(0.022, 0.022, 0.85, 8), paint("#c8ccd2", 0.3), { at: [cx - 1.35, 1.25, cz + s * 0.6], rot: [PI / 2, 0, 0] });
-    for (const [oz, c] of [[-0.22, "#f6c9d4"], [0.22, "#a9cbd9"]] as const)
+    for (const [oz, c] of [[-0.22, "#e5d9c3"], [0.22, "#9db98f"]] as const)
       put(g, rbox(0.05, 0.72, 0.34, 0.02), paint(c, 0.98), { at: [cx - 1.35, 0.9, cz + s * 0.6 + oz] });
-    rug(cx - 0.3, cz + s * 0.4, 1.15, 0.65, "#bfe0ea");
-    sign(g, name, 1.05, [cx, 2.05, cz - s * 1.98], flip ? PI : 0, "#dceef2", "#33707f");
+    rug(cx - 0.3, cz + s * 0.4, 1.15, 0.65, "#cdd8c2");
+    sign(g, name, 0.8, [cx, 2.05, cz - s * 1.98], flip ? PI : 0, "#c9a06a", "#fdf6ec");
   };
   bathroom(3.0, -4.45, "衛浴一");
   bathroom(-4.2, 4.55, "衛浴二", true);
 
   yield;
   /* ---- laundry corner ---- */
-  put(g, rbox(2.0, 0.035, 3.85, 0.02), paint("#e9e2d2", 0.7), { at: [-1.7, 0.02, 4.55], shadow: false });
+  put(g, worldUvBox(new THREE.BoxGeometry(2.0, 0.035, 3.85), 2.0, 0.035, 3.85),
+    new THREE.MeshStandardMaterial({ color: "#d8cfba", roughness: 0.6, map: patternTexture("tile", true) }),
+    { at: [-1.7, 0.02, 4.55], shadow: false });
   const machine = (x: number, z: number, label: string, ring: string) => {
     put(g, rbox(0.78, 1.02, 0.72, 0.05), ENAMEL, { at: [x, 0.51, z] });
     put(g, rbox(0.8, 0.04, 0.74, 0.015), paint("#e3e7ea", 0.4), { at: [x, 1.04, z] }); // top panel
@@ -350,8 +383,8 @@ export function* buildUpstairs(): Generator<void, UpstairsPlace> {
       color: "#5d7d8c", roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.82,
     }), { at: [x, 0.52, z - 0.35], rot: [PI / 2, 0, 0], shadow: false });
     // laundry visible through the door glass
-    put(g, sph(0.13, 12, 9), paint("#f6c9d4", 0.98), { at: [x - 0.07, 0.44, z - 0.3], shadow: false });
-    put(g, sph(0.11, 12, 9), paint("#a9cbd9", 0.98), { at: [x + 0.09, 0.47, z - 0.3], shadow: false });
+    put(g, sph(0.13, 12, 9), paint("#e5d9c3", 0.98), { at: [x - 0.07, 0.44, z - 0.3], shadow: false });
+    put(g, sph(0.11, 12, 9), paint("#9db98f", 0.98), { at: [x + 0.09, 0.47, z - 0.3], shadow: false });
     put(g, rbox(0.05, 0.16, 0.04, 0.01), STEEL, { at: [x - 0.31, 0.52, z - 0.37] }); // hinge
     put(g, rbox(0.66, 0.15, 0.03, 0.01), BLACK_GLASS, { at: [x, 0.92, z - 0.37] }); // control panel
     put(g, rbox(0.2, 0.09, 0.012, 0.005), paint("#dfe3e6", 0.45), { at: [x - 0.24, 0.92, z - 0.39], shadow: false }); // detergent drawer
@@ -372,8 +405,8 @@ export function* buildUpstairs(): Generator<void, UpstairsPlace> {
     put(g, cyl(0.045, 0.045, 0.08, 10), paint("#fdf6ec", 0.7), { at: [-1.7 + ox, 2.03, 6.32] });
   }
   put(g, cyl(0.34, 0.27, 0.5, 16), paint("#d9c8a8", 0.9), { at: [-2.25, 0.25, 3.55] });
-  put(g, sph(0.24, 12, 9), paint("#f6c9d4", 0.98), { at: [-2.3, 0.55, 3.5] });
-  put(g, sph(0.2, 12, 9), paint("#a9cbd9", 0.98), { at: [-2.12, 0.58, 3.66] });
+  put(g, sph(0.24, 12, 9), paint("#e5d9c3", 0.98), { at: [-2.3, 0.55, 3.5] });
+  put(g, sph(0.2, 12, 9), paint("#9db98f", 0.98), { at: [-2.12, 0.58, 3.66] });
   solid(-2.25, 3.55, 0.8, 0.8);
   const rack = new THREE.Group(); rack.position.set(-1.05, 0, 3.7); rack.rotation.y = 0.25; g.add(rack);
   for (const sd of [-1, 1]) {
@@ -385,11 +418,11 @@ export function* buildUpstairs(): Generator<void, UpstairsPlace> {
   for (const [ox, c] of [[-0.32, "#ffffff"], [0.05, "#f6c9d4"], [0.38, "#a9cbd9"]] as const)
     put(rack, rbox(0.34, 0.62, 0.035, 0.02), paint(c, 0.98), { at: [ox, 0.95, 0.12] });
   solid(-1.05, 3.85, 1.35, 0.85);
-  sign(g, "洗衣區", 1.05, [-1.7, 2.15, 6.46], PI, "#e5ede0", "#41603b");
+  sign(g, "洗衣區", 0.8, [-1.7, 2.15, 6.46], PI, "#c9a06a", "#fdf6ec");
 
   yield;
   /* ---- entry hall ---- */
-  rug(0.8, 5.35, 1.7, 1.15, "#c5dcc6");
+  rug(0.8, 5.35, 1.7, 1.15, "#9db98f");
   put(g, rbox(1.25, 0.95, 0.38, 0.03), woodMat("#b98d5f"), { at: [-0.15, 0.48, 6.28] });
   for (let i = 0; i < 3; i++) put(g, rbox(1.1, 0.05, 0.3, 0.01), woodMat(TRIM), { at: [-0.15, 0.28 + i * 0.3, 6.06] });
   for (const [ox, c] of [[-0.35, "#b34f38"], [0.05, "#5b7fa6"], [0.42, "#f2c14e"]] as const)
@@ -400,81 +433,84 @@ export function* buildUpstairs(): Generator<void, UpstairsPlace> {
   }
   put(g, rbox(0.36, 0.85, 0.14, 0.05), paint("#7a9a8a", 0.98), { at: [1.98, 1.05, 5.85] });
   put(g, rbox(0.36, 0.8, 0.14, 0.05), paint("#e8a0b4", 0.98), { at: [1.98, 1.08, 6.3] });
-  sign(g, "玄關", 0.85, [0.8, 2.05, 6.46], PI, "#fff8ec", "#41603b");
+  sign(g, "玄關", 0.7, [0.8, 2.05, 6.46], PI, "#c9a06a", "#fdf6ec");
 
   yield;
   /* ---- living room ---- */
-  rug(-4.6, 0.1, 5.6, 3.4, "#e5ede0");
-  rug(-4.6, 0.1, 4.6, 2.6, "#f3eee5");
+  rug(-4.6, -0.15, 5.6, 3.4, "#e5ede0");
+  rug(-4.6, -0.15, 4.6, 2.6, "#f3eee5");
   const sofa = (x: number, z: number, ry: number, color: string) => {
     const s = new THREE.Group(); s.position.set(x, 0, z); s.rotation.y = ry; g.add(s);
     put(s, rbox(2.5, 0.5, 1.0, 0.1), paint(color, 0.98), { at: [0, 0.42, 0] });
     put(s, rbox(2.5, 0.75, 0.24, 0.09), paint(color, 0.98), { at: [0, 0.85, -0.42], rot: [-0.1, 0, 0] });
     for (const sd of [-1, 1]) put(s, rbox(0.28, 0.62, 1.0, 0.09), paint(color, 0.98), { at: [sd * 1.18, 0.66, 0] });
     for (const sd of [-1, 1]) put(s, rbox(1.02, 0.18, 0.82, 0.07), paint("#fdf6ec", 0.98), { at: [sd * 0.55, 0.68, 0.05] });
-    for (const [ox, c] of [[-0.85, "#f2c14e"], [0.85, "#e8a0b4"]] as const)
+    for (const [ox, c] of [[-0.85, "#9db98f"], [0.85, "#c47a52"]] as const)
       put(s, rbox(0.42, 0.42, 0.14, 0.07), paint(c, 0.98), { at: [ox, 0.88, -0.22], rot: [-0.25, 0, 0.12] });
     solid(x, z, ry === 0 || ry === PI ? 2.8 : 1.3, ry === 0 || ry === PI ? 1.3 : 2.8);
   };
-  sofa(-4.6, 1.55, PI, "#9db98f");
-  sofa(-8.9, 0.1, PI / 2, "#c9b8a3");
+  sofa(-4.6, 1.3, PI, "#efe6d4");
+  sofa(-8.9, 0.1, PI / 2, "#e5d9c3");
+  put(g, rbox(0.7, 0.06, 1.05, 0.03), paint("#c47a52", 0.98), { at: [-5.75, 0.72, 1.25], rot: [0, 0.15, 0.06] }); // throw over the arm
   yield;
   // coffee table with tea set and magazines
-  put(g, rbox(1.5, 0.08, 0.8, 0.03), woodMat("#a97f4e"), { at: [-4.6, 0.42, 0.15] });
+  put(g, rbox(1.5, 0.08, 0.8, 0.03), woodMat("#a97f4e"), { at: [-4.6, 0.42, -0.1] });
   for (const sx of [-1, 1]) for (const sz of [-1, 1])
-    put(g, rbox(0.07, 0.42, 0.07, 0.015), woodMat(TRIM), { at: [-4.6 + sx * 0.65, 0.21, 0.15 + sz * 0.3] });
-  put(g, cyl(0.16, 0.12, 0.16, 14), paint("#7fb3b0", 0.5), { at: [-4.95, 0.54, 0.05] });
-  for (const ox of [-0.35, 0.05]) put(g, cyl(0.055, 0.045, 0.08, 12), paint("#ffffff", 0.5), { at: [-4.6 + ox, 0.5, 0.32] });
-  put(g, rbox(0.42, 0.035, 0.3, 0.01), paint("#b34f38", 0.85), { at: [-4.15, 0.48, -0.05], rot: [0, 0.35, 0] });
-  put(g, rbox(0.38, 0.03, 0.27, 0.01), paint("#5b7fa6", 0.85), { at: [-4.12, 0.51, -0.03], rot: [0, 0.15, 0] });
-  solid(-4.6, 0.15, 1.7, 1.0);
+    put(g, rbox(0.07, 0.42, 0.07, 0.015), woodMat(TRIM), { at: [-4.6 + sx * 0.65, 0.21, -0.1 + sz * 0.3] });
+  put(g, cyl(0.16, 0.12, 0.16, 14), paint("#7fb3b0", 0.5), { at: [-4.95, 0.54, -0.2] });
+  for (const ox of [-0.35, 0.05]) put(g, cyl(0.055, 0.045, 0.08, 12), paint("#ffffff", 0.5), { at: [-4.6 + ox, 0.5, 0.07] });
+  put(g, rbox(0.42, 0.035, 0.3, 0.01), paint("#b34f38", 0.85), { at: [-4.15, 0.48, -0.3], rot: [0, 0.35, 0] });
+  put(g, rbox(0.38, 0.03, 0.27, 0.01), paint("#5b7fa6", 0.85), { at: [-4.12, 0.51, -0.28], rot: [0, 0.15, 0] });
+  solid(-4.6, -0.1, 1.7, 1.0);
   yield;
-  // TV on stand facing the sofa
-  put(g, rbox(2.2, 0.5, 0.45, 0.03), woodMat("#8a5a3c"), { at: [-4.6, 0.25, -1.85] });
+  // TV on its stand flat against the west wall, facing the side sofa:
+  // the north corridor and every bedroom door stay completely clear
+  const tv = new THREE.Group(); tv.position.set(-9.78, 0, 0.1); tv.rotation.y = PI / 2; g.add(tv);
+  put(tv, rbox(2.2, 0.5, 0.45, 0.03), woodMat("#8a5a3c"), { at: [0, 0.25, 0] });
   for (const sd of [-1, 1]) // cabinet doors with handles
-    put(g, rbox(0.03, 0.03, 0.03, 0.008), CHROME, { at: [-4.6 + sd * 0.12, 0.42, -1.61] });
-  put(g, rbox(1.5, 0.09, 0.09, 0.035), BLACK_GLASS, { at: [-4.6, 0.57, -1.8] }); // soundbar
+    put(tv, rbox(0.03, 0.03, 0.03, 0.008), CHROME, { at: [sd * 0.12, 0.42, 0.24] });
+  put(tv, rbox(1.5, 0.09, 0.09, 0.035), BLACK_GLASS, { at: [0, 0.57, 0.05] }); // soundbar
   for (let i = 0; i < 9; i++)
-    put(g, sph(0.016, 7, 6), RUBBER, { at: [-5.2 + i * 0.15, 0.57, -1.752], shadow: false });
-  put(g, rbox(0.34, 0.05, 0.24, 0.015), BLACK_GLASS, { at: [-4.6, 0.53, -1.88] }); // TV foot
-  put(g, rbox(0.09, 0.22, 0.05, 0.01), BLACK_GLASS, { at: [-4.6, 0.66, -1.9] }); // neck
-  put(g, rbox(1.95, 1.12, 0.07, 0.02), BLACK_GLASS, { at: [-4.6, 1.28, -1.88] });
-  put(g, sph(0.014, 7, 6), new THREE.MeshStandardMaterial({
+    put(tv, sph(0.016, 7, 6), RUBBER, { at: [-0.6 + i * 0.15, 0.57, 0.098], shadow: false });
+  put(tv, rbox(0.34, 0.05, 0.24, 0.015), BLACK_GLASS, { at: [0, 0.53, -0.03] }); // TV foot
+  put(tv, rbox(0.09, 0.22, 0.05, 0.01), BLACK_GLASS, { at: [0, 0.66, -0.05] }); // neck
+  put(tv, rbox(1.95, 1.12, 0.07, 0.02), BLACK_GLASS, { at: [0, 1.28, -0.03] });
+  put(tv, sph(0.014, 7, 6), new THREE.MeshStandardMaterial({
     color: "#ff8a7a", emissive: new THREE.Color("#e5533d"), emissiveIntensity: 1.1,
-  }), { at: [-3.72, 0.76, -1.84], shadow: false }); // power LED
-  put(g, rbox(0.07, 0.025, 0.2, 0.01), BLACK_GLASS, { at: [-4.25, 0.48, 0.28], rot: [0, 0.4, 0] }); // remote
-  put(g, rbox(1.82, 1.0, 0.02, 0.01), new THREE.MeshStandardMaterial({
+  }), { at: [0.88, 0.76, 0.01], shadow: false }); // power LED
+  put(g, rbox(0.07, 0.025, 0.2, 0.01), BLACK_GLASS, { at: [-4.25, 0.48, 0.03], rot: [0, 0.4, 0] }); // remote
+  put(tv, rbox(1.82, 1.0, 0.02, 0.01), new THREE.MeshStandardMaterial({
     color: "#8fc3d9", roughness: 0.25, emissive: new THREE.Color("#6fa8c4"), emissiveIntensity: 0.45,
-  }), { at: [-4.6, 1.28, -1.84], shadow: false });
-  put(g, sph(0.16, 12, 9), paint("#fdf3c8", 0.8), { at: [-5.15, 1.52, -1.82], shadow: false });
-  put(g, rbox(1.7, 0.32, 0.015, 0.01), paint("#7fae72", 0.9), { at: [-4.6, 0.95, -1.82], shadow: false });
-  solid(-4.6, -1.85, 2.4, 0.65);
+  }), { at: [0, 1.28, 0.01], shadow: false });
+  put(tv, sph(0.16, 12, 9), paint("#fdf3c8", 0.8), { at: [-0.55, 1.52, 0.03], shadow: false });
+  put(tv, rbox(1.7, 0.32, 0.015, 0.01), paint("#7fae72", 0.9), { at: [0, 0.95, 0.03], shadow: false });
+  solid(-9.78, 0.1, 0.65, 2.4);
   yield;
   // bookshelf, floor lamp, plants, wall art
-  const shelf = new THREE.Group(); shelf.position.set(-9.55, 0, -1.7); shelf.rotation.y = PI / 2; g.add(shelf);
+  const shelf = new THREE.Group(); shelf.position.set(-6.2, 0, -2.16); g.add(shelf);
   put(shelf, rbox(1.5, 1.9, 0.34, 0.03), woodMat("#b98d5f"), { at: [0, 0.95, 0] });
-  const bookCols = ["#b34f38", "#5b7fa6", "#7fae72", "#f2c14e", "#e8a0b4", "#6b5a92"];
+  const bookCols = ["#b34f38", "#61805a", "#c9a06a", "#8fa3a8", "#d9c8a8", "#7a6a58"];
   for (let r = 0; r < 3; r++) {
     put(shelf, rbox(1.34, 0.05, 0.3, 0.01), woodMat(TRIM), { at: [0, 0.45 + r * 0.55, 0.04] });
     for (let i = 0; i < 7; i++)
       put(shelf, rbox(0.09, 0.36 + (i % 3) * 0.05, 0.22, 0.01), paint(bookCols[(r * 7 + i) % 6]!, 0.9),
         { at: [-0.55 + i * 0.17, 0.68 + r * 0.55, 0.06], rot: [0, 0, i === 6 ? -0.16 : 0] });
   }
-  solid(-9.55, -1.7, 0.55, 1.7);
+  solid(-6.2, -2.16, 1.7, 0.55);
   put(g, cyl(0.16, 0.2, 0.05, 14), paint("#8a8f96", 0.5), { at: [-1.35, 0.03, 1.9] });
   put(g, cyl(0.028, 0.028, 1.5, 8), paint("#8a8f96", 0.5), { at: [-1.35, 0.8, 1.9] });
-  put(g, cyl(0.2, 0.27, 0.34, 16), LAMP, { at: [-1.35, 1.68, 1.9], shadow: false });
+  put(g, sph(0.27, 16, 12), LAMP, { at: [-1.35, 1.66, 1.9], scale: [1, 0.88, 1], shadow: false });
   solid(-1.35, 1.9, 0.5, 0.5);
-  plant(-9.45, 2.05, 1.15); plant(-0.15, -1.9, 0.95);
-  art(-7.6, 1.8, -2.28, 0, "#a9cbd9"); art(-1.7, 1.8, -2.28, 0, "#f2ddae");
-  sign(g, "客廳", 1.05, [-4.6, 2.2, -2.28], 0, "#e5ede0", "#41603b");
+  plant(-9.45, 2.05, 1.15); plant(-2.45, -2.02, 0.95);
+  art(-7.6, 1.8, -2.28, 0, "#cdd8c2"); art(-1.7, 1.8, -2.28, 0, "#e8d5b5");
+  sign(g, "客廳", 0.8, [-4.6, 2.2, -2.28], 0, "#c9a06a", "#fdf6ec");
 
   yield;
   /* ---- kitchen + dining (east, open plan) ---- */
-  put(g, rbox(7.4, 0.035, 8.7, 0.02), paint("#f0e6d2", 0.65), { at: [6.1, 0.02, 2.05], shadow: false });
-  const counter = (x: number, z: number, w: number, d: number) => {
-    put(g, rbox(w, 0.88, d, 0.03), paint("#7a9a8a", 0.85), { at: [x, 0.44, z] });
-    put(g, rbox(w + 0.06, 0.07, d + 0.06, 0.02), paint("#fdf6ec", 0.4), { at: [x, 0.92, z] });
+  rug(6.4, 4.55, 4.6, 0.95, "#cdd8c2"); // runner in front of the south run
+  const counter = (x: number, z: number, w: number, d: number, sage = false) => {
+    put(g, rbox(w, 0.88, d, 0.03), paint(sage ? "#9db98f" : "#f3eee5", 0.85), { at: [x, 0.44, z] });
+    put(g, rbox(w + 0.06, 0.07, d + 0.06, 0.02), woodMat("#c9a06a"), { at: [x, 0.92, z] });
     solid(x, z, w + 0.15, d + 0.15);
   };
   counter(9.55, 1.2, 0.85, 6.4);       // east run
@@ -573,7 +609,7 @@ export function* buildUpstairs(): Generator<void, UpstairsPlace> {
     put(g, rbox(0.03, 0.7, 0.72, 0.01), woodMat("#c9a06a"), { at: [9.55, 1.95, 0.15 + i * 0.84] });
   yield;
   // island with stools and pendant lights
-  counter(6.1, 2.2, 2.6, 1.0);
+  counter(6.1, 2.2, 2.6, 1.0, true);
   put(g, cyl(0.19, 0.13, 0.1, 16), paint("#7fb3b0", 0.7), { at: [5.6, 1.0, 2.2] });
   for (const [ox, c] of [[-0.07, "#c94f4f"], [0.08, "#f2c14e"]] as const)
     put(g, sph(0.07, 12, 9), paint(c, 0.7), { at: [5.6 + ox, 1.1, 2.2] });
@@ -583,12 +619,11 @@ export function* buildUpstairs(): Generator<void, UpstairsPlace> {
     put(g, cyl(0.035, 0.05, 0.64, 9), paint("#8a8f96", 0.45), { at: [6.1 + ox, 0.32, 3.15] });
     solid(6.1 + ox, 3.15, 0.55, 0.55);
     put(g, cyl(0.015, 0.015, 0.75, 6), paint("#3a3f44", 0.6), { at: [6.1 + ox, 2.3, 2.2] });
-    put(g, cyl(0.09, 0.2, 0.22, 16), paint("#41603b", 0.55), { at: [6.1 + ox, 1.88, 2.2] });
-    put(g, sph(0.07, 10, 8), LAMP, { at: [6.1 + ox, 1.78, 2.2], shadow: false });
+    put(g, sph(0.21, 16, 12), LAMP, { at: [6.1 + ox, 1.86, 2.2], scale: [1, 0.85, 1], shadow: false });
   }
   yield;
   // dining table + four chairs + vase
-  rug(5.2, -0.9, 3.4, 2.5, "#f6e3d3");
+  rug(5.2, -0.9, 3.4, 2.5, "#e5d9c3");
   put(g, cyl(0.95, 0.95, 0.07, 26), woodMat("#c9a06a"), { at: [5.2, 0.74, -0.9] });
   put(g, cyl(0.09, 0.13, 0.72, 12), woodMat(TRIM), { at: [5.2, 0.36, -0.9] });
   put(g, cyl(0.09, 0.06, 0.3, 12), paint("#7fb3b0", 0.5), { at: [5.2, 0.93, -0.9] });
@@ -610,13 +645,34 @@ export function* buildUpstairs(): Generator<void, UpstairsPlace> {
       put(ch, cyl(0.025, 0.025, 0.46, 7), woodMat(TRIM), { at: [sx * 0.18, 0.23, sz * 0.17] });
     solid(x, z, 0.6, 0.6);
   }
-  sign(g, "廚房", 1.05, [6.4, 2.15, 6.46], PI, "#fbecc9", "#94661a");
+  sign(g, "廚房", 0.8, [6.4, 2.15, 6.46], PI, "#c9a06a", "#fdf6ec");
   plant(2.9, 5.9, 0.9); plant(9.45, -1.9, 1.0);
 
+  rug(0.8, -0.4, 1.5, 5.6, "#cdd8c2"); // corridor runner, doors stay clear
+  /* A tenant's cooking: steam over the pot; then dishes on the table. */
+  const steamMat = new THREE.MeshStandardMaterial({
+    color: "#ffffff", roughness: 1, transparent: true, opacity: 0.55,
+  });
+  const cooking = new THREE.Group(); cooking.visible = false; g.add(cooking);
+  for (let i = 0; i < 6; i++)
+    put(cooking, sph(0.09 + (i % 3) * 0.035, 10, 8), steamMat,
+      { at: [9.62 + Math.sin(i * 2.1) * 0.09, 1.42 + i * 0.14, 0.34 + Math.cos(i * 1.7) * 0.08], shadow: false });
+  const meal = new THREE.Group(); meal.visible = false; g.add(meal);
+  for (const [ox, oz, c] of [[-0.42, 0.1, "#c94f4f"], [0.4, -0.15, "#7fae72"], [0.05, 0.42, "#e8a541"], [-0.1, -0.45, "#f3e2c2"]] as const) {
+    put(meal, cyl(0.21, 0.15, 0.09, 16), paint("#fdf6ec", 0.45), { at: [5.2 + ox, 0.82, -0.9 + oz] });
+    put(meal, sph(0.16, 13, 9), paint(c, 0.8), { at: [5.2 + ox, 0.88, -0.9 + oz], scale: [1, 0.5, 1], shadow: false });
+    put(meal, sph(0.07, 9, 7), steamMat, { at: [5.2 + ox, 1.08, -0.9 + oz], shadow: false });
+    put(meal, sph(0.05, 9, 7), steamMat, { at: [5.26 + ox, 1.22, -0.86 + oz], shadow: false });
+  }
+  put(meal, cyl(0.16, 0.13, 0.14, 14), paint("#b98d5f", 0.8), { at: [5.2, 0.85, -0.9] }); // rice pot
   const people: UpstairsPlace["people"] = [];
   const spots: Record<string, Anchor> = {
     main: anchor("main", -4.6, 0.1, PI),
     entry: anchor("entry", 0.8, 5.2, PI),
   };
-  return { group: g, size: [24, 17.5], obstacles, spots, people };
+  return {
+    group: g, size: [24, 17.5], obstacles, spots, people,
+    setMeal: (on) => { meal.visible = on; },
+    setCooking: (on) => { cooking.visible = on; },
+  };
 }

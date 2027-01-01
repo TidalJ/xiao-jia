@@ -287,20 +287,20 @@ function runDischargeHome(ctx: HospitalHookInput, seqRef: MutableRefObject<numbe
     if (seqRef.current !== seq) return;
     ctx.goHome();
     ctx.say("抱寶寶到家啦！libie 在門口迎接，聞聞寶寶。坐月子可以招月嫂幫忙：在出門面板醫院區或狀態裡點月嫂面試，選人錄用");
-    savePhoto("shu", "couple", "抱小小团出院回家", "家門口");
+    savePhoto("shu", "couple", "抱小小團出院回家", "家門口");
     const hour = localNow().hour;
     const cribSpot = hour >= 7 && hour < 22 ? ("crib.shu" as const) : ("cribNight.shu" as const);
     window.setTimeout(() => {
       if (seqRef.current !== seq) return;
       ctx.setOwn((all) => ({
-        ...all, shu: { label: "抱小小团回嬰兒床", scene: { spot: cribSpot, pose: "stand" as const, action: "holdBaby" as const }, seconds: 20 },
+        ...all, shu: { label: "抱小小團回嬰兒床", scene: { spot: cribSpot, pose: "stand" as const, action: "holdBaby" as const }, seconds: 20 },
       }));
     }, 9000);
     window.setTimeout(() => {
       if (seqRef.current !== seq) return;
       try { localStorage.removeItem("home-held-baby"); } catch { /* ignore */ }
       ctx.setOwn((all) => ({
-        ...all, shu: { label: "放小小团進嬰兒床", scene: { spot: cribSpot, pose: "stand" as const, action: "putDown" as const }, seconds: 6 },
+        ...all, shu: { label: "放小小團進嬰兒床", scene: { spot: cribSpot, pose: "stand" as const, action: "putDown" as const }, seconds: 6 },
       }));
     }, 15000);
   }, 7500);

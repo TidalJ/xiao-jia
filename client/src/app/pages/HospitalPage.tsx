@@ -1,7 +1,7 @@
 import { Section } from "../../HomeUI";
 import { babyItemById } from "../../babyshop";
 import {
-  babyAgeLabel, babyAgeNow, babyStage, bellyStageLabel, genderLabel,
+  babyAgeLabel, babyAgeNow, babyStage, bellyStageLabel, genderLabel, sleepPlace, SLEEP_RULE,
   personalityById, weekNote, type PregnancyState,
 } from "../../pregnancy";
 import {
@@ -41,7 +41,7 @@ function RomanceBlock(props: HospitalPageProps) {
   const girl = romance.girlId ? girlById(romance.girlId) : null;
   return (
     <div className="mt-3 rounded-2xl bg-tile p-3">
-      <p className="mb-1 text-sm font-bold">小小团的戀愛（女生有自己的意願，不強迫）</p>
+      <p className="mb-1 text-sm font-bold">小小團的戀愛（女生有自己的意願，不強迫）</p>
       {romance.stage === "none" && (
         <>
           <p className="mb-2 text-sm">認識一位女生，慢慢相處：</p>
@@ -118,7 +118,7 @@ function RomanceActiveBlock({
         </>
       )}
       {romance.stage === "married" && romance.grandchildBornAt === 0 && (
-        <button type="button" aria-label="迎接孫輩，小小团和伴侶的孩子出生" onClick={props.welcomeGrandchild}
+        <button type="button" aria-label="迎接孫輩，小小團和伴侶的孩子出生" onClick={props.welcomeGrandchild}
           className="min-h-11 w-full rounded-full bg-[#a83a5a] px-3 text-sm font-bold text-white">
           {romance.grandchildDueAt ? "孫輩出生啦" : "伴侶懷孕，迎接孫輩"}
         </button>
@@ -169,11 +169,15 @@ function PregnancyStatusHeader({
       )}
       {pregnancy.stage === "born" && (
         <p className="mb-2 text-sm">
-          小小团現在 <span className="text-base font-black text-[#a83a5a]">{babyAgeLabel(months)}</span>
+          小小團現在 <span className="text-base font-black text-[#a83a5a]">{babyAgeLabel(months)}</span>
           <span className="font-bold"> · {stage.label}階段</span>：{genderLabel(pregnancy.gender)}，
           性格「{personalityById(pregnancy.personality).label}」——{personalityById(pregnancy.personality).desc}。
           {stage.line}。照顧方式：{stage.care}。小鼠小團保持現在的樣子，只有寶寶長大：現實 1 小時長 1 個月，兩邊同步同一個年齡。
           {babyItemIds.length > 0 && `家裡有母嬰店買的：${babyItemIds.map((id) => babyItemById(id)?.name).filter(Boolean).join("、")}。`}
+          <br />小小團現在晚上睡：<span className="font-bold">{sleepPlace(months).label}</span>。{SLEEP_RULE}。
+          {babyItemIds.includes("baby-crib")
+            ? "實木嬰兒床已擺在主臥大床旁邊，木色床身有「實木嬰兒床」名牌。"
+            : "還沒買實木嬰兒床時先用白色嬰兒床，母嬰店買了就換成主臥的實木床。"}
         </p>
       )}
     </>
@@ -210,9 +214,9 @@ export function HospitalPage(props: HospitalPageProps) {
       </div>
       {pregnancy.stage === "born" && months >= 48 && (
         <div className="mt-2 grid grid-cols-2 gap-2">
-          <button type="button" aria-label="慶祝小小团人生大事，全家對話慶祝" onClick={() => props.celebrateMilestone(months)}
+          <button type="button" aria-label="慶祝小小團人生大事，全家對話慶祝" onClick={() => props.celebrateMilestone(months)}
             className="min-h-11 rounded-full bg-[#a83a5a] px-3 text-sm font-bold text-white">慶祝人生大事</button>
-          <button type="button" aria-label="去二樓看看小小团成家後的生活" disabled={months < 300} onClick={props.goUpstairs}
+          <button type="button" aria-label="去二樓看看小小團成家後的生活" disabled={months < 300} onClick={props.goUpstairs}
             className="min-h-11 rounded-full bg-sage-soft px-3 text-sm font-semibold text-sage-deep disabled:opacity-50">
             {months >= 300 ? "去二樓看她成家" : "成家後住二樓"}
           </button>

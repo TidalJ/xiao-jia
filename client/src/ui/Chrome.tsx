@@ -1,7 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { INSPECT_MODE } from "../House3D";
-import { useSocial } from "../social";
-import { Badge, Icon, cx, type AnyIcon } from "./Controls";
+import { Icon, cx, type AnyIcon } from "./Controls";
 
 export type WhoId = "tuan" | "shu";
 export type MoodId = "good" | "tired" | "hungry" | "sick" | "asleep";
@@ -43,7 +42,7 @@ export function MoodFace({ mood, size = 40 }: { mood: MoodId; size?: number }) {
   );
 }
 
-export function TopBar({ time, date, mood, onMood, who, following, onWho, house, onHouse }: {
+export function TopBar({ time, date, mood, onMood, who, following, onWho, house, onHouse, baby, onBaby }: {
   time: string;
   date: string;
   mood: MoodId;
@@ -53,6 +52,8 @@ export function TopBar({ time, date, mood, onMood, who, following, onWho, house,
   onWho: (who: WhoId) => void;
   house: boolean | null;
   onHouse: () => void;
+  baby?: boolean;
+  onBaby?: () => void;
 }) {
   return (
     <div className="home-top pointer-events-none absolute inset-x-0 z-20 flex items-center justify-between gap-2 px-3">
@@ -60,15 +61,15 @@ export function TopBar({ time, date, mood, onMood, who, following, onWho, house,
         type="button"
         aria-label={`狀態：${MOOD_LABEL[mood]}`}
         onClick={onMood}
-        className="glass press pointer-events-auto flex h-12 shrink-0 items-center gap-2 rounded-full pr-4 pl-1.5 text-left leading-none"
+        className="glass press pointer-events-auto flex h-12 shrink-0 items-center gap-1.5 rounded-full pr-2.5 pl-1.5 text-left leading-none"
       >
-        <MoodFace mood={mood} size={36} />
+        <MoodFace mood={mood} size={32} />
         <span>
           <span className="block text-[15px] font-bold tabular-nums">{time}</span>
           <span className="mt-1 block text-[13px] whitespace-nowrap text-dim">{date}</span>
         </span>
       </button>
-      <div className="flex gap-2">
+      <div className="flex gap-1.5">
         <div role="group" aria-label="跟著誰" className="glass pointer-events-auto flex h-12 rounded-full px-0.5">
           {([["tuan", "小團"], ["shu", "小鼠"]] as const).map(([id, label]) => (
             <button
@@ -76,13 +77,19 @@ export function TopBar({ time, date, mood, onMood, who, following, onWho, house,
               type="button"
               aria-pressed={following && who === id}
               onClick={() => onWho(id)}
-              className="group h-12 min-w-14 px-0.5 text-[14px] font-semibold text-dim aria-pressed:text-white"
+              className="group h-12 min-w-11 px-0.5 text-[13px] font-semibold whitespace-nowrap text-dim aria-pressed:text-white"
             >
-              <span className="flex h-10 items-center justify-center rounded-full px-3 transition-colors group-aria-pressed:bg-sage">
+              <span className="flex h-10 items-center justify-center rounded-full px-2 transition-colors group-aria-pressed:bg-sage">
                 {label}
               </span>
             </button>
           ))}
+          {onBaby && (
+            <button type="button" aria-pressed={!!baby} aria-label="跟著小小團" onClick={onBaby}
+              className="group h-12 min-w-11 px-0.5 text-[13px] font-semibold whitespace-nowrap text-dim aria-pressed:text-white">
+              <span className="flex h-10 items-center justify-center rounded-full px-2.5 transition-colors group-aria-pressed:bg-sage">小小團</span>
+            </button>
+          )}
         </div>
         {house !== null && (
           <button
@@ -90,7 +97,7 @@ export function TopBar({ time, date, mood, onMood, who, following, onWho, house,
             aria-label="看全屋"
             aria-pressed={house}
             onClick={onHouse}
-            className="glass press pointer-events-auto flex h-12 items-center justify-center gap-1.5 rounded-full px-3 text-[14px] font-semibold whitespace-nowrap aria-pressed:bg-sage! aria-pressed:text-white"
+            className="glass press pointer-events-auto flex h-12 items-center justify-center gap-1 rounded-full px-2.5 text-[13px] font-semibold whitespace-nowrap aria-pressed:bg-sage! aria-pressed:text-white"
           >
             <Icon name="rooms" size={20} />
             看全屋
@@ -101,8 +108,8 @@ export function TopBar({ time, date, mood, onMood, who, following, onWho, house,
   );
 }
 
-export const HOME_VERSION = "v97";
-export const HOME_UPDATED = "2026-12-31 更新";
+export const HOME_VERSION = "v140";
+export const HOME_UPDATED = "2027-01-02 更新";
 
 export function VersionBadge() {
   useEffect(() => {
@@ -197,10 +204,6 @@ export function BottomBar({ now, items }: {
   now: NowDoing | null;
   items: readonly { icon: AnyIcon; label: string; phone?: boolean; onClick: () => void }[];
 }) {
-  const social = useSocial();
-  const unread = (Object.values(social.accounts.tuan.unread) as number[])
-    .concat(Object.values(social.accounts.shu.unread))
-    .reduce((a, b) => a + b, 0);
   return (
     <div className="home-bottom pointer-events-none absolute inset-x-0 z-20 px-3 [&_button]:pointer-events-auto">
       {now?.then && now.then.length > 0 && <NextLine then={now.then} />}
@@ -211,12 +214,11 @@ export function BottomBar({ now, items }: {
             key={item.label}
             type="button"
             onClick={item.onClick}
-            aria-label={item.phone && unread > 0 ? `${item.label}，${unread} 則新消息` : item.label}
+            aria-label={item.label}
             className="press flex flex-1 flex-col items-center justify-center gap-0.5 rounded-[20px] text-[13px] leading-[18px] font-semibold active:bg-sage-soft"
           >
             <span className="relative">
               <Icon name={item.icon} />
-              {item.phone && unread > 0 && <span aria-hidden="true"><Badge n={unread} /></span>}
             </span>
             {item.label}
           </button>
@@ -226,11 +228,24 @@ export function BottomBar({ now, items }: {
   );
 }
 
-export function NoticeLine({ text, action }: { text: string; action?: { label: string; onClick: () => void } }) {
+export function NoticeLine({ text, action, onClose }: { text: string; action?: { label: string; onClick: () => void }; onClose?: () => void }) {
+  const [shrunk, setShrunk] = useState(false);
+  useEffect(() => {
+    setShrunk(false);
+    const shrink = window.setTimeout(() => setShrunk(true), 6000);
+    const close = onClose ? window.setTimeout(onClose, 16000) : 0;
+    return () => { window.clearTimeout(shrink); if (close) window.clearTimeout(close); };
+  }, [text, onClose]);
   return (
-    <div className="home-notice pointer-events-none absolute inset-x-0 z-10 flex justify-center px-5">
+    <div className="pointer-events-none flex w-full justify-center px-2">
       <div role="status" className="glass notice-in flex min-h-11 max-w-[360px] items-center rounded-[22px] text-[14px] leading-[19px] font-medium">
-        <span className={cx("notice-text min-w-0 py-2 pl-4", action ? "pr-2" : "pr-4")}>{text}</span>
+        <span className={cx("notice-text min-w-0 py-2 pl-4", action ? "pr-2" : "pr-4", shrunk && "line-clamp-1")}>{text}</span>
+        {onClose && (
+          <button type="button" aria-label="關閉橫幅" onClick={onClose}
+            className="press pointer-events-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[18px] font-bold text-dim">
+            ×
+          </button>
+        )}
         {action && (
           <button
             type="button"

@@ -5,6 +5,7 @@ import shu from "../../models/shu.glb.txt";
 import shuOuting from "../../models/shu-outing.glb.txt";
 import tuan from "../../models/tuan.glb.txt";
 import tuanOuting from "../../models/tuan-outing.glb.txt";
+import xiaoxiaotuan from "../../models/xiaoxiaotuan.glb.txt";
 import { SKIN } from "./head";
 import type { PersonKind } from "./types";
 
@@ -20,9 +21,10 @@ export interface Figure {
 type RGB = [number, number, number];
 /** found on the face, around the head joint: middle and half size of the eyes, the mouth, the colour of the skin */
 export interface Marks {
+  kind?: string;
   scale: number;
   eyes: { x: number; y: number; w: number; h: number }[];
-  mouth: THREE.Vector3Like;
+  mouth: { x: number; y: number; z: number };
   skin: RGB;
   /** over the belly */ cloth: RGB;
   /** points of the head that move: number, how near a corner of the mouth, the inner end of a brow, a brow (0 to 1) */ soft: [
@@ -34,9 +36,9 @@ export interface Marks {
 }
 /** clothes that have a generated body of their own besides "home"; one more = a file, an import, a word here */
 export const SEWN = ["outing"] as const;
-type FigureName = PersonKind | `${PersonKind}-${(typeof SEWN)[number]}`;
+type FigureName = PersonKind | `${PersonKind}-${(typeof SEWN)[number]}` | "xiaoxiaotuan";
 /** an empty file = no figure yet */
-const FILES: Record<FigureName, string> = { shu, tuan, "shu-outing": shuOuting, "tuan-outing": tuanOuting };
+const FILES: Record<FigureName, string> = { shu, tuan, "shu-outing": shuOuting, "tuan-outing": tuanOuting, xiaoxiaotuan };
 const loaded = new Map<string, Promise<Figure | null>>();
 
 /** The generated figure of a person, read once. Null when there is none or it can't be read: then the drawn figure stays. */
@@ -45,7 +47,7 @@ export function figureOf(name: FigureName, file = FILES[name]): Promise<Figure |
   if (!loaded.has(file))
     loaded.set(
       file,
-      read(file).catch((e: unknown) => {
+      read(name, file).catch((e: unknown) => {
         console.warn("figure", name, e);
         return null;
       }),
@@ -104,7 +106,7 @@ async function decodeImage(
   return tex;
 }
 
-async function read(file: string): Promise<Figure> {
+async function read(name: FigureName, file: string): Promise<Figure> {
   const bytes = Uint8Array.from(atob(file.replace(/\s/g, "")), (c) => c.charCodeAt(0)),
     long = new DataView(bytes.buffer).getUint32(12, true);
   const gltf = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + long))) as Gltf,
@@ -132,15 +134,62 @@ async function read(file: string): Promise<Figure> {
       name: "figure",
     });
   brighten(skin, marks);
+  const lids = shape("lids"),
+    mask = shape("mask");
+  const body = shape("body")!;
+  growHead(name, head, lids, mask, marks, body);
   return {
-    body: shape("body")!,
+    body,
     head,
     rest: head.attributes.position!.array.slice() as Float32Array,
-    lids: shape("lids"),
-    mask: shape("mask"),
+    lids,
+    mask,
     marks,
     skin,
   };
+}
+/** A realistic-proportion generated head is tiny beside the drawn bodies and 小鼠's chibi head:
+    grow it around the chin until the head-to-body ratio matches the home. */
+function growHead(name: FigureName, head: THREE.BufferGeometry, lids: THREE.BufferGeometry | null, mask: THREE.BufferGeometry | null, marks: Marks, body: THREE.BufferGeometry): void {
+  const at = head.attributes.position!;
+  let top = -9;
+  for (let i = 0; i < at.count; i++) top = Math.max(top, at.getY(i));
+  if (top > 0.06) {
+    // 小鼠's chibi head scaled down around the chin, face unchanged in
+    // shape, hair with it: at 0.60 her hair is only a touch wider than
+    // 小團's grown head (was 1.44x at 0.76, "我頭好大"), so the couple
+    // reads as a couple beside him
+    if (name.startsWith("shu")) scaleHead(head, lids, mask, marks, 0.6, [0, -0.17, 0.01]);
+    return;
+  }
+  // the drawn skeleton is broader than the reference youth: slim the generated body to match
+  const bp = body.attributes.position!;
+  for (let i = 0; i < bp.count; i++) bp.setXYZ(i, bp.getX(i) * 0.9, bp.getY(i), bp.getZ(i) * 0.94);
+  bp.needsUpdate = true;
+  body.computeBoundingSphere();
+  scaleHead(head, lids, mask, marks, 1.35, [0, -0.195, 0.01]);
+}
+
+/** Scale a generated head (and its lids, mask and face marks) around the chin. */
+function scaleHead(head: THREE.BufferGeometry, lids: THREE.BufferGeometry | null, mask: THREE.BufferGeometry | null, marks: Marks, k: number, pivot: number[]): void {
+  for (const g of [head, lids, mask]) {
+    if (!g) continue;
+    const p = g.attributes.position!,
+      kk = g === mask ? k * 1.05 : k, // the sheet mask sits a little proud of the face, hair stays under it
+      dz = g === mask ? 0.01 : 0;
+    for (let i = 0; i < p.count; i++) p.setXYZ(i, pivot[0]! + (p.getX(i) - pivot[0]!) * kk, pivot[1]! + (p.getY(i) - pivot[1]!) * kk, pivot[2]! + (p.getZ(i) - pivot[2]!) * kk + dz);
+    p.needsUpdate = true;
+    g.computeBoundingSphere();
+  }
+  for (const e of marks.eyes) {
+    e.x *= k;
+    e.y = pivot[1]! + (e.y - pivot[1]!) * k;
+    e.w *= k;
+    e.h *= k;
+  }
+  marks.mouth.x *= k;
+  marks.mouth.y = pivot[1]! + (marks.mouth.y - pivot[1]!) * k;
+  marks.mouth.z = pivot[2]! + (marks.mouth.z - pivot[2]!) * k;
 }
 /** Pictures of the generator are slightly darker than our palette: lift gently without clipping highlights. */
 function brighten(m: THREE.MeshStandardMaterial, marks: Marks): void {

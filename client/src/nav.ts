@@ -7,7 +7,7 @@ import type { Point, Rect } from "./plan";
 /* ------------------------------------------------------------------ */
 
 /** Half the width a walking person needs. */
-export const BODY_R = 0.24;
+export const BODY_R = 0.28; // shoulders of the taller figures clear walls and door frames
 const CELL = 0.15;
 /** Pieces are looked up by the square metre they are near, so a check looks at three or four instead of all. */
 const TILE = 1;
@@ -68,7 +68,7 @@ export class NavGrid {
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const n = Math.max(1, Math.ceil(len / 0.07));
     for (let i = 0; i <= n; i++) {
-      if (this.blocked(a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n, this.radius - 0.02)) return false;
+      if (this.blocked(a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n, this.radius - 0.01)) return false;
     }
     return true;
   }

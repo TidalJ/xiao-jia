@@ -65,7 +65,7 @@ export type PanelId =
   | "dish" | "cook" | "drink" | "snack" | "fridge" | "microwave" | "tv" | "pc" | "roundSofa"
   | "wellness" | "soak" | "fitness" | "groom" | "toilet" | "shower" | "clothes" | "wardrobe" | "laundry"
   | "sweep" | "vacuum" | "libie" | "npc" | "patient" | "deals" | "web"
-  | "market" | "gym" | "calendar" | "recipes" | "sale" | "wallet" | "rental";
+  | "market" | "gym" | "calendar" | "recipes" | "sale" | "wallet" | "rental" | "school";
 
 export const DOING_PANEL: Record<Doing["kind"], PanelId | null> = {
   snack: "snack", nap: null, cook: "cook", tv: "tv", roundSofa: "roundSofa",

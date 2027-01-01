@@ -108,7 +108,19 @@ body {
 .home-top { top: calc(env(safe-area-inset-top, 0px) + 16px); }
 .home-notice, .home-libie { top: calc(env(safe-area-inset-top, 0px) + 72px); }
 .home-bottom { bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); }
-.home-version { top: calc(env(safe-area-inset-top, 0px) + 69px); left: 26px; text-shadow: 0 0 4px rgb(255 253 248 / 0.9); }
+/* Top stack: version badge, speech bubble and notice banner queue
+   vertically under the top bar instead of sharing one line, so on a
+   phone they never cover each other. */
+.home-topstack { top: calc(env(safe-area-inset-top, 0px) + 72px); }
+.home-version { top: -3px; left: 26px; text-shadow: 0 0 4px rgb(255 253 248 / 0.9); }
+@media (max-width: 640px) {
+  .home-topstack { top: calc(env(safe-area-inset-top, 0px) + 68px); }
+  .home-version { position: static; align-self: flex-start; margin-left: 14px; }
+}
+@media (min-width: 641px) {
+  /* Desktop keeps the old one-line row for the side buttons. */
+  .home-toprow { position: absolute; top: 0; left: 0; right: 0; }
+}
 
 .sheet {
   background: #fffdf8;

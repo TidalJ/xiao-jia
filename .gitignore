@@ -7,3 +7,8 @@ app.db-shm
 app.db-wal
 blobs/
 .bun-cache/
+# Real data (calendar, recipes, accounts, keys, chat) and local fake
+# development data live here and are never committed to the public repo.
+private-data/
+*.local.json
+DATA-PLAN.md

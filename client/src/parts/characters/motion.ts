@@ -119,14 +119,14 @@ export class PoseBook {
         put3(r, HP, 0, hb, 0); turn(-0.03); r[SP] = 0.05; r[CH] = 0.04; r[HD] = 0.0; r[ST] = 0.27;
         both((h, f, s) => {
           this.hand(r, h, s, [0.105, -0.145, 0.165], [-0.25, -0.22, 1], [-0.1, -1, -0.2], [0.75, -0.5, -0.7], 0.3, 0.1);
-          this.foot(r, f, s, shu ? 0.072 : 0.095, d.ankle + 0.03, 0.262, 0.3, shu ? 0.02 : 0.14, [shu ? 0.02 : 0.12, 0.35, 1]);
+          this.foot(r, f, s, shu ? 0.072 : 0.088, d.ankle + (shu ? 0.03 : 0.012), shu ? 0.262 : 0.222, 0.3, shu ? 0.02 : 0.1, [shu ? 0.02 : 0.1, 0.3, 1]);
         });
         break;
       case "lounge":
         put3(r, HP, 0, hb, 0.02); turn(-0.46); r[SP] = 0.0; r[CH] = 0.1; r[NK] = 0.16; r[HD] = 0.12; r[ST] = 0.24;
         this.hand(r, HL, 1, [0.12, -0.17, 0.15], [-0.35, -0.35, 1], [-0.15, -1, -0.3], [0.9, -0.5, -0.5], 0.3, 0.1);
         this.hand(r, HR, -1, [0.05, -0.12, 0.17], [-1, -0.25, 0.25], [0, -0.35, -1], [0.95, -0.45, -0.2], 0.3, 0.1);
-        both((_h, f, s) => this.foot(r, f, s, 0.09, d.ankle + 0.012, 0.34, 0.1, 0.18, [0.12, 0.6, 1]));
+        both((_h, f, s) => this.foot(r, f, s, shu ? 0.09 : 0.086, d.ankle + 0.008, shu ? 0.34 : 0.295, 0.1, 0.14, [0.1, 0.55, 1]));
         break;
       case "tuck": case "floor": {
         put3(r, HP, 0, hb, 0); turn(-0.06); r[SP] = 0.08; r[CH] = 0.05; r[NK] = 0.02; r[ST] = 0.04;
@@ -465,6 +465,8 @@ export class Motion implements Doer {
     }
     this.busy = true; this.begin();
   }
+  /** Where leave() will step to, corrected to the open floor in front of the seat. */
+  retargetApproach(x: number, z: number) { if (this.last) this.last.approach.set(x, this.last.approach.y, z); }
   leave(blend = 0.8) {
     const a = this.last; this.steps.length = 0; this.autoLow = false;
     if (!a || this.inner === "stand") { if (this.inner !== "stand") this.setPose("stand", { blend }); this.pose = "stand"; if (!a) return; }

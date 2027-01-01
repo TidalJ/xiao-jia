@@ -190,14 +190,14 @@ export function startDriveTrip(
   dispatchWin("drive-depart", { shape, color, baby, at: from });
   const boardMs = bus ? 4800 : 2600;
   a.say(bus
-    ? `巴士來啦，停在路邊，車門打開，小團小鼠上車${baby ? "，小鼠抱著小小团" : ""}，坐好系安全帶`
+    ? `巴士來啦，停在路邊，車門打開，小團小鼠上車${baby ? "，小鼠抱著小小團" : ""}，坐好系安全帶`
     : pickLine("drive-board", [
       "走到車邊，小團開駕駛門，小鼠開副駕門，準備上車",
       "兩個人走到車邊，車門打開，上車坐穩",
     ]));
   window.setTimeout(() => a.say(bus
     ? "坐穩啦，巴士開動，靠窗看路上風景"
-    : `上車啦，關門系安全帶${baby ? "，小小团坐後座兒童安全座椅，卡扣扣緊" : ""}，小團握方向盤出發去${destName}`), boardMs + 700);
+    : `上車啦，關門系安全帶${baby ? "，小小團坐後座兒童安全座椅，卡扣扣緊" : ""}，小團握方向盤出發去${destName}`), boardMs + 700);
   window.setTimeout(() => a.say(pickLine("drive-road", [
     "路上風景一排排過去：樹、路燈、房子，方向盤輕輕轉彎",
     "車開得穩穩的，路邊花草和房子往後退，快到了",
@@ -206,7 +206,7 @@ export function startDriveTrip(
   window.setTimeout(() => {
     arrive();
     dispatchWin("drive-arrive", { shape, color, baby, at: to });
-    a.say(`到${destName}啦，停好車，車門打開，下車${baby ? "，抱小小团下車" : ""}`);
+    a.say(`到${destName}啦，停好車，車門打開，下車${baby ? "，抱小小團下車" : ""}`);
   }, switchMs);
   window.setTimeout(() => {
     a.setDriving(false);
@@ -223,7 +223,7 @@ export function runVehicleDepart(
   if (!v) { a.say("還沒有車哦，先去車行買車，或者選走路、坐車"); a.setPendingDest(place); return; }
   const model = vehicleModel(v.modelId)!;
   if (a.pregnancy.stage === "born" && model.kind !== "ebike" && !a.babyItemIds.includes("baby-carseat")) {
-    a.say("車後座還沒有兒童安全座椅哦，先去母嬰店買一個裝好，小小团坐進去系好再開車", "babyshop");
+    a.say("車後座還沒有兒童安全座椅哦，先去母嬰店買一個裝好，小小團坐進去系好再開車", "babyshop");
     a.setPendingDest(place);
     return;
   }

@@ -232,7 +232,7 @@ export class Mover implements Body {
         const vx = wx + -wz * swerve * k;
         const vz = wz + wx * swerve * k;
         const v = Math.hypot(vx, vz) || 1;
-        if (this.nav.blocked(pos.x + (vx / v) * 0.18, pos.z + (vz / v) * 0.18, this.nav.radius - 0.03)) continue;
+        if (this.nav.blocked(pos.x + (vx / v) * 0.18, pos.z + (vz / v) * 0.18, this.nav.radius - 0.01)) continue;
         if (this.inTheWay(others, vx / v, vz / v, wx, wz, step, left, tired)) continue;
         ux = vx / v;
         uz = vz / v;
@@ -257,7 +257,7 @@ export class Mover implements Body {
           const sin = Math.sin(turn);
           const bx = (-ox * cos - oz * sin) / (d || 1);
           const bz = (ox * sin - oz * cos) / (d || 1);
-          if (this.nav.blocked(pos.x + bx * 0.12, pos.z + bz * 0.12, this.nav.radius - 0.03)) continue;
+          if (this.nav.blocked(pos.x + bx * 0.12, pos.z + bz * 0.12, this.nav.radius - 0.01)) continue;
           pos.x += bx * 0.8 * dt;
           pos.z += bz * 0.8 * dt;
           break;

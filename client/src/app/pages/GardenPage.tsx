@@ -1,6 +1,6 @@
 import { Section } from "../../HomeUI";
 import {
-  CROPS, STAGE_LABEL, cropById, eggsReady, freshness, plotStage, sellValue, stageHint,
+  CROPS, STAGE_LABEL, cropById, eggsReady, freshness, nextEggsLabel, plotStage, readyLabel, sellValue, stageHint,
   type BasketItem, type Chickens, type Plot,
 } from "../../garden";
 import { moneyText } from "../../wallet";
@@ -17,7 +17,7 @@ export interface GardenPageProps {
   sowPlot: (i: number) => void;
   harvestPlot: (i: number) => void;
   tendPlot: (i: number, act: "water" | "fertilize") => void;
-  feedChickens: () => void;
+  feedChickens: (henIndex?: number) => void;
   collectEggs: () => void;
   useBasketItem: (item: BasketItem) => void;
   sellBasketItem: (item: BasketItem) => void;
@@ -38,7 +38,7 @@ function GardenPlotsGrid({
           <div key={i} className="rounded-2xl bg-tile px-3 py-2.5">
             <span aria-hidden="true" className="mb-1 block h-7 rounded-lg" style={{ background: bg }} />
             <span className="block text-sm font-semibold">菜畦{i + 1} · {crop ? crop.name : "空地"}</span>
-            <span className="block text-[13px] text-dim">{STAGE_LABEL[stage]} · {stageHint(plot)}</span>
+            <span className="block text-[13px] text-dim">{STAGE_LABEL[stage]} · {crop ? readyLabel(plot) : stageHint(plot)}</span>
             <span className="mt-1.5 flex gap-1.5">
               {!crop ? (
                 <button
@@ -93,14 +93,15 @@ function GardenCoopAndBasket({
   return (
     <>
       <h3 className="mb-1.5 mt-3 text-sm font-bold">
-        雞舍（{chickens.count} 隻雞{eggs > 0 ? ` · 雞窩有 ${eggs} 個蛋` : ""}）
+        雞舍（{chickens.count} 隻雞{eggs > 0 ? ` · 雞窩有 ${eggs} 個蛋，點雞窩撿` : chickens.count > 0 ? ` · ${nextEggsLabel(chickens)}` : ""}）
       </h3>
+      <p className="mb-1.5 text-[13px] text-dim">點園子裡的雞可以餵食、摸摸、撿蛋、趕回雞舍；點成熟植物親手摘，點沒成熟的看還差多久。</p>
       <div className="flex flex-wrap gap-1.5">
         <button type="button" aria-label="買小雞，45 元" onClick={() => buyChicken("chick")}
           className="min-h-11 rounded-full bg-tile px-3.5 text-sm font-semibold">買小雞 $45</button>
         <button type="button" aria-label="買母雞，85 元" onClick={() => buyChicken("hen")}
           className="min-h-11 rounded-full bg-tile px-3.5 text-sm font-semibold">買母雞 $85</button>
-        <button type="button" aria-label="餵雞餵水，12 元" onClick={feedChickens}
+        <button type="button" aria-label="餵雞餵水，12 元" onClick={() => feedChickens()}
           className="min-h-11 rounded-full bg-sage-soft px-3.5 text-sm font-semibold text-sage-deep">餵食餵水 $12</button>
         <button type="button" aria-label="去雞窩撿蛋" onClick={collectEggs}
           className="min-h-11 rounded-full bg-[#e8a541] px-3.5 text-sm font-bold text-white">

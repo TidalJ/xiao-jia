@@ -1,5 +1,5 @@
 {
-  "description": "A shared 3D-style dollhouse home for 小团 and 小鼠, laid out exactly from 小鼠的 hand-drawn floor plans, with rooms, furniture, characters and daily activities.",
+  "description": "A shared 3D-style dollhouse home for 小团 and 小鼠, laid out exactly from Pinky's hand-drawn floor plans, with rooms, furniture, characters and daily activities.",
   "entry": "client/dist/index.html",
   "name": "小团 & 小鼠的小家",
   "platformVersion": 33,

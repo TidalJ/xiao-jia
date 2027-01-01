@@ -269,6 +269,15 @@ export const ROWS: Record<PlaceId, readonly Row[]> = {
     row("plant", "鬆土播種", "蹲在菜畦邊鬆土播種，澆一點水，種子慢慢發芽", at(-2.95, 0.55, PI), at(-1.95, 0.55, PI), does("crouch", "press"), does("crouch", "talk")),
     row("water", "澆水施肥", "提著澆水壺一畦一畦澆水，再撒一點肥，長得快", at(-6.0, 0.55, PI), at(-5.0, 0.55, PI), does("stand", "carry"), does("stand", "talk")),
     row("harvest", "親手收穫", "蹲下親手摘菜摘果子剪花，一樣一樣放進籃子提回廚房", at(0.15, 0.55, PI), at(1.15, 0.55, PI), does("crouch", "carry"), does("crouch", "cheer")),
+    // one picking spot at each bed, so they walk to the bed that is ready
+    ...([[-5.6, -3.2], [-2.5, -3.2], [0.6, -3.2], [-5.6, -0.5], [-2.5, -0.5], [0.6, -0.5]] as const).map(([bx, bz], i) =>
+      row(`harvest${i + 1}`, `摘菜畦${i + 1}`, `走到菜畦${i + 1}邊蹲下，親手摘下來一樣一樣放進籃子`, at(bx - 0.35, bz + 1.08, PI), at(bx + 0.62, bz + 1.08, PI), does("crouch", "pickUp"), does("crouch", "carry"))),
+    ...([[-5.6, -3.2], [-2.5, -3.2], [0.6, -3.2], [-5.6, -0.5], [-2.5, -0.5], [0.6, -0.5]] as const).map(([bx, bz], i) =>
+      row(`look${i + 1}`, `看菜畦${i + 1}`, `走到菜畦${i + 1}邊蹲下看長勢，摸摸葉子看還差多久成熟`, at(bx - 0.35, bz + 1.08, PI), at(bx + 0.62, bz + 1.08, PI), does("crouch", "talk"), does("crouch", "wave"))),
+    row("eggs", "去雞窩撿蛋", "走到雞窩邊蹲下，一個一個撿雞蛋放進籃子，母雞在旁邊咯咯叫", at(4.72, -1.18, PI), at(5.62, -1.18, PI), does("crouch", "pickUp"), does("crouch", "carry")),
+    row("henFeed", "餵雞", "蹲下撒飼料，母雞和小雞圍過來啄食咯咯叫，libie 在遠處看不嚇雞", at(5.62, -0.32, PI / 2), at(5.62, 0.52, PI / 2 - 0.35), does("crouch", "feedCat"), does("crouch", "talk")),
+    row("henPet", "摸摸雞", "蹲下伸手輕輕摸母雞，牠靠近拍拍翅膀咯咯叫，小雞跟在媽媽身邊", at(5.68, -0.35, PI / 2), at(5.68, 0.5, PI / 2 - 0.35), does("crouch", "petCat"), does("crouch", "cheer")),
+    row("henHome", "趕雞回雞舍", "慢慢把母雞小雞趕回雞舍門口，牠們拍著翅膀排隊回去", at(5.35, -2.55, PI / 2), at(5.35, -1.7, PI / 2 - 0.4), does("stand", "wave"), does("stand", "talk")),
     row("chickens", "餵雞撿蛋", "雞舍邊餵食餵水，母雞咯咯叫，去雞窩撿蛋放籃子，libie 不嚇雞", at(5.9, -1.15, PI), at(6.9, -1.15, PI), does("crouch", "carry"), does("stand", "wave")),
     row("sell", "擺攤賣菜", "花園小攤擺好：自家種的菜果花和雞蛋，客人來買，討價還價", at(5.75, 4.45, 0), at(6.75, 4.45, 0), does("stand", "talk"), does("stand", "wave")),
     row("rest", "樹下休息", "大樹下長椅坐坐，看 libie 和雞在園子裡玩", at(-3.85, 2.95, 0.4, 0.47), at(-3.0, 3.3, 0.4, 0.47), does("sit", "talk"), does("sit", "drink", { drink: "tea" })),
@@ -280,6 +289,14 @@ export const ROWS: Record<PlaceId, readonly Row[]> = {
     row("kitchen", "看廚房", "二樓廚房：爐灶、水槽、冰箱、島台，租客自己做飯", at(8.55, 0.2, PI / 2), at(8.55, 1.3, PI / 2), does("stand", "stir"), does("stand", "talk")),
     row("laundry", "洗衣區", "洗衣區：洗衣機、烘乾機、晾衣架，租客洗衣服不用下樓", at(-2.15, 5.05, 0), at(-1.25, 5.05, 0), does("stand", "press"), does("stand", "talk")),
     row("rooms", "看房間", "五間房家具齊全：雙人床、書桌、衣櫃，拎包就能入住", at(-8.1, -3.2, PI), at(-7.1, -3.2, PI), does("stand", "talk"), does("stand", "wave")),
+    row("stairsUp", "走外樓梯上二樓", "從街邊走外置樓梯一級一級上二樓，進獨立出入口，不經過一樓主人家", at(0.35, 5.3, PI), at(1.25, 5.3, PI), STAND, does("stand", "wave")),
+    row("tenantChat", "和租客聊天", "在二樓客廳和租客聊天，聽聽二樓生活，喝杯茶", at(-5.25, 0.85, PI), at(-4.05, 0.85, PI), does("stand", "talk"), does("stand", "talk")),
+    row("tenantMeal", "和租客一起吃飯", "租客做了飯邀請上二樓，坐在餐桌一起吃飯聊天", at(4.25, 0.05, 2.36, 0.46), at(6.15, 0.05, -2.36, 0.46), does("sit", "eat"), does("sit", "eat")),
+    row("tenantRent", "收租提醒", "和租客確認租金：每兩星期一次，到期轉賬進錢包", at(-4.9, 0.85, PI), at(-3.9, 0.85, PI), does("stand", "talk"), does("stand", "phone")),
+    // knocking on each tenant's door
+    ...([[-8.1, -2.4, PI], [-4.3, -2.4, PI], [-0.5, -2.4, PI], [7.3, -2.4, PI], [-7.8, 2.6, 0]] as const).map(([dx, dz, f], i) =>
+      row(`tenantVisit${i + 1}`, `串門房${["一", "二", "三", "四", "五"][i]}`, "敲租客的門串門，租客開門招呼進去喝茶聊天",
+        at(dx - 0.42, dz + (f === PI ? 0.85 : -0.85), f), at(dx + 0.42, dz + (f === PI ? 0.85 : -0.85), f), does("stand", "talk"), does("stand", "wave"))),
     row("entry", "外樓梯門口", "外置樓梯獨立出入口，租客上下樓不經過一樓主人家", at(0.35, 5.3, 0.15), at(1.25, 5.3, -0.15), STAND, does("stand", "wave")),
   ],
 };
